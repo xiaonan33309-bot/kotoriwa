@@ -1,0 +1,14 @@
+{
+  "name": "kotoriwa-client",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "tsc && node scripts/build.mjs",
+    "build:firebase": "tsc && node scripts/build.mjs --firebase",
+    "test": "npm run build && node --test --test-isolation=none test/mobile.test.cjs test/cloud.test.cjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

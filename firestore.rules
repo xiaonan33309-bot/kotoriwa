@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All learner data and payment facts are server-owned.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

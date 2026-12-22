@@ -1,0 +1,254 @@
+/* Mobile host. Native containers provide system status and navigation bars. */
+html,
+body,
+#app {
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  background: white;
+}
+body {
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+#app .screen {
+  height: 100%;
+  min-height: 0;
+  max-width: 650px;
+  width: 100%;
+  margin: 0 auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+#app .appbar {
+  padding-top: 8px;
+  padding-bottom: 6px;
+  min-height: 60px;
+}
+#app .view {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 24px;
+  scroll-padding: 24px;
+}
+#app .view:has(.plans4) {
+  padding-bottom: 16px;
+}
+#app .brand > svg {
+  width: 126px;
+  height: auto;
+  max-width: 100%;
+}
+#app .bigbrand .brand > svg {
+  width: 157px;
+}
+#app .appbar > button {
+  min-height: 44px;
+}
+#app .appbar {
+  gap: 6px;
+}
+#app .appbar .cap {
+  max-width: 45%;
+  white-space: normal;
+}
+#app .appbar .sim {
+  min-width: 44px;
+  letter-spacing: 0;
+  font-weight: 550;
+  font-size: 11px;
+  line-height: 1.2;
+  color: #786052;
+  overflow-wrap: anywhere;
+}
+#app .appbar .sim:before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin: 0 4px 2px 0;
+  border-radius: 50%;
+  display: inline-block;
+  background: #f4512b;
+}
+#app .nav {
+  flex: none;
+  margin-bottom: 9px;
+}
+#app .veil {
+  position: absolute;
+  inset: 0;
+  max-height: 100%;
+  align-items: flex-end;
+}
+#app .dialog {
+  max-height: 92%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 24px;
+}
+#app .toast {
+  max-width: 90%;
+  z-index: 12;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+#app .head,
+#app h1,
+#app h2,
+#app .cap,
+#app .pair,
+#app .primary,
+#app .item {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+#app .seed {
+  flex-shrink: 0;
+}
+#app .pair b,
+.view .fill {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#app .pair b {
+  -webkit-user-select: text;
+  user-select: text;
+}
+#app [aria-invalid='true'] {
+  border-color: #b52b34;
+}
+#app .scrub {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  accent-color: #ff623a;
+  margin: 0;
+  height: 30px;
+  display: block;
+  background: transparent;
+}
+#app .completed {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  background: #e9f7ed;
+  color: #145f46;
+  font-weight: 600;
+  padding: 16px;
+}
+#app .check button {
+  text-align: start;
+}
+#app .piece {
+  overflow-wrap: anywhere;
+}
+#app[aria-busy='true'] .primary {
+  opacity: 0.68;
+}
+#app .inspector {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  background: white;
+  overflow: auto;
+  padding: 0 20px 36px;
+  margin: auto;
+  max-width: 650px;
+  font:
+    15px/1.55 -apple-system,
+    'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  color: #242320;
+}
+.inspector header {
+  position: sticky;
+  top: 0;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #eee;
+}
+.inspector header button {
+  height: 54px;
+  width: 44px;
+  display: grid;
+  place-items: center;
+}
+.inspector h2 {
+  font-size: 21px;
+  margin: 18px 0;
+}
+.inspector h3 {
+  font-size: 17px;
+  margin: 24px 0 8px;
+}
+.inspector p {
+  color: #706c66;
+  margin: 16px 0;
+}
+.index-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.index-grid button {
+  font-size: 14px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  color: #242320;
+  border-radius: 12px;
+  background: #f7f6f4;
+  min-height: 48px;
+  padding: 9px 12px;
+}
+.index-grid button:active {
+  background: #fff0e6;
+}
+@media (max-width: 355px) {
+  #app .appbar .brand > svg {
+    width: 102px;
+  }
+  #app .appbar .cap {
+    font-size: 12px;
+    gap: 3px;
+  }
+  #app .appbar .sim {
+    font-size: 10px;
+  }
+  #app .nav .tab {
+    font-size: 12px;
+  }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  #app .screen {
+    max-width: 850px;
+  }
+  #app .appbar {
+    min-height: 46px;
+    padding-block: 1px;
+  }
+  #app .nav {
+    margin-bottom: 4px;
+  }
+  #app .view {
+    padding-top: 6px;
+  }
+}
+
+#app .dialog:focus {
+  outline: 0;
+}
+#app .sim {
+  flex-shrink: 1;
+}

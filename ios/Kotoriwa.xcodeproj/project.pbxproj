@@ -1,0 +1,68 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+/* Begin PBXProject section */
+    A10000000000000000000001 /* Project object */ = { isa = PBXProject; attributes = { LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = { A10000000000000000000002 /* Kotoriwa */ = { CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = A10000000000000000000003 /* Build configuration list for PBXProject "Kotoriwa" */; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,ja,"zh-Hans",vi,ko,bn,th,es,de,); mainGroup = A10000000000000000000005 /* Main group */; productRefGroup = A10000000000000000000007 /* Products */; projectDirPath = ""; projectRoot = ""; targets = (A10000000000000000000002 /* Kotoriwa */,); };
+/* End PBXProject section */
+
+/* Begin PBXNativeTarget section */
+    A10000000000000000000002 /* Kotoriwa */ = { isa = PBXNativeTarget; buildConfigurationList = A10000000000000000000004 /* Build configuration list for PBXNativeTarget "Kotoriwa" */; buildPhases = (A10000000000000000000008 /* Sources */,A10000000000000000000009 /* Frameworks */,A10000000000000000000010 /* Resources */,); buildRules = (); dependencies = (); name = Kotoriwa; productName = Kotoriwa; productReference = A10000000000000000000011 /* Kotoriwa.app */; productType = "com.apple.product-type.application"; };
+/* End PBXNativeTarget section */
+
+/* Begin XCConfigurationList section */
+    A10000000000000000000003 /* Build configuration list for PBXProject "Kotoriwa" */ = { isa = XCConfigurationList; buildConfigurations = (A10000000000000000000021 /* Debug */,A10000000000000000000022 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    A10000000000000000000004 /* Build configuration list for PBXNativeTarget "Kotoriwa" */ = { isa = XCConfigurationList; buildConfigurations = (A10000000000000000000023 /* Debug */,A10000000000000000000024 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+
+/* Begin PBXGroup section */
+    A10000000000000000000005 /* Main group */ = { isa = PBXGroup; children = (A10000000000000000000006 /* Kotoriwa */,A10000000000000000000007 /* Products */,); sourceTree = "<group>"; };
+    A10000000000000000000006 /* Kotoriwa */ = { isa = PBXGroup; children = (A10000000000000000000012 /* AppDelegate.swift */,A10000000000000000000013 /* Assets.xcassets */,A10000000000000000000014 /* client.html */,A10000000000000000000015 /* Info.plist */,); path = Kotoriwa; sourceTree = "<group>"; };
+    A10000000000000000000007 /* Products */ = { isa = PBXGroup; children = (A10000000000000000000011 /* Kotoriwa.app */,); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXSourcesBuildPhase section */
+    A10000000000000000000008 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000016 /* AppDelegate.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXFrameworksBuildPhase section */
+    A10000000000000000000009 /* Frameworks */ = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+    A10000000000000000000010 /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000017 /* Assets.xcassets in Resources */,A10000000000000000000018 /* client.html in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXFileReference section */
+    A10000000000000000000011 /* Kotoriwa.app */ = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kotoriwa.app; sourceTree = BUILT_PRODUCTS_DIR; };
+    A10000000000000000000012 /* AppDelegate.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+    A10000000000000000000013 /* Assets.xcassets */ = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+    A10000000000000000000014 /* client.html */ = { isa = PBXFileReference; lastKnownFileType = text.html; name = client.html; path = Resources/client.html; sourceTree = "<group>"; };
+    A10000000000000000000015 /* Info.plist */ = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXBuildFile section */
+    A10000000000000000000016 /* AppDelegate.swift in Sources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000012 /* AppDelegate.swift */; };
+    A10000000000000000000017 /* Assets.xcassets in Resources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000013 /* Assets.xcassets */; };
+    A10000000000000000000018 /* client.html in Resources */ = { isa = PBXBuildFile; fileRef = A10000000000000000000014 /* client.html */; };
+/* End PBXBuildFile section */
+
+/* Begin XCBuildConfiguration section */
+    A10000000000000000000021 /* Debug */ = { isa = XCBuildConfiguration; buildSettings = {
+			CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+		}; name = Debug; };
+    A10000000000000000000022 /* Release */ = { isa = XCBuildConfiguration; buildSettings = {
+			CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES;
+		}; name = Release; };
+    A10000000000000000000023 /* Debug */ = { isa = XCBuildConfiguration; buildSettings = {
+			ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = app.kotoriwa.preview; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Kotoriwa/Info.plist; TARGETED_DEVICE_FAMILY = 1; SUPPORTS_MACCATALYST = NO; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks",);
+		}; name = Debug; };
+    A10000000000000000000024 /* Release */ = { isa = XCBuildConfiguration; buildSettings = {
+			ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1.0; PRODUCT_BUNDLE_IDENTIFIER = app.kotoriwa.preview; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Kotoriwa/Info.plist; TARGETED_DEVICE_FAMILY = 1; SUPPORTS_MACCATALYST = NO; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)","@executable_path/Frameworks",);
+		}; name = Release; };
+/* End XCBuildConfiguration section */
+  };
+  rootObject = A10000000000000000000001 /* Project object */;
+}

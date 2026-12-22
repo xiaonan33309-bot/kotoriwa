@@ -1,0 +1,180 @@
+import UIKit
+import WebKit
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: "Kotoriwa", sessionRole: session.role)
+        config.delegateClass = SceneDelegate.self
+        return config
+    }
+}
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+               options connectionOptions: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = LearnerController()
+        window.makeKeyAndVisible()
+        self.window = window
+    }
+}
+
+final class LearnerController: UIViewController, WKNavigationDelegate {
+    private let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+    private var providerHost: String?
+    private weak var study: StudyController?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .white
+        let guide = view.safeAreaLayoutGuide
+        webView.navigationDelegate = self
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.bounces = false
+        webView.allowsLinkPreview = false
+        view.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: guide.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        ])
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(goBack(_:)))
+        edge.edges = .left
+        webView.addGestureRecognizer(edge)
+        NotificationCenter.default.addObserver(self, selector: #selector(resume),
+            name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(suspendPlayback),
+            name: UIApplication.willResignActiveNotification, object: nil)
+        loadClient()
+    }
+
+    private func loadClient() {
+        guard let page = Bundle.main.url(forResource: "client", withExtension: "html") else {
+            assertionFailure("Missing bundled learner resource")
+            return
+        }
+        if let html = try? String(contentsOf: page, encoding: .utf8),
+           let start = html.prefix(400).range(of: "<meta name=\"kotoriwa-cloud\" content=\""),
+           let value = html[start.upperBound...].split(separator: "\"", maxSplits: 1).first,
+           let url = URL(string: String(value)), url.scheme == "https" {
+            providerHost = url.host
+        }
+        webView.loadFileURL(page, allowingReadAccessTo: page)
+    }
+
+    @objc private func goBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        if gesture.state == .ended && gesture.translation(in: view).x > 58 {
+            webView.evaluateJavaScript("window.kotoriwaBack?.()", completionHandler: nil)
+        }
+    }
+
+    @objc private func suspendPlayback() {
+        webView.evaluateJavaScript("window.kotoriwaPause?.()", completionHandler: nil)
+    }
+
+    @objc private func resume() {
+        study?.checkDeadline()
+        webView.evaluateJavaScript("window.kotoriwaResume?.()", completionHandler: nil)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        loadClient()
+    }
+
+    func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        if url.isFileURL, action.targetFrame?.isMainFrame == true,
+           let file = Bundle.main.url(forResource: "client", withExtension: "html"),
+           file.standardizedFileURL.path == url.standardizedFileURL.path {
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(.cancel)
+        if let host = providerHost, study == nil, action.targetFrame?.isMainFrame == true,
+           url.scheme == "https", url.host == host, url.user == nil, url.password == nil, url.port == nil,
+           url.path == "/sso/login", var target = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           target.queryItems?.count == 1, target.queryItems?.first?.name == "ticket",
+           let stamp = target.fragment, let ms = Double(stamp), ms.isFinite {
+            let end = Date(timeIntervalSince1970: ms / 1000)
+            target.fragment = nil
+            guard end > Date(), let login = target.url else { return }
+            let vc = StudyController(login: login, end: end)
+            let nav = UINavigationController(rootViewController: vc)
+            nav.modalPresentationStyle = .fullScreen
+            study = vc
+            present(nav, animated: true)
+            return
+        }
+        if url.scheme == "mailto", action.targetFrame?.isMainFrame == true {
+            UIApplication.shared.open(url, options: [:]) { [weak self] opened in
+                if !opened {
+                    self?.webView.evaluateJavaScript("window.kotoriwaMailUnavailable?.()", completionHandler: nil)
+                }
+            }
+        }
+    }
+}
+
+// Keep remote content out of the bundled app's storage, navigation and JS environment.
+final class StudyController: UIViewController, WKNavigationDelegate {
+    private let browser: WKWebView
+    private var entry: URL?
+    private let host: String?
+    private let end: Date
+    private var expiration: Timer?
+
+    init(login: URL, end: Date) {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        browser = WKWebView(frame: .zero, configuration: config)
+        entry = login
+        host = login.host
+        self.end = end
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Unsupported initializer") }
+
+    override func loadView() { view = browser }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "IPPO"
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
+        browser.navigationDelegate = self
+        if let login = entry, end > Date() {
+            browser.load(URLRequest(url: login, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
+        }
+        entry = nil
+        expiration = Timer.scheduledTimer(timeInterval: max(0.01, end.timeIntervalSinceNow),
+                                          target: self, selector: #selector(close), userInfo: nil, repeats: false)
+    }
+
+    func checkDeadline() { if Date() >= end { close() } }
+
+    @objc private func close() {
+        expiration?.invalidate()
+        browser.stopLoading()
+        dismiss(animated: true)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard Date() < end, let url = action.request.url, url.scheme == "https",
+              let target = action.targetFrame, !target.isMainFrame ||
+                (url.host == host && url.port == nil && url.user == nil && url.password == nil)
+        else { decisionHandler(.cancel); return }
+        decisionHandler(.allow)
+    }
+}

@@ -1,0 +1,69 @@
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { posix as path } from 'node:path';
+const read = (name) => readFileSync(name, 'utf8').replace(/^\uFEFF/, '');
+const modules = new Map();
+function compile(name) {
+  if (modules.has(name)) return;
+  modules.set(name, '');
+  const js = name.endsWith('.json')
+    ? 'module.exports=' + JSON.stringify(JSON.parse(read('build/' + name)))
+    : read('build/' + name).replace(/require\("([^"]+)"\)/g, (_, spec) => {
+        if (!spec.startsWith('.')) throw Error('Unexpected runtime dependency: ' + spec);
+        const dep = path.join(path.dirname(name), spec) + (spec.endsWith('.json') ? '' : '.js');
+        compile(dep);
+        return 'require(' + JSON.stringify(dep) + ')';
+      });
+  modules.set(name, js);
+}
+compile('mobile.js');
+const bundle =
+  '(()=>{"use strict";const modules={' +
+  [...modules]
+    .map(([name, body]) => JSON.stringify(name) + ':(module,exports,require)=>{\n' + body + '\n}')
+    .join(',\n') +
+  '};const cache=new Map();function load(id){if(cache.has(id))return cache.get(id).exports;const item={exports:{}};cache.set(id,item);modules[id](item,item.exports,load);return item.exports}load("mobile.js")})();';
+const css = read('src/style/learner.css') + '\n' + read('src/style/mobile.css');
+const doc = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=contain"><meta name="format-detection" content="telephone=no"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; media-src 'none'; form-action 'none'; base-uri 'none'"><title>Kotoriwa</title><style>${css}</style></head><body><div id="app"></div><script>${bundle.replaceAll('</script', '<\\/script')}</script></body></html>`;
+let page = doc;
+const connected = process.argv.includes('--firebase');
+const manifest = 'android/app/src/main/AndroidManifest.xml';
+const onlineManifest = 'android/app/src/main/AndroidManifest.connected.xml';
+if (connected) {
+  const project = process.env.KOTORIWA_PROJECT || '';
+  const host = process.env.IPPO_ORIGIN || '';
+  if (
+    !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) ||
+    !/^https:\/\/[a-z0-9.-]+$/.test(host) ||
+    new URL(host).origin !== host
+  )
+    throw Error(
+      'Set KOTORIWA_PROJECT and IPPO_ORIGIN to the testing project ID and exact HTTPS origin',
+    );
+  page = doc
+    .replace(
+      '<head>',
+      '<head><meta name="kotoriwa-cloud" content="' + host + '" data-project="' + project + '">',
+    )
+    .replace(
+      "connect-src 'none'",
+      'connect-src https://asia-northeast1-' + project + '.cloudfunctions.net',
+    );
+  writeFileSync(
+    onlineManifest,
+    read(manifest).replace(
+      '<application ',
+      '<uses-permission android:name="android.permission.INTERNET"/>\n  <application ',
+    ),
+  );
+} else rmSync(onlineManifest, { force: true });
+for (const dir of ['android/app/src/main/assets', 'ios/Kotoriwa/Resources']) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(dir + '/client.html', page);
+}
+console.log(
+  'Bundled mobile assets:',
+  modules.size,
+  'modules,',
+  Buffer.byteLength(page),
+  'bytes per platform',
+);

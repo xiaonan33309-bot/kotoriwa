@@ -1,0 +1,30 @@
+name: iOS compile
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile the bundled client
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Verify the unsigned iPhone target
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Kotoriwa" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          product="$RUNNER_TEMP/Kotoriwa/Build/Products/Release-iphoneos/Kotoriwa.app"
+          test -x "$product/Kotoriwa"
+          cmp ios/Kotoriwa/Resources/client.html "$product/client.html"
+          plutil -lint "$product/Info.plist"
+          test -s "$product/Assets.car"
