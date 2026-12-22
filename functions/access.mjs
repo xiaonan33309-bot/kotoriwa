@@ -105,7 +105,7 @@ export function makeService(db, provider, now = Date.now) {
   }
   // Only the holder of the transaction's claim can call create. A timeout or competing
   // email needs reconciliation, even on a later trigger delivery. Never guess the ID.
-  async function provision(uid, who) {
+  async function binding(uid, who) {
     const { profile, link, paid } = docs(uid);
     const claim = randomUUID();
     const plan = await db.runTransaction(async (tx) => {
@@ -130,7 +130,7 @@ export function makeService(db, provider, now = Date.now) {
       });
       return { profile: p };
     });
-    if (plan.id) return plan.id;
+    if (plan.id) return { id: plan.id, created: false, period: paid.id };
     let id;
     try {
       id = await provider.create(plan.profile);
@@ -147,12 +147,16 @@ export function makeService(db, provider, now = Date.now) {
       if (old?.claim !== claim || old.state !== 'syncing') throw new Failure('REVIEW');
       tx.update(link, { learnerId: id, state: 'enabled' });
     });
-    return id;
+    return { id, created: true, period: paid.id };
+  }
+  async function provision(uid) {
+    return (await binding(uid)).id;
   }
   async function enter(who) {
     const uid = who.uid;
-    const id = await provision(uid, who);
+    const { id, created, period } = await binding(uid, who);
     const { profile, paid, link } = docs(uid);
+    if (period !== paid.id) throw new Failure('DENIED');
     async function check() {
       const [a, b, c] = await db.getAll(profile, paid, link);
       allowed(a.data(), b.data(), who);
@@ -160,7 +164,9 @@ export function makeService(db, provider, now = Date.now) {
         throw new Failure('DENIED');
       return receipt(b.data(), now()).end;
     }
-    await check();
+    // A bound account just passed all three checks in the transaction. Only
+    // creation has a network gap before issuance. Always re-check after issuance.
+    if (created) await check();
     const ticket = await provider.enter(id);
     const until = Math.min(await check(), who.authTime + 30 * day);
     if (until <= now() || ticket.expiresAt <= now() + 1000) throw new Failure('EXPIRED');

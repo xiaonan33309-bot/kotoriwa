@@ -93,16 +93,31 @@ try {
   await call('consent');
   await Promise.allSettled([service.provision(uid), service.provision(uid), service.provision(uid)]);
   assert.equal(created.length, 1);
-  const ticket = await call('study', { learner_id: 999, uid: 'other' });
+  // A returning learner needs one transaction plus the final revocation check.
+  let postChecks = 0;
+  const measured = makeService(
+    {
+      doc: (path) => db.doc(path),
+      runTransaction: (work) => db.runTransaction(work),
+      getAll: (...refs) => {
+        postChecks++;
+        return db.getAll(...refs);
+      },
+    },
+    provider,
+  );
+  const ticket = await measured.enter(who);
+  assert.equal(postChecks, 1);
   assert.ok(ticket.href);
-  assert.deepEqual(issued, [1234]);
+  await call('study', { learner_id: 999, uid: 'other' });
+  assert.deepEqual(issued, [1234, 1234]);
   assert.equal(created.length, 1);
   const refreshed = await call('renew', { refreshToken: result.refreshToken });
   assert.ok(refreshed.idToken);
   hold = true;
   await assert.rejects(call('study'), /DENIED/);
   await assert.rejects(call('study'), /DENIED/);
-  assert.equal(issued.length, 2);
+  assert.equal(issued.length, 3);
   console.log(
     'Verified paid receipt, explicit consent, concurrent provisioning, UID binding, refresh and mid-request revocation OK.',
   );
