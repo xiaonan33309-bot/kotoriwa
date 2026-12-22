@@ -1,6 +1,18 @@
-# Kotoriwa ことりわ · 移动端 0.1.0
+<p align="center">
+  <img src="ios/Kotoriwa/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="72" height="72" alt="Kotoriwa · 应用图标">
+</p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/Kotoriwa-dark.svg">
+    <img src="brand/Kotoriwa.svg" width="194" alt="Kotoriwa">
+  </picture>
+</p>
+
+# Kotoriwa · ことりわ · 小鸟日语
 
 iPhone 和 Android 手机端。常规构建连接 Firebase 测试环境，界面验收使用独立的离线预览。应用内置界面资源，运行时不需要开发服务器。iOS 使用 UIKit 与 WKWebView，Android 使用 Java 与系统 WebView。两端共用 TypeScript 界面、状态和数据接口。没有另外发布网站、运营后台或周报。
+
+[应用图标](ios/Kotoriwa/Assets.xcassets/AppIcon.appiconset/AppIcon.png) · [浅色背景标志](brand/Kotoriwa.svg) · [深色背景标志](brand/Kotoriwa-dark.svg)
 
 ## 离线界面验收
 
