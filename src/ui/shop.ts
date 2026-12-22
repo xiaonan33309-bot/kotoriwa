@@ -204,7 +204,7 @@ export function policies(u: UI, id: string) {
       return (
         head('sales', T('preview') + ' · JST') +
         panel(
-          pair('merchant', 'Kotoriwa · ' + T('demo')),
+          pair('merchant', s.lang.appName + ' · ' + T('demo')),
           pair('payMethod', 'Square'),
           pair('total', amount(choice.yen)),
           pair('period', period(choice)),

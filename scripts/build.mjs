@@ -1,9 +1,15 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { posix as path } from 'node:path';
 const read = (name) => readFileSync(name, 'utf8').replace(/^\uFEFF/, '');
+const connected = process.argv.includes('--firebase');
 const modules = new Map();
 function compile(name) {
   if (modules.has(name)) return;
+  // A missing connection must never fall back to an example account.
+  if (connected && name.startsWith('mock/')) {
+    modules.set(name, 'module.exports=Object.freeze({})');
+    return;
+  }
   modules.set(name, '');
   const js = name.endsWith('.json')
     ? 'module.exports=' + JSON.stringify(JSON.parse(read('build/' + name)))
@@ -25,7 +31,6 @@ const bundle =
 const css = read('src/style/learner.css') + '\n' + read('src/style/mobile.css');
 const doc = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=contain"><meta name="format-detection" content="telephone=no"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; media-src 'none'; form-action 'none'; base-uri 'none'"><title>Kotoriwa</title><style>${css}</style></head><body><div id="app"></div><script>${bundle.replaceAll('</script', '<\\/script')}</script></body></html>`;
 let page = doc;
-const connected = process.argv.includes('--firebase');
 const manifest = 'android/app/src/main/AndroidManifest.xml';
 const onlineManifest = 'android/app/src/main/AndroidManifest.connected.xml';
 if (connected) {

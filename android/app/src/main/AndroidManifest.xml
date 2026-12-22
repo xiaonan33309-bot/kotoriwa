@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <application android:allowBackup="false" android:enableOnBackInvokedCallback="true" android:usesCleartextTraffic="false"
-    android:icon="@mipmap/ic_kotoriwa" android:label="Kotoriwa" android:theme="@style/MobileTheme"
+    android:icon="@mipmap/ic_kotoriwa" android:label="@string/app_name" android:theme="@style/MobileTheme"
     android:supportsRtl="true">
     <activity android:name="app.kotoriwa.preview.MainActivity" android:exported="true"
       android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"

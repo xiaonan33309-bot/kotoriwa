@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ippo } from '../ippo.mjs';
 import { receipt } from '../access.mjs';
+import { burstFilter } from '../gateway.mjs';
 import { Timestamp } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 const now = Date.parse('2026-12-31T23:59:45+09:00');
@@ -9,6 +10,16 @@ const origin = 'https://provider.invalid';
 const token = randomUUID();
 const profile = { email: 'TEST@Example.com', name: 'Rafi', nick: 'RF', extra: 'ignore' };
 const emit = (data) => Response.json({ status: 200, data });
+test('burst limits reject repeated use before I/O, then expire without a scheduler', () => {
+  let time = now;
+  const limit = burstFilter(() => time);
+  limit('send', 'one', 1);
+  assert.throws(() => limit('send', 'one', 1), /LIMIT/);
+  limit('send', 'two', 1);
+  limit('verify', 'one', 1);
+  time += 60000;
+  limit('send', 'one', 1);
+});
 test('only the three supported profile fields go to provisioning', async () => {
   const client = ippo({
     origin,

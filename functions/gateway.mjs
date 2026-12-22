@@ -60,7 +60,23 @@ export function identity({ key, project, request = fetch }) {
     },
   };
 }
-export function gateway({ db, auth, identity, service, now = Date.now }) {
+// A bounded, disposable burst filter ahead of Auth and Firestore. No timers,
+// background jobs, raw addresses or credentials. Durable limits live in Firestore.
+export function burstFilter(now = Date.now) {
+  const counts = new Map();
+  let start = now();
+  return (kind, value, limit) => {
+    if (now() - start >= 60000) {
+      counts.clear();
+      start = now();
+    }
+    const key = createHash('sha256').update(kind + ':' + value).digest('hex');
+    const n = counts.get(key) ?? 0;
+    if (n >= limit || (!n && counts.size >= 4096)) throw new Failure('LIMIT');
+    counts.set(key, n + 1);
+  };
+}
+export function gateway({ db, auth, identity, service, now = Date.now, burst = burstFilter(now) }) {
   const principal = async (token) => {
     if (!token) throw new Failure('AUTH');
     const t = await auth.verifyIdToken(token, true).catch(() => null);
@@ -91,30 +107,36 @@ export function gateway({ db, auth, identity, service, now = Date.now }) {
     });
   }
   return async ({ action, data = {}, token, ip }) => {
+    if (!['send', 'verify', 'profile', 'study'].includes(action)) throw new Failure('ACTION');
     if (action === 'send') {
       const email = mailbox(data.email);
+      burst('send', ip, 20);
+      burst('address', email, 1);
       await throttle(email, ip);
       return identity.send(email, data.locale);
     }
     if (action === 'verify') {
       const email = mailbox(data.email);
+      burst('verify', ip, 60);
+      burst('code', email, 5);
       const tokens = await identity.verify(email, data.code);
       const who = await principal(tokens.idToken);
       if (who.email !== email) throw new Failure('AUTH');
       return { ...tokens, ...(await service.profile(who, data)) };
     }
-    if (action === 'renew') {
-      const tokens = await identity.renew(data.refreshToken);
-      await principal(tokens.idToken);
-      return tokens;
+    if (!token && !data.refreshToken) throw new Failure('AUTH');
+    burst('access', ip, 120);
+    let refreshed;
+    if (!token) {
+      if (typeof data.refreshToken !== 'string') throw new Failure('AUTH');
+      burst('refresh', data.refreshToken, 4);
+      refreshed = await identity.renew(data.refreshToken);
     }
-    const who = await principal(token);
-    if (action === 'profile') return service.profile(who);
-    if (action === 'consent') {
-      await service.agree(who);
-      return { ok: true };
-    }
-    if (action === 'study') return service.enter(who);
-    throw new Failure('ACTION');
+    const who = await principal(refreshed?.idToken ?? token);
+    burst(action, who.uid, 6);
+    const result = action === 'profile'
+      ? await service.profile(who)
+      : await service.enter(who, data.acceptSharing === true);
+    return refreshed ? { ...result, refreshed } : result;
   };
 }

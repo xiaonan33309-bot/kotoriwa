@@ -6,25 +6,35 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { Failure, ippo } from './ippo.mjs';
 import { makeService, month } from './access.mjs';
-import { gateway, identity } from './gateway.mjs';
+import { burstFilter, gateway, identity } from './gateway.mjs';
 
 initializeApp();
 const db = getFirestore();
 const access = defineSecret('IPPO_API_TOKEN');
 const webKey = defineSecret('KOTORIWA_AUTH_API_KEY');
 const origin = defineString('IPPO_ORIGIN');
+const gatewayAccount = defineString('KOTORIWA_GATEWAY_ACCOUNT');
+const syncAccount = defineString('KOTORIWA_SYNC_ACCOUNT');
 const common = {
   region: 'asia-northeast1',
   minInstances: 0,
-  maxInstances: 3,
+  maxInstances: 1,
+  cpu: 'gcf_gen1',
+  concurrency: 1,
   timeoutSeconds: 45,
   memory: '256MiB',
 };
 function api() {
   return makeService(db, ippo({ origin: origin.value(), token: access.value() }));
 }
+const burst = burstFilter();
 export const kotoriwa = onRequest(
-  { ...common, cors: true, secrets: [access, webKey] },
+  {
+    ...common,
+    serviceAccount: gatewayAccount,
+    cors: ['null', 'https://kotoriwa.invalid'],
+    secrets: [access, webKey],
+  },
   async (req, res) => {
     res.set('Cache-Control', 'no-store, private');
     res.set('Referrer-Policy', 'no-referrer');
@@ -32,6 +42,9 @@ export const kotoriwa = onRequest(
       req.method !== 'POST' ||
       !req.is('application/json') ||
       !req.body ||
+      typeof req.body.action !== 'string' ||
+      (req.body.data !== undefined &&
+        (!req.body.data || typeof req.body.data !== 'object' || Array.isArray(req.body.data))) ||
       req.rawBody.length > 16384
     ) {
       res.status(400).json({ code: 'ACTION' });
@@ -40,6 +53,7 @@ export const kotoriwa = onRequest(
     try {
       const fn = gateway({
         db,
+        burst,
         auth: getAuth(),
         identity: identity({ key: webKey.value(), project: process.env.GCLOUD_PROJECT }),
         service: api(),
@@ -56,6 +70,7 @@ export const kotoriwa = onRequest(
       const status =
         {
           PROFILE: 400,
+          REGISTER: 403,
           AUTH: 401,
           DENIED: 403,
           DISABLED: 403,
@@ -72,9 +87,16 @@ export const kotoriwa = onRequest(
 // Billing creates this private receipt only after settlement. A scheduled month is
 // provisioned on first entry. The transaction in provision also protects redelivery.
 export const syncIppo = onDocumentWritten(
-  { ...common, document: 'memberships/{uid}/months/{period}', retry: false, secrets: [access] },
+  {
+    ...common,
+    serviceAccount: syncAccount,
+    document: 'memberships/{uid}/months/{period}',
+    retry: false,
+    secrets: [access],
+  },
   async (event) => {
-    if (event.params.period !== month(Date.now()) || event.data?.after.data()?.state !== 'paid') return;
+    if (event.params.period !== month(Date.now()) || event.data?.after.data()?.state !== 'paid')
+      return;
     try {
       await api().provision(event.params.uid);
     } catch (e) {

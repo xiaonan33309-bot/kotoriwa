@@ -1,7 +1,6 @@
-import type { AccountPort, Learner, MobileAdapter, Offer, Profile, ProviderEntry } from './contracts';
+import type { AccountPort, Learner, MobileAdapter, Offer, Profile, ProviderEntry, StudyCatalog } from './contracts';
 import type { Screen } from './screens';
-import { refreshDeadline, DAY } from './domain';
-import { LocalServices } from './mock/services';
+import { membership, mockOffer, refreshDeadline, DAY } from './domain';
 
 export type CloudConfig = { endpoint: string; host: string; authHost: string };
 export function configuration(): CloudConfig | undefined {
@@ -45,8 +44,7 @@ type AuthResult = {
   refreshToken: string;
 };
 export class CloudServices implements MobileAdapter {
-  // Auth state is memory-only. Preview storage never supplies identity or an entitlement.
-  private local = new LocalServices('kw.cloud.placeholders', 'A01', false);
+  // Never seed the connected client with a demo learner or course content.
   private idToken = '';
   private refresh = '';
   private renewAt = 0;
@@ -55,14 +53,17 @@ export class CloudServices implements MobileAdapter {
   private inFlight: Promise<ProviderEntry> | undefined;
   user: Learner;
   readonly connected = true;
-  readonly catalog = this.local.catalog;
+  readonly catalog: StudyCatalog = {
+    categories: [], languages: [], radio: [], guide: [], lessonList: () => [],
+    practice: { questions: 0, minutes: 0 }, words: () => ({ review: null, newWords: null }),
+  };
   readonly finished: string[] = [];
   constructor(
     private cfg: CloudConfig,
     private request: typeof fetch = fetch,
   ) {
     this.user = {
-      ...this.local.user,
+      authTime: 0, sessionUntil: 0, blocked: false, closure: '', level: 4, intro: 'ready',
       profile: { name: '', email: '', nick: '' },
       orders: [],
       signedIn: false,
@@ -70,9 +71,8 @@ export class CloudServices implements MobileAdapter {
   }
   private async post<T>(action: string, data: object = {}, authorized = false): Promise<T> {
     if (authorized && (!this.idToken || this.user.sessionUntil <= Date.now())) throw new Reject('AUTH');
-    if (authorized && Date.now() >= this.renewAt) {
-      this.tokens(await this.post('renew', { refreshToken: this.refresh }));
-    }
+    const renew = authorized && Date.now() >= this.renewAt;
+    const owner = this.idToken;
     const response = await this.request(this.cfg.endpoint, {
       method: 'POST',
       credentials: 'omit',
@@ -81,13 +81,17 @@ export class CloudServices implements MobileAdapter {
       referrerPolicy: 'no-referrer',
       headers: {
         'Content-Type': 'application/json',
-        ...(authorized ? { Authorization: 'Bearer ' + this.idToken } : {}),
+        ...(authorized && !renew ? { Authorization: 'Bearer ' + owner } : {}),
       },
-      body: JSON.stringify({ action, data }),
+      body: JSON.stringify({ action, data: renew ? { ...data, refreshToken: this.refresh } : data }),
       signal: AbortSignal.timeout(24000),
     });
     if (!response.ok) throw new Reject((await response.json()).code || 'ERROR');
-    return response.json();
+    const result = await response.json();
+    if (authorized && (owner !== this.idToken || this.user.sessionUntil <= Date.now()))
+      throw new Reject('AUTH');
+    if (renew) this.tokens(result.refreshed);
+    return result;
   }
   private tokens(value: { idToken: string; refreshToken: string }) {
     this.idToken = value.idToken;
@@ -99,6 +103,8 @@ export class CloudServices implements MobileAdapter {
     this.pending = undefined;
     this.audience = false;
     this.user.signedIn = false;
+    this.user.authTime = this.user.sessionUntil = 0;
+    this.user.blocked = false;
     this.user.orders = [];
     this.user.profile = { email: '', name: '', nick: '' };
   }
@@ -117,10 +123,6 @@ export class CloudServices implements MobileAdapter {
   }
   async reload() {
     this.snapshot(await this.post('profile', {}, true));
-  }
-  async consent() {
-    await this.post('consent', {}, true);
-    this.audience = true;
   }
   get needsConsent() {
     return !this.audience;
@@ -147,6 +149,7 @@ export class CloudServices implements MobileAdapter {
         const result = await this.post<AuthResult>('verify', {
           email,
           code,
+          register: !!this.pending,
           name: this.pending?.name,
           nick: this.pending?.nick,
         });
@@ -172,17 +175,23 @@ export class CloudServices implements MobileAdapter {
     throw new Reject('UNAVAILABLE');
   };
   billing = {
-    offers: () => this.local.billing.offers(),
+    offers: () => {
+      const now = Date.now();
+      return [mockOffer(now, 0), mockOffer(now, 1)] as const;
+    },
     create: this.unavailable,
     checkout: this.unavailable,
     cancel: this.unavailable,
     recheck: this.unavailable,
   };
-  private async launch(): Promise<ProviderEntry> {
+  private async launch(acceptSharing: boolean): Promise<ProviderEntry> {
+    if (!this.user.signedIn || this.user.sessionUntil <= Date.now()) return { kind: 'reauth' };
+    if (membership(this.user).state !== 'active' || (!this.audience && !acceptSharing))
+      return { kind: 'denied' };
     try {
       const grant = await this.post<{ href: string; expiresAt: number; until: number }>(
         'study',
-        {},
+        acceptSharing ? { acceptSharing: true } : {},
         true,
       );
       const dest = new URL(grant.href);
@@ -196,21 +205,27 @@ export class CloudServices implements MobileAdapter {
         Array.from(dest.searchParams.keys()).length !== 1
       )
         return { kind: 'error' };
-      if (!(grant.expiresAt > Date.now()) || !(grant.until > Date.now())) return { kind: 'expired' };
+      if (!Number.isFinite(grant.expiresAt) || !Number.isFinite(grant.until) ||
+        !(grant.expiresAt > Date.now()) || !(grant.until > Date.now())) return { kind: 'expired' };
+      this.audience = true;
       return { kind: 'hosted', href: dest.href, until: Math.min(grant.until, this.user.sessionUntil) };
     } catch (e) {
       if (e instanceof Reject) {
         if (e.message === 'AUTH') return { kind: 'reauth' };
+        if (e.message === 'LIMIT') throw e;
         if (e.message === 'EXPIRED') return { kind: 'expired' };
         if (e.message === 'CONFLICT') return { kind: 'conflict' };
-        if (['DENIED', 'DISABLED', 'UNBOUND'].includes(e.message)) return { kind: 'denied' };
+        if (['DENIED', 'DISABLED', 'UNBOUND'].includes(e.message)) {
+          this.user.blocked = true;
+          return { kind: 'denied' };
+        }
       }
       return { kind: 'error' };
     }
   }
   ippo = {
-    open: (_destination: Screen) =>
-      (this.inFlight ??= this.launch().finally(() => {
+    open: (_destination: Screen, acceptSharing = false) =>
+      (this.inFlight ??= this.launch(acceptSharing).finally(() => {
         this.inFlight = undefined;
       })),
     accept: this.unavailable,

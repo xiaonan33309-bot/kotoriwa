@@ -10,7 +10,7 @@
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>CFBundleLocalizations</key>
-  <array><string>zh-Hans</string><string>ja</string><string>vi</string><string>en</string><string>ko</string><string>bn</string><string>th</string><string>es</string><string>de</string></array>
+  <array><string>zh-Hans</string><string>zh-Hant</string><string>ja</string><string>vi</string><string>en</string><string>ko</string><string>bn</string><string>th</string><string>es</string><string>de</string></array>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UILaunchScreen</key><dict/>
   <key>UIApplicationSceneManifest</key><dict>

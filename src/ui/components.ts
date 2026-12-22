@@ -1,4 +1,4 @@
-import { ic, logo, art } from '../graphics';
+import { ic, brandLogo, art } from '../graphics';
 import type { ViewState } from '../state';
 import { escapeText as esc, membership } from '../domain';
 import { names, codes } from '../i18n';
@@ -9,7 +9,7 @@ export function components(s: ViewState) {
     name = names[lang];
   const gap = '<div class="gap"></div>',
     dot = ' · ',
-    brand = `<div class="brand">${logo}</div>`;
+    brand = `<div class="brand">${brandLogo(s.lang.appName)}</div>`;
   const p = s.user.profile,
     mail = esc(p.email),
     nick = esc(p.nick),

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { makeService, month } from '../access.mjs';
+import { makeService, month, receipt } from '../access.mjs';
 import { gateway, identity } from '../gateway.mjs';
 import { Failure } from '../ippo.mjs';
 import { randomUUID } from 'node:crypto';
@@ -33,18 +33,24 @@ const provider = {
     return { href: 'https://provider.invalid/sso/login?ticket=example', expiresAt: Date.now() + 60000 };
   },
 };
-const service = makeService(db, provider);
-const fn = gateway({ auth, db, service, identity: identity({ project, key: 'emulator' }) });
+let at = now;
+const clock = () => at;
+const service = makeService(db, provider, clock);
+const fn = gateway({ auth, db, service, now: clock, identity: identity({ project, key: 'emulator' }) });
 const email = 'mobile-' + randomUUID().slice(0, 10) + '@example.com';
 let paid;
 try {
   await fn({ action: 'send', data: { email }, ip: '127.0.0.1' });
+  await assert.rejects(fn({ action: 'send', data: { email }, ip: '127.0.0.1' }), /LIMIT/);
   const codes = await (
     await fetch('http://' + authHost + '/emulator/v1/projects/' + project + '/oobCodes')
   ).json();
   const code = codes.oobCodes.find((d) => d.email === email)?.oobCode;
   assert.ok(code);
-  const result = await fn({ action: 'verify', data: { email, code, name: 'Pilot', nick: 'Test' } });
+  await assert.rejects(service.profile({ uid: randomUUID(), email }), /REGISTER/);
+  const result = await fn({
+    action: 'verify', data: { email, code, name: 'Pilot', nick: 'Test', register: true },
+  });
   assert.equal(result.order, null);
   const token = result.idToken;
   const { uid } = await auth.verifyIdToken(token);
@@ -61,7 +67,10 @@ try {
   };
   paid = db.doc(link);
   await assert.rejects(fn({ action: 'study', data: { uid, learner_id: 1234 } }), /AUTH/);
-  await assert.rejects(call('study', { uid, learner_id: 1234, ...record }), /DENIED/);
+  await assert.rejects(call('study', { uid, learner_id: 1234, acceptSharing: true, ...record }), /DENIED/);
+  assert.equal((await db.doc('profiles/' + uid).get()).data().sharingAt, undefined);
+  await assert.rejects(call('pay', record), /ACTION/);
+  await assert.rejects(call('consent'), /ACTION/);
   const path = 'http://' + fire + '/v1/projects/' + project + '/databases/(default)/documents/';
   for (const doc of [
     link,
@@ -90,9 +99,12 @@ try {
   await paid.set(record);
   await assert.rejects(call('study'), /DENIED/);
   assert.equal(created.length, 0);
-  await call('consent');
-  await Promise.allSettled([service.provision(uid), service.provision(uid), service.provision(uid)]);
+  const first = await call('study', { acceptSharing: true, learner_id: 999, uid: 'other' });
+  assert.ok(first.href);
+  await assert.rejects(service.enter(who), /LIMIT/);
+  await Promise.all([service.provision(uid), service.provision(uid), service.provision(uid)]);
   assert.equal(created.length, 1);
+  assert.deepEqual(issued, [1234]);
   // A returning learner needs one transaction plus the final revocation check.
   let postChecks = 0;
   const measured = makeService(
@@ -105,15 +117,18 @@ try {
       },
     },
     provider,
+    clock,
   );
+  at += 11000;
   const ticket = await measured.enter(who);
   assert.equal(postChecks, 1);
   assert.ok(ticket.href);
-  await call('study', { learner_id: 999, uid: 'other' });
   assert.deepEqual(issued, [1234, 1234]);
   assert.equal(created.length, 1);
-  const refreshed = await call('renew', { refreshToken: result.refreshToken });
-  assert.ok(refreshed.idToken);
+  const refreshed = await fn({ action: 'profile', data: { refreshToken: result.refreshToken } });
+  assert.ok(refreshed.refreshed.idToken);
+  assert.equal(refreshed.order.yen, 2000);
+  at += 11000;
   hold = true;
   await assert.rejects(call('study'), /DENIED/);
   await assert.rejects(call('study'), /DENIED/);
@@ -123,14 +138,23 @@ try {
   );
   for (const name of ['Conflict', 'Unknown']) {
     const user = { ...who, uid: randomUUID() };
-    await service.profile(user, { name, nick: 'Tester' });
-    await service.agree(user);
+    await service.profile(user, { name, nick: 'Tester', register: true });
     await db.doc('memberships/' + user.uid + '/months/' + month(now)).set(record);
     const count = created.length;
     for (let i = 0; i < 2; i++)
-      await assert.rejects(service.provision(user.uid), name === 'Conflict' ? /CONFLICT/ : /REVIEW/);
+      await assert.rejects(service.enter(user, true), name === 'Conflict' ? /CONFLICT/ : /REVIEW/);
     assert.equal(created.length, count + 1);
   }
+  const race = { ...who, uid: randomUUID() };
+  await service.profile(race, { name: 'Race', nick: 'Test', register: true });
+  await db.doc('memberships/' + race.uid + '/months/' + month(now)).set(record);
+  const count = created.length;
+  const results = await Promise.allSettled([1, 2, 3].map(() => service.enter(race, true)));
+  assert.equal(created.length, count + 1);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  at = receipt(record, now).end;
+  await assert.rejects(service.enter(race), /DENIED/);
+  console.log('Registration, concurrent first access, ticket cooldown and JST month cutoff OK.');
   console.log('Conflicting and indeterminate account creations stop without a second call.');
 } finally {
   await db.terminate();

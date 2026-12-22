@@ -8,6 +8,17 @@ import bn from './locales/bn.json';
 import th from './locales/th.json';
 import es from './locales/es.json';
 import de from './locales/de.json';
+export const appNames: Record<Locale, string> = {
+  zh: '小鸟日语',
+  ja: 'ことりわ',
+  vi: 'Kotoriwa',
+  en: 'Kotoriwa',
+  ko: '코토리와',
+  bn: 'কোতোরিওয়া',
+  th: 'โคโตริวะ',
+  es: 'Kotoriwa',
+  de: 'Kotoriwa',
+};
 export const names: Record<Locale, string> = {
   zh: '简体中文',
   ja: '日本語',
@@ -178,6 +189,9 @@ export class Language {
   }
   get code() {
     return codes[this.current];
+  }
+  get appName() {
+    return appNames[this.current];
   }
   set(v: Locale | 'auto') {
     this.preference = v;

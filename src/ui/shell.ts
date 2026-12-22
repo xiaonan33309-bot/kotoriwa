@@ -135,7 +135,7 @@ export function renderPage(s: ViewState) {
   const start = root
     ? s.connected
       ? brand
-      : `<button aria-label="Kotoriwa" data-go="inspect">${brand}</button>`
+      : `<button aria-label="${s.lang.appName}" data-go="inspect">${brand}</button>`
     : `<button class="back" aria-label="${T('back')}" data-go="back">${ic('left')}</button>`;
   const badge = s.connected
     ? '<span class="sim">Firebase</span>'

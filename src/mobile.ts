@@ -2,7 +2,7 @@ import { AppState, initialTarget, type Target } from './state';
 import { LocalServices, sample } from './mock/services';
 import { isScreen, screens, type Screen } from './screens';
 import { isPreference } from './i18n';
-import { backgrounds, protectedStudy, wait, escapeText as esc } from './domain';
+import { backgrounds, connectedScreen, protectedStudy, wait, escapeText as esc } from './domain';
 import { renderPage } from './ui/shell';
 import { clock } from './ui/study';
 import { levels, type Order } from './contracts';
@@ -185,8 +185,18 @@ class MobileApp {
   }
   private draw() {
     const s = this.state;
+    if (this.cloud) {
+      const page = connectedScreen(s.screen, s.user);
+      if (page !== s.screen) {
+        if (page === 'S02') this.cloud.clear();
+        s.history = [];
+        s.studyActive = false;
+        s.overlayBase = undefined;
+        s.target = initialTarget(page);
+      }
+    }
     document.documentElement.lang = s.lang.code;
-    document.title = s.connected ? 'Kotoriwa' : 'Kotoriwa · ' + s.lang.t('mock');
+    document.title = s.lang.appName + (s.connected ? '' : ' · ' + s.lang.t('mock'));
     host.innerHTML = renderPage(s);
     const main = find('.view');
     if (main) main.scrollTop = s.target.scroll;
@@ -428,7 +438,7 @@ class MobileApp {
     await wait(380);
     this.home();
   }
-  private async openStudy(id: Screen) {
+  private async openStudy(id: Screen, acceptSharing = false) {
     const s = this.state;
     if (!s.user.signedIn) {
       this.go('A02', 'reset');
@@ -440,7 +450,7 @@ class MobileApp {
     }
     if (!s.studyActive) {
       s.destination = id;
-      if (this.cloud?.needsConsent) {
+      if (this.cloud?.needsConsent && !acceptSharing) {
         this.confirmingStudy = true;
         this.go('D05');
         return;
@@ -448,7 +458,9 @@ class MobileApp {
       if (s.screen !== 'L01')
         this.go('L01', dialogs(s.screen) || s.screen === 'L02' ? 'replace' : 'push');
       const gen = this.generation;
-      const result = await s.api.ippo.open(id);
+      const result = await (this.cloud
+        ? this.cloud.ippo.open(id, acceptSharing)
+        : s.api.ippo.open(id));
       if (gen !== this.generation) return;
       if (result.kind === 'hosted') {
         this.home();
@@ -491,9 +503,8 @@ class MobileApp {
         return this.home();
       }
       if (k === 'create' && this.confirmingStudy && s.screen === 'D05' && s.member.state === 'active') {
-        await this.cloud.consent();
         this.confirmingStudy = false;
-        return this.openStudy(s.destination);
+        return this.openStudy(s.destination, true);
       }
       if (s.screen === 'D05') this.previous();
       return this.toast(s.lang.t('unavailable'));
@@ -601,6 +612,16 @@ class MobileApp {
     try {
       await this.dispatch(k);
     } catch (err) {
+      if (this.cloud && err instanceof Error && err.message === 'REGISTER') {
+        this.cloud.clear();
+        this.go('A03', 'reset');
+        return;
+      }
+      if (this.cloud && err instanceof Error && err.message === 'LIMIT') {
+        if (s.screen === 'L01') this.home();
+        this.toast(s.lang.t('retrylater'));
+        return;
+      }
       if (this.cloud && err instanceof Error && err.message === 'AUTH') {
         this.cloud.clear();
         this.go('S02', 'reset');
@@ -678,7 +699,7 @@ class MobileApp {
         if (!s.fields.support?.trim()) return this.issue('support');
         return this.go('P06');
       case 'draft': {
-        const subject = 'Kotoriwa · ' + T('support') + ' ' + (s.selected?.id ?? '');
+        const subject = s.lang.appName + ' · ' + T('support') + ' ' + (s.selected?.id ?? '');
         location.href =
           'mailto:?subject=' +
           encodeURIComponent(subject) +

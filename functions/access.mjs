@@ -80,10 +80,12 @@ export function makeService(db, provider, now = Date.now) {
       const old = a.data(),
         email = mailbox(who.email);
       if (old && (old.email !== email || old.blocked || old.closure)) throw new Failure('DENIED');
+      if (!old && data.register !== true) throw new Failure('REGISTER');
       const record = old ?? {
         email,
-        name: cleanName(data.name ?? email.split('@')[0].slice(0, 50)),
-        nick: cleanName(data.nick ?? email.split('@')[0].slice(0, 50)),
+        name: cleanName(data.name),
+        nick: cleanName(data.nick),
+        registeredAt: Timestamp.fromMillis(now()),
       };
       if (!old) tx.create(profile, record);
       const order = receipt(b.data(), now());
@@ -95,25 +97,31 @@ export function makeService(db, provider, now = Date.now) {
       };
     });
   }
-  async function agree(who) {
-    const { profile } = docs(who.uid);
-    await db.runTransaction(async (tx) => {
-      const p = (await tx.get(profile)).data();
-      if (!p || p.blocked || p.closure || p.email !== who.email) throw new Failure('DENIED');
-      if (!p.sharingAt) tx.update(profile, { sharingAt: Timestamp.fromMillis(now()) });
-    });
-  }
   // Only the holder of the transaction's claim can call create. A timeout or competing
   // email needs reconciliation, even on a later trigger delivery. Never guess the ID.
-  async function binding(uid, who) {
+  async function binding(uid, who, acceptSharing = false) {
     const { profile, link, paid } = docs(uid);
     const claim = randomUUID();
     const plan = await db.runTransaction(async (tx) => {
       const [a, b, c] = await tx.getAll(profile, paid, link);
-      const p = allowed(a.data(), b.data(), who);
+      const stored = a.data();
+      const consent = stored && who && acceptSharing === true && !stored.sharingAt;
+      const p = allowed(
+        consent ? { ...stored, sharingAt: Timestamp.fromMillis(now()) } : stored,
+        b.data(),
+        who,
+      );
       if (paid.id !== month(now())) throw new Failure('DENIED');
+      if (consent) tx.update(profile, { sharingAt: p.sharingAt });
       const current = c.data();
-      if (current?.state === 'enabled' && current.email === p.email) return { id: current.learnerId };
+      // Claim a short issuance window inside the existing payment check. Event
+      // deliveries never issue tickets or consume a learner's window.
+      const attempt = who ? { lastAttempt: Timestamp.fromMillis(now()) } : {};
+      if (current?.state === 'enabled' && current.email === p.email) {
+        if (who && millis(current.lastAttempt) + 10000 > now()) throw new Failure('LIMIT');
+        if (who) tx.update(link, attempt);
+        return { id: current.learnerId };
+      }
       if (current)
         throw new Failure(
           current.state === 'conflict'
@@ -123,6 +131,7 @@ export function makeService(db, provider, now = Date.now) {
               : 'REVIEW',
         );
       tx.create(link, {
+        ...attempt,
         claim,
         state: 'syncing',
         email: p.email,
@@ -152,9 +161,9 @@ export function makeService(db, provider, now = Date.now) {
   async function provision(uid) {
     return (await binding(uid)).id;
   }
-  async function enter(who) {
+  async function enter(who, acceptSharing = false) {
     const uid = who.uid;
-    const { id, created, period } = await binding(uid, who);
+    const { id, created, period } = await binding(uid, who, acceptSharing);
     const { profile, paid, link } = docs(uid);
     if (period !== paid.id) throw new Failure('DENIED');
     async function check() {
@@ -172,5 +181,5 @@ export function makeService(db, provider, now = Date.now) {
     if (until <= now() || ticket.expiresAt <= now() + 1000) throw new Failure('EXPIRED');
     return { ...ticket, until };
   }
-  return { profile, agree, provision, enter };
+  return { profile, provision, enter };
 }

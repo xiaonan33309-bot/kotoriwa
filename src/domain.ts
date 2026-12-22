@@ -1,4 +1,5 @@
 import type { Offer, Learner, Membership, Order, MemberStatus } from './contracts';
+import type { Screen } from './screens';
 export const DAY = 86_400_000;
 export const JST = 9 * 3_600_000;
 // A partial calendar month costs the same as a full month.
@@ -63,6 +64,18 @@ export function refreshDeadline(u: Learner, now = Date.now()) {
   u.sessionUntil = Math.min(u.authTime + 30 * DAY, paid ? m.until : midnight(u.authTime) + DAY);
 }
 export const protectedStudy = (id: string) => /^(L0[3-6]|[CF]\d{2}|D1[23])$/.test(id);
+// Run on every draw, including back navigation and dialog restoration. The
+// connected app never renders preview lessons, order success or checkout pages.
+export function connectedScreen(id: Screen, user: Learner, now = Date.now()): Screen {
+  if (/^(A0[1-6]|D06|D09|D10|P0[1-3]|S02)$/.test(id)) return id;
+  if (!user.signedIn) return 'A01';
+  if (user.sessionUntil <= now) return 'S02';
+  const state = membership(user, now).state;
+  const home = homeFor[state];
+  if (protectedStudy(id) || /^(M0[3-7]|M1[12]|D04|D15)$/.test(id)) return home;
+  if (/^(H01|L01|L02|D05|D08|M10)$/.test(id) && state !== 'active') return home;
+  return id;
+}
 export const homeFor = {
   active: 'H01',
   free: 'H02',
