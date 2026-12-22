@@ -66,13 +66,17 @@ export function refreshDeadline(u: Learner, now = Date.now()) {
 export const protectedStudy = (id: string) => /^(L0[3-6]|[CF]\d{2}|D1[23])$/.test(id);
 // Run on every draw, including back navigation and dialog restoration. The
 // connected app never renders preview lessons, order success or checkout pages.
-export function connectedScreen(id: Screen, user: Learner, now = Date.now()): Screen {
+export function connectedScreen(id: Screen, user: Learner, now = Date.now(), previewStudy=false): Screen {
+  if (id === 'D03' && !user.signedIn && user.closure) return id;
   if (/^(A0[1-6]|D06|D09|D10|P0[1-3]|S02)$/.test(id)) return id;
   if (!user.signedIn) return 'A01';
   if (user.sessionUntil <= now) return 'S02';
   const state = membership(user, now).state;
   const home = homeFor[state];
-  if (protectedStudy(id) || /^(M0[3-7]|M1[12]|D04|D15)$/.test(id)) return home;
+  if (previewStudy && state==='active' && /^(L0[356]|[CF]\d{2})$/.test(id)) return id;
+  if (protectedStudy(id) || /^(M0[4-7]|M12|D04)$/.test(id)) return home;
+  if (id==='M11' && state!=='active') return home;
+  if (id==='D15' && !membership(user, now).next) return home;
   if (/^(H01|L01|L02|D05|D08|M10)$/.test(id) && state !== 'active') return home;
   return id;
 }

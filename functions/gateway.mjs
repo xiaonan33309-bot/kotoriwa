@@ -58,6 +58,10 @@ export function identity({ key, project, request = fetch }) {
       );
       return { idToken: r.id_token, refreshToken: r.refresh_token };
     },
+    // Self-service deletion only. Never grant a public gateway admin user-deletion permissions.
+    remove: async (idToken) => {
+      await call('accounts:delete', { idToken });
+    },
   };
 }
 // A bounded, disposable burst filter ahead of Auth and Firestore. No timers,
@@ -76,7 +80,7 @@ export function burstFilter(now = Date.now) {
     counts.set(key, n + 1);
   };
 }
-export function gateway({ db, auth, identity, service, now = Date.now, burst = burstFilter(now) }) {
+export function gateway({ db, auth, identity, service, store, now = Date.now, burst = burstFilter(now) }) {
   const principal = async (token) => {
     if (!token) throw new Failure('AUTH');
     const t = await auth.verifyIdToken(token, true).catch(() => null);
@@ -107,7 +111,7 @@ export function gateway({ db, auth, identity, service, now = Date.now, burst = b
     });
   }
   return async ({ action, data = {}, token, ip }) => {
-    if (!['send', 'verify', 'profile', 'study'].includes(action)) throw new Failure('ACTION');
+    if (!['send', 'verify', 'profile', 'study', 'close', 'applePrepare', 'appleVerify'].includes(action)) throw new Failure('ACTION');
     if (action === 'send') {
       const email = mailbox(data.email);
       burst('send', ip, 20);
@@ -134,6 +138,20 @@ export function gateway({ db, auth, identity, service, now = Date.now, burst = b
     }
     const who = await principal(refreshed?.idToken ?? token);
     burst(action, who.uid, 6);
+    if (action === 'close') {
+      if (data.confirm !== 'DELETE' || Object.keys(data).some(k => !['confirm', 'refreshToken'].includes(k)))
+        throw new Failure('ACTION');
+      if (now() - who.authTime > 300000 || who.authTime > now() + 30000) throw new Failure('AUTH');
+      return service.close(who, () => identity.remove(refreshed?.idToken ?? token));
+    }
+    if (action === 'applePrepare' || action === 'appleVerify') {
+      if (!store) throw new Failure('UNAVAILABLE');
+      const payment = action === 'applePrepare'
+        ? await store().prepare(who, data.period)
+        : await store().settle(who, data.signedTransaction);
+      return { payment, ...(action === 'appleVerify' ? await service.profile(who) : {}),
+        ...(refreshed ? {refreshed} : {}) };
+    }
     const result = action === 'profile'
       ? await service.profile(who)
       : await service.enter(who, data.acceptSharing === true);

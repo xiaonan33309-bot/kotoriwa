@@ -12,7 +12,8 @@ export function auth(u: UI, id: string) {
         `<div class="hello5"><h1>${T('welcome')}</h1><p>${T('intro')}</p></div>` +
         actions(act('signup', 'A03', 'primary', 'go'), act('login', 'A02', 'alt')) +
         gap +
-        note('signupnote')
+        note('signupnote') +
+        act('terms', 'P01', 'bare')
       );
     case 'A02':
     case 'D10':
@@ -21,7 +22,7 @@ export function auth(u: UI, id: string) {
         head('login', 'emailhint') +
         field('email', 'email', id === 'D10') +
         actions(act('send', 'send', 'primary', 'mail'), act('signup', 'A03', 'bare')) +
-        note('trial')
+        (s.connected ? '' : note('trial'))
       );
     case 'A03':
       return (
@@ -32,7 +33,7 @@ export function auth(u: UI, id: string) {
         field('nick') +
         `<label class="check"><input name="agree" type="checkbox" ${s.agreed ? 'checked' : ''}><span>${T('agree').replace('{terms}', '<button type="button" data-go="P01">' + T('terms') + '</button>')}</span></label>` +
         actions(act('verify', 'send', 'primary', 'go')) +
-        note('trial')
+        (s.connected ? '' : note('trial'))
       );
     case 'A04':
       return outcome(
@@ -148,6 +149,7 @@ export function account(u: UI, id: string) {
                     : 'active',
           ),
         ) +
+        (s.connected ? act(active.state === 'active' ? 'start' : 'return','home','primary','go') : '') +
         act('copy', 'copy', 'alt', 'copy') +
         item('refundrequest', 'P03', 'info') +
         item('contact', 'U11', 'ask', '', '', 3)
@@ -168,7 +170,7 @@ export function account(u: UI, id: string) {
         [act('orders', 'U02'), act('contact', 'U11', 'bare')],
         id === 'U05' ? 'warn' : 'ok',
         id === 'U05' ? 'clock' : 'ok',
-        panel(copy(), pair('payMethod', 'Square'), pair('paidAmount', amount(selected?.yen ?? 0))),
+        panel(copy(), pair('payMethod',s.connected ? 'App Store' : 'Square'), pair('paidAmount', amount(selected?.yen ?? 0))),
       );
     case 'U07':
       return (
@@ -176,7 +178,7 @@ export function account(u: UI, id: string) {
         avatar +
         panel(
           pair('name', esc(s.user.profile.name)),
-          item('nick', 'U08', '', '', nick),
+          s.connected ? pair('nick', nick) : item('nick', 'U08', '', '', nick),
           item('email', 'U09', '', mail, 'change'),
         ) +
         note('mailhelp')

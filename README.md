@@ -10,7 +10,13 @@
 
 # Kotoriwa · ことりわ · 小鸟日语
 
-iPhone 和 Android 手机端。常规构建连接 Firebase 测试环境，界面验收使用独立的离线预览。应用内置界面资源，运行时不需要开发服务器。iOS 使用 UIKit 与 WKWebView，Android 使用 Java 与系统 WebView。两端共用 TypeScript 界面、状态和数据接口。没有另外发布网站、运营后台或周报。
+iPhone 和 Android 手机端。常规构建连接 Firebase 测试环境，界面验收使用独立的离线预览。应用内置界面资源，运行时不需要开发服务器。iOS 使用 UIKit 与 WKWebView，Android 使用 Java 与系统 WebView。两端共用 TypeScript 界面、状态和数据接口。发行范围为日本。学习周报由 IPPO 提供。
+
+## 公开说明
+
+[隐私政策](https://xiaonan33309-bot.github.io/kotoriwa/privacy/) · [支持与账号删除](https://xiaonan33309-bot.github.io/kotoriwa/support/#delete)
+
+应用和静态网页共用 `src/notices` 中的九种语言文案。更新时同时核对数据处理流程和生效日期。用 Node.js 22.16 或更新版本执行 `npm run build:pages`，检查产物和站内链接。GitHub Pages 的发布源是独立的 `public-pages` 分支根目录，仅包含 `build/pages` 下的静态文件。请勿上传工作目录或密钥。更新主分支不会触发网页部署。
 
 [应用图标](ios/Kotoriwa/Assets.xcassets/AppIcon.appiconset/AppIcon.png) · [浅色背景标志](brand/Kotoriwa.svg) · [深色背景标志](brand/Kotoriwa-dark.svg)
 
@@ -58,7 +64,9 @@ npm test
 - `src/firebase.ts` 通过 HTTPS 请求 Functions，登录后按需刷新身份。应用唤醒只检查本地期限。开发版采用复制邮件登录链接验证，身份只保存在运行内存。退出或进程结束后重新登录。
 - 连接模式需要将 `KOTORIWA_PROJECT` 设为测试项目 ID，`IPPO_ORIGIN` 设为供方 HTTPS 根地址，执行 `npm run build:firebase` 后打包。服务端还需完成独立配置与部署。不要把服务端密钥传入移动端。执行 `npm run build:preview` 或 `npm test` 会生成离线资源。联机打包前务必重新执行 `npm run build`。
 - 供方目前提供开户与一次性登录票据。由服务端确认当月实付 2,000 日元、未撤销、已同意信息共享，才允许首次开户。进入学习时再取票，在单独的学习窗口进入 IPPO。当前无法从合作接口直接选择特定课程。模拟收银台不能开通真实权限。
-- 未提供独立接口的学习页保留在本地模拟模式。媒体只演示计时，不含 IPPO 教材、题库、证书或学习记录。付款回调、自动接收验证链接、真实注销、供方已登录会话的提前撤销和真机验收尚未完成。该测试版本不可用于正式收费或上架。
+- 仅在专用测试项目执行 `npm run build:study-preview` 可开启混合联调。真实账号和已核验的会员才能进入。会员首页的 IPPO 按钮使用实际单点登录，标注模拟的学习目录、练习、提问与进度仅保存在本机内存，退出后清空。模拟媒体不含 IPPO 教材。标准构建不打包模拟课程或模拟收款。
+- iOS 通过 StoreKit 2 购买日本区非自动续费会员，按所选日本自然月统一收取 2,000 日元。Firebase 校验签名后确认订单。当前环境仅启用苹果沙盒，Android 正式支付尚未启用。使用调试脚本打包时，离线、混合、联网分别以 Demo、QA、Test 标识，使用独立安装包名。
+- 用户可以在账号与隐私页申请删除。最近五分钟内验证过身份才可确认。服务端清除资料、阻止继续取票并申请移除认证身份。IPPO 删除接口与远端会话提前失效仍需对方确认。上线前需完成真实商店购买、退款、删除及独立设备验收。
 - `src/screens.ts` 对应界面编号，`src/ui` 和 `src/style` 定义页面，`src/mobile.ts` 处理交互与前后台事件，`src/locales` 和 `src/i18n.ts` 管理九语文案。iOS 编译检查只在授权后手动运行，不需要发布证书。
 
 ## 应用名称与分发

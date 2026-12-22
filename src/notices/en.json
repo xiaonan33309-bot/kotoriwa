@@ -1,0 +1,54 @@
+{
+  "policy": "Privacy Policy",
+  "support": "Support",
+  "lang": "Language",
+  "updated": "Last updated",
+  "contact": "Contact us",
+  "web": "Open in browser",
+  "intro": "MBTIX Co., Ltd. operates Kotoriwa (ことりわ), a Japanese learning app for iOS and Android. This policy covers registration, membership and the connection to IPPO.",
+  "sections": [
+    [
+      "Account and sign-in",
+      "We use your email address, given name, display name, user ID, registration and sign-in times, and consent records to verify your identity and manage your account. We use your language for sign-in emails. Your language preference stays on your device. The app holds your sign-in credentials in memory."
+    ],
+    [
+      "Membership and payments",
+      "For paid plans we use the order ID, month, amount, currency, payment time, verification and cancellation status to check access and handle enquiries. Kotoriwa does not collect your card number or security code."
+    ],
+    [
+      "Connecting to IPPO",
+      "After checking your active membership and consent, we share your email address, given name and display name with GLOBAL ASTRA, Inc., the operator of IPPO, to create your learning account. We store the link status and learner ID and use that ID to request a temporary sign-in ticket. Without consent, you cannot start learning through IPPO."
+    ],
+    [
+      "Learning activity",
+      "Your device connects directly to IPPO. IPPO handles access logs, cookies, answers, scores, study time, progress and input to features you use. Rankings may show your display name and pass rate. If you link an organization, its administrator may receive your estimated Japanese level, total study time and consecutive study days as described on IPPO’s consent screen. Check the recipient and data before agreeing."
+    ],
+    [
+      "Service providers and security",
+      "We use Google Firebase and Google Cloud for authentication, storage and server processing. Firebase Authentication processes data in the United States. We encrypt traffic and block direct database access from the app. To prevent abuse we process IP addresses, access times, hashes derived from IP and email addresses, and attempt counts. GitHub Pages logs visitors’ IP addresses to protect these public pages."
+    ],
+    [
+      "Use and retention",
+      "We use correspondence to respond to support requests. We do not sell personal data or use it for targeted advertising. Apart from the processing and sharing described here, we disclose data with consent or as permitted by law. We keep account and link data while needed to manage your account. We retain transaction, support and security records as necessary for legal obligations, refunds, disputes and abuse prevention. We delete or anonymize data when no longer needed. Membership expiry or uninstalling the app does not delete your account."
+    ],
+    [
+      "Your rights and choices",
+      "Contact us below to request access, correction, restrictions on use or sharing, withdrawal of consent or account deletion. We verify your identity and handle requests under applicable law. Disconnecting removes access to IPPO through Kotoriwa. Specify if you also want your IPPO learning records deleted. IPPO may require a separate request. We publish policy changes here with the updated date."
+    ]
+  ],
+  "help": [
+    [
+      "I can’t sign in",
+      "Check your registered email address and spam folder. Copy the sign-in link from the latest email and paste it into the app’s verification screen."
+    ],
+    [
+      "I can’t open IPPO",
+      "Check the month and expiry date in your account and whether you agreed to share your details with IPPO. If you already paid, avoid purchasing again. Send us the time of the error and its message."
+    ],
+    [
+      "Delete my account or withdraw consent",
+      "Email us from your registered address with the subject “Kotoriwa account deletion” or “Kotoriwa withdraw consent”. Specify whether to include IPPO learning records. After verifying your identity we delete the applicable profile and link data. We keep records only as necessary for legal obligations, refunds or abuse prevention. We will explain any separate steps IPPO requires."
+    ]
+  ],
+  "warning": "Never send sign-in links, verification codes, passwords or payment card details."
+}

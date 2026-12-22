@@ -33,6 +33,7 @@ export type Learner = {
   signedIn: boolean;
   blocked: boolean;
   closure: string;
+  closurePending?: boolean;
   level: Level;
   intro: 'share' | 'terms' | 'level' | 'ready';
 };
@@ -98,6 +99,7 @@ export type Gateways = { account: AccountPort; billing: BillingPort; ippo: IppoP
 // Display snapshots. Reading these properties must never trigger a network request.
 export interface MobileAdapter extends Gateways {
   readonly connected?: boolean;
+  readonly studyPreview?: boolean;
   readonly user: Learner;
   readonly catalog: StudyCatalog;
   readonly finished: string[];

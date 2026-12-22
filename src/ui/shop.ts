@@ -1,11 +1,22 @@
 import type { UI } from './components';
 import { ic } from '../graphics';
 import { hub } from './study';
+import { appleEnabled } from '../apple';
+import { privacyText } from './privacy';
+import { operator, supportEmail } from '../notices/index';
 
 export function home(u: UI, id: string) {
   const { ticket, gap, note, act, head, actions, outcome, panel, pair, copy, pill } = u;
   switch (id) {
     case 'H01':
+      if(u.s.studyPreview) return actions(act('enter','hostedStudy','primary','go')) +
+        gap + note('simulation') + hub(u,true);
+      // The real integration offers one signed IPPO entry, not category-specific deep links.
+      if (u.s.connected) return (
+        head('materials5', 'content') +
+        actions(act('enter','L05','primary','go')) + gap +
+        ticket() + itemForMember(u)
+      );
       return hub(u, true);
     case 'H02':
       return (
@@ -43,6 +54,9 @@ export function home(u: UI, id: string) {
       throw Error('HOME_VIEW');
   }
 }
+function itemForMember({ item }:UI) {
+  return item('yourPlan','M10','card') + item('orders','U02','order') + item('help','U10','ask');
+}
 function plans(u: UI) {
   const { s, choice, fmt, T, act, amount, date, period } = u;
   const future = s.target.future;
@@ -53,7 +67,7 @@ function plans(u: UI) {
   const total = choice.daysInMonth,
     start = total - choice.days;
   const quantity = T(choice.days === 1 ? 'dayOne' : 'dayCount').replace('{n}', fmt(choice.days));
-  return `<section class="plans4"><div><h1>${T('pickPlan')}</h1><p class="promise4">${ic('shield', 17)}${T('noauto')}</p></div><div class="window4 ${future ? 'next' : 'now'}" aria-live="polite"><div class="between"><b>${date(choice.start, true)}</b><span>${quantity}</span></div><div class="daymarks" style="grid-template-columns:repeat(${total},1fr)" aria-hidden="true">${Array.from({ length: total }, (_, i) => '<i class="' + (i >= start ? 'live' : '') + '"></i>').join('')}</div><div class="between num"><small>${fmt(1)}</small><small>${fmt(future ? Math.ceil(total / 2) : start + 1)}</small><small>${fmt(total)}</small></div></div><div role="radiogroup" aria-label="${T('choose')}" class="tiers">${tier(false)}${tier(true)}</div><div class="planconfirm">${act(T('confirmorder') + '　' + amount(choice.yen), 'M03', 'primary', 'go')}${act('sales', 'P02', 'bare', 'right')}</div></section>`;
+  return `<section class="plans4"><div><h1>${T('pickPlan')}</h1><p class="promise4">${ic('shield', 17)}${T('noauto')}</p></div><div class="window4 ${future ? 'next' : 'now'}" aria-live="polite"><div class="between"><b>${date(choice.start, true)}</b><span>${quantity}</span></div><div class="daymarks" style="grid-template-columns:repeat(${total},1fr)" aria-hidden="true">${Array.from({ length: total }, (_, i) => '<i class="' + (i >= start ? 'live' : '') + '"></i>').join('')}</div><div class="between num"><small>${fmt(1)}</small><small>${fmt(future ? Math.ceil(total / 2) : start + 1)}</small><small>${fmt(total)}</small></div></div><div role="radiogroup" aria-label="${T('choose')}" class="tiers">${tier(false)}${tier(true)}</div><div class="planconfirm">${act(T('confirmorder') + '　' + amount(choice.yen), 'M03', 'primary', 'go')}${s.connected && appleEnabled() ? act('restore', 'restoreStore','bare') : ''}${act('sales', 'P02', 'bare', 'right')}</div></section>`;
 }
 export function purchase(u: UI, id: string) {
   const {
@@ -83,6 +97,9 @@ export function purchase(u: UI, id: string) {
       return plans(u);
     case 'M03':
     case 'M11':
+      if(s.connected) return head('confirmorder','noauto') + recap(choice) +
+        item('terms','P01') + item('sales','P02') +
+        (appleEnabled()?actions(act('buyApple','storePay','primary'),act('restore','restoreStore','bare')):note('storeError'));
       return (
         head(id === 'M11' ? 'renew' : 'confirmorder', 'noauto') +
         recap(choice) +
@@ -155,6 +172,7 @@ export function purchase(u: UI, id: string) {
         actions(
           act('renew', u.active.next ? 'D15' : 'M11', 'primary', 'go'),
           act('orders', 'U02', 'alt'),
+          s.connected && appleEnabled() ? act('restore','restoreStore','bare') : '',
         ) +
         item('returns', 'P03', 'info')
       );
@@ -195,26 +213,32 @@ export function policies(u: UI, id: string) {
   switch (id) {
     case 'P01':
       return (
-        head('terms', T('preview') + ' · v1.0') +
-        `<div class="piece"><h3>${T('profile')}</h3><p class="sub">${T('policytext')}</p></div><div class="piece"><h3>IPPO</h3><p class="sub">${T('share')} ${T('content')}</p></div>` +
-        note('lost') +
+        head('terms', s.connected ? '' : T('preview') + ' · v1.0') +
+        note('signupnote') +
+        (s.connected ? `<article class="policy-copy"><h2>${T('member')} · ${amount(2000)}</h2>
+          <p>${T('noauto')}</p><p>${T('share')} ${T('content')}</p>
+          ${appleEnabled()?'<p>'+T('refundApple')+'</p>':''}</article>` : '') +
+        privacyText(s.lang.current, s.connected) +
         actions(act('back', 'back', 'alt'))
       );
     case 'P02':
       return (
-        head('sales', T('preview') + ' · JST') +
+        head('sales', s.connected ? 'JST' : T('preview') + ' · JST') +
         panel(
-          pair('merchant', s.lang.appName + ' · ' + T('demo')),
-          pair('payMethod', 'Square'),
+          pair('merchant', s.connected ? 'MBTIX株式会社' : s.lang.appName + ' · ' + T('demo')),
+          pair('payMethod', s.connected ? appleEnabled() ? 'App Store' : '—' : 'Square'),
           pair('total', amount(choice.yen)),
           pair('period', period(choice)),
         ) +
+        (s.connected ? `<div class="policy-copy"><p>${operator(s.lang.current)[1]}</p><a href="mailto:${supportEmail}?subject=Kotoriwa">${supportEmail}</a></div>` : '') +
         note('noauto') +
         item('returns', 'P03', 'order') +
         item('contact', 'U11', 'ask', '', '', 3) +
         act('back', 'back', 'alt')
       );
     case 'P03':
+      if(s.connected) return head('returns') + note(appleEnabled()?'refundApple':'support') +
+        actions(act('contact','U11','alt'),act('back','back','bare'));
       return (
         head('returns', 'preview') +
         `<div class="piece"><h3>${T('refund')}</h3><p class="sub">${T('refundnote')}</p></div><div class="piece"><h3>${T('refunded')}</h3><p class="sub">${T('refundhelp')}</p></div>` +

@@ -11,6 +11,7 @@ function bounds(ms) {
     m = local.getUTCMonth();
   return [Date.UTC(y, m, 1) - japan, Date.UTC(y, m + 1, 1) - japan];
 }
+export const nextMonth = ms => month(bounds(ms)[1]);
 function millis(t) {
   return t instanceof Timestamp ? t.toMillis() : NaN;
 }
@@ -33,6 +34,7 @@ export function receipt(r, now) {
     r.paymentVerified !== true ||
     r.currency !== 'JPY' ||
     r.amountJPY !== 2000 ||
+    (r.period !== undefined && r.period !== month(now)) ||
     typeof r.orderId !== 'string' ||
     !r.orderId.trim() ||
     !(millis(r.paidAt) <= now) ||
@@ -81,6 +83,11 @@ export function makeService(db, provider, now = Date.now) {
         email = mailbox(who.email);
       if (old && (old.email !== email || old.blocked || old.closure)) throw new Failure('DENIED');
       if (!old && data.register !== true) throw new Failure('REGISTER');
+      const next = bounds(now())[1];
+      // Only a verified future purchase sets this hint. No extra read on ordinary logins.
+      const upcoming = old?.nextPeriod === month(next)
+        ? receipt((await tx.get(db.doc('memberships/' + who.uid + '/months/' + month(next)))).data(), next)
+        : null;
       const record = old ?? {
         email,
         name: cleanName(data.name),
@@ -92,6 +99,7 @@ export function makeService(db, provider, now = Date.now) {
       return {
         profile: { name: record.name, nick: record.nick, email },
         order,
+        upcoming,
         consented: !!record.sharingAt,
         authTime: who.authTime,
       };
@@ -161,6 +169,43 @@ export function makeService(db, provider, now = Date.now) {
   async function provision(uid) {
     return (await binding(uid)).id;
   }
+  async function close(who, removeAuth) {
+    const { profile, link } = docs(who.uid);
+    const request = db.doc('closureRequests/' + who.uid);
+    const id = randomUUID();
+    const result = await db.runTransaction(async tx => {
+      const [p, b, r] = await tx.getAll(profile, link, request);
+      const account = p.data(), binding = b.data();
+      if (r.exists && account?.closure === r.data().requestId) return r.data();
+      if (!account || account.email !== who.email || r.exists) throw new Failure('DENIED');
+      // Do not race a provider call that may still return a new learner ID.
+      if (binding?.state === 'syncing' && millis(binding.claimedAt) + 60000 > now())
+        throw new Failure('SYNCING');
+      const entry = {
+        requestId: id, requestedAt: Timestamp.fromMillis(now()), authPending: true,
+        providerPending: b.exists,
+        ...(binding?.learnerId ? { learnerId: binding.learnerId } : {}),
+      };
+      // A non-identifying lock prevents stale tokens and in-flight registrations
+      // from re-creating a profile. No learner name, email or ticket is retained here.
+      tx.set(profile, { blocked: true, closure: id });
+      if (b.exists) tx.delete(link);
+      tx.create(request, entry);
+      return entry;
+    });
+    let authPending = result.authPending;
+    if (authPending) {
+      try {
+        await removeAuth();
+        await request.update({ authPending: false, authRemovedAt: Timestamp.fromMillis(now()) });
+        authPending = false;
+      } catch {
+        // The private queue remains actionable even if the auth service is unavailable.
+        // Do not leak a provider error or let the old credentials regain access.
+      }
+    }
+    return { requestId: result.requestId, providerPending: result.providerPending, authPending };
+  }
   async function enter(who, acceptSharing = false) {
     const uid = who.uid;
     const { id, created, period } = await binding(uid, who, acceptSharing);
@@ -181,5 +226,5 @@ export function makeService(db, provider, now = Date.now) {
     if (until <= now() || ticket.expiresAt <= now() + 1000) throw new Failure('EXPIRED');
     return { ...ticket, until };
   }
-  return { profile, provision, enter };
+  return { profile, provision, enter, close };
 }

@@ -1,3 +1,4 @@
+import { appleEnabled } from '../apple';
 import { ic, brandLogo, art } from '../graphics';
 import type { ViewState } from '../state';
 import { escapeText as esc, membership } from '../domain';
@@ -45,7 +46,7 @@ export function components(s: ViewState) {
   const ticket = (state = 'active') =>
     `<section class="pass4"><div class="between"><h2>${T('standard')}</h2>${pill(state, state === 'active' ? 'ok' : state === 'expired' ? 'dim' : 'warn')}</div><p>${T(state === 'scheduled' ? 'from' : 'until')} · JST</p><b class="untilDate">${active.until ? date(state === 'scheduled' ? active.from : active.until - 1) : '—'}</b></section>`;
   const recap = (o: Offer, paid = false) =>
-    `<div class="panel receipt">${pair('member', 'standard')}${pair(T('period') + ' · JST', period(o)).replace('class="pair"', 'class="pair when"')}${pair('payMethod', 'Square')}<div class="total">${pair(paid ? 'paidAmount' : 'total', amount(o.yen))}</div></div>`;
+    `<div class="panel receipt">${pair('member', 'standard')}${pair(T('period') + ' · JST', period(o)).replace('class="pair"', 'class="pair when"')}${pair('payMethod',s.connected ? appleEnabled() ? 'App Store' : '—' : 'Square')}<div class="total">${pair(paid ? 'paidAmount' : 'total', amount(o.yen))}</div></div>`;
   const glyph = (k: string) => `<i class="glyph6" aria-hidden="true">${art[k] ?? ''}</i>`;
   const arrow = () => `<span class="direct6">${ic('go', 21)}</span>`;
   return {

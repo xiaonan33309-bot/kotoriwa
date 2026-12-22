@@ -3,10 +3,12 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
+    "build:pages": "tsc && node scripts/pages.mjs",
     "check": "tsc --noEmit",
     "build": "tsc && node scripts/build.mjs --firebase",
     "build:preview": "tsc && node scripts/build.mjs",
     "build:firebase": "tsc && node scripts/build.mjs --firebase",
+    "build:study-preview": "tsc && node scripts/build.mjs --firebase --study-preview",
     "test": "npm run build:preview && node --test --test-isolation=none test/mobile.test.cjs test/cloud.test.cjs"
   },
   "devDependencies": {

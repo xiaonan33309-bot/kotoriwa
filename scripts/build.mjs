@@ -2,11 +2,14 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { posix as path } from 'node:path';
 const read = (name) => readFileSync(name, 'utf8').replace(/^\uFEFF/, '');
 const connected = process.argv.includes('--firebase');
+const previewStudy = process.argv.includes('--study-preview');
+if (previewStudy && (!connected || process.env.KOTORIWA_PROJECT !== 'kotoriwa-staging'))
+  throw Error('Study fixtures may only be bundled with the staging project.');
 const modules = new Map();
 function compile(name) {
   if (modules.has(name)) return;
   // A missing connection must never fall back to an example account.
-  if (connected && name.startsWith('mock/')) {
+  if (connected && name.startsWith('mock/') && !(previewStudy && name === 'mock/catalog.js')) {
     modules.set(name, 'module.exports=Object.freeze({})');
     return;
   }
@@ -47,7 +50,8 @@ if (connected) {
   page = doc
     .replace(
       '<head>',
-      '<head><meta name="kotoriwa-cloud" content="' + host + '" data-project="' + project + '">',
+      '<head><meta name="kotoriwa-cloud" content="' + host + '" data-project="' + project + '">' +
+        (previewStudy ? '<meta name="kotoriwa-study-preview" content="local">' : ''),
     )
     .replace(
       "connect-src 'none'",

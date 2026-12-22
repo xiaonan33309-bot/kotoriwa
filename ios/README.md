@@ -10,4 +10,4 @@ xcodebuild -project Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Debug -sd
 
 联机版从登录入口启动。仅 `npm run build:preview` 为离线模拟。九种界面语言默认跟随设备，可手动选择。
 
-Debug 使用 `app.kotoriwa.preview`，Release 使用 `app.kotoriwa.ios` 和版本 1.0。手动 CI 使用演示域名，校验包名、版本、图标和多语言资源。无签名产物保留一天。签名前用同一提交生成经核验的联机资源。测试付款无法开通真实会员。连接 Firebase 的方式见仓库根目录说明。正式签名和真机验收另行完成。
+Debug 使用 `app.kotoriwa.preview`，Release 使用 `app.kotoriwa.ios` 和版本 1.0。手动 CI 使用演示域名，校验包名、版本、图标和多语言资源。无签名产物保留一天。签名前用同一提交生成经核验的联机资源。Release 构建号为 2。会员使用 StoreKit 2 与服务端收据校验，测试项目只处理沙盒交易。测试学习目录仅存在于单独的混合联调包和离线预览包。连接 Firebase 的方式见仓库根目录说明。正式签名和真机验收另行完成。

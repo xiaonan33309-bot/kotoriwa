@@ -15,23 +15,23 @@ function overlay(u: UI, id: string) {
     D01: ['logout', 'logouthelp', 'logout', 'logout', 'cancel', 'back', 'me'],
     D02: [
       'askDelete',
-      'lost',
+      s.connected ? 'closeImpact' : 'lost',
       'deleteAction',
       'closeAccount',
       'cancel',
       'back',
       'warn',
-      note('reviewnote'),
+      note(s.connected ? 'freshAuth' : 'reviewnote'),
     ],
     D03: [
       'requested',
-      'reviewnote',
+      s.connected ? (s.user.closurePending ? 'closePending' : 'closeDone') : 'reviewnote',
       'done',
-      'U12',
+      s.connected ? 'A01' : 'U12',
       '',
       '',
       'ok',
-      pair('record', s.user.closure || '—'),
+      pair('record', s.connected ? s.user.closure.slice(0, 8) : s.user.closure || '—'),
     ],
     D04: ['leave', 'exitHelp', 'continuepay', 'back', 'closePay', 'cancelPayment', 'card'],
     D05: ['shareTitle', 'share', 'agreeip', 'create', 'cancel', 'back', 'shield', note('termsinfo')],
@@ -99,7 +99,7 @@ const sections: Record<string, (u: UI, id: string) => string> = {
 export function renderPage(s: ViewState) {
   const u = components(s);
   const { T, brand, act, name, code } = u;
-  const base = s.origin,
+  const base = s.connected && s.screen === 'D03' ? 'A01' : s.origin,
     id = s.screen,
     tab = base.charAt(0);
   const root = tab === 'H' || ['A01', 'M01', 'M02', 'M10', 'U01'].includes(base);
@@ -138,7 +138,7 @@ export function renderPage(s: ViewState) {
       : `<button aria-label="${s.lang.appName}" data-go="inspect">${brand}</button>`
     : `<button class="back" aria-label="${T('back')}" data-go="back">${ic('left')}</button>`;
   const badge = s.connected
-    ? '<span class="sim">Firebase</span>'
+    ? (s.studyPreview && (external || base==='H01') ? '<span class="sim">'+T('mock')+'</span>' : '')
     : `<button class="sim" data-go="inspect">${T('mock')}</button>`;
   return `<div lang="${code}" data-p="${id}" class="screen ${external ? 'ippo' : ''}"><div class="appbar topbar"${inert}>${start}${badge}${cap}</div><main class="view"${inert}>${content}</main>${nav.replace('<nav', '<nav' + inert)}${dialog}</div>`;
 }

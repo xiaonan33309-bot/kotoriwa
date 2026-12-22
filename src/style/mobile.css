@@ -252,3 +252,30 @@ body {
 #app .sim {
   flex-shrink: 1;
 }
+#app .screen[data-p="P01"] h1 {
+  text-wrap: balance;
+  font-size: clamp(1.25rem, 5.5vw, 1.65rem);
+  hyphens: auto;
+}
+#app .policy-copy {
+  overflow-wrap: anywhere;
+  margin-block: 24px;
+  text-align: start;
+}
+#app .policy-copy h3 {
+  margin: 1.5em 0 0.45em;
+  line-height: 1.5;
+}
+#app .policy-copy p {
+  color: var(--ink);
+  margin-block: 0.65em;
+  font-size: 16px;
+  line-height: 1.8;
+}
+#app .policy-copy a {
+  display: inline-block;
+  padding-block: 12px;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

@@ -60,7 +60,7 @@ run(async (page) => {
   try {
     await p.goto(url);
     await see('H01');
-    assert((await p.title()).includes('Kotoriwa'));
+    assert((await p.title()).includes('小鸟日语'));
     assert.equal(await p.locator('.nav .tab').count(), 3);
     await p.locator('.sim').tap();
     assert.equal(await p.locator('.inspector .index-grid').last().locator('button').count(), 90);

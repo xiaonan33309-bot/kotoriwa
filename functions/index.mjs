@@ -7,6 +7,7 @@ import { defineSecret, defineString } from 'firebase-functions/params';
 import { Failure, ippo } from './ippo.mjs';
 import { makeService, month } from './access.mjs';
 import { burstFilter, gateway, identity } from './gateway.mjs';
+import { appleBilling } from './apple.mjs';
 
 initializeApp();
 const db = getFirestore();
@@ -28,6 +29,8 @@ function api() {
   return makeService(db, ippo({ origin: origin.value(), token: access.value() }));
 }
 const burst = burstFilter();
+let payments;
+const store = () => payments ??= appleBilling(db, process.env.GCLOUD_PROJECT);
 export const kotoriwa = onRequest(
   {
     ...common,
@@ -38,6 +41,21 @@ export const kotoriwa = onRequest(
   async (req, res) => {
     res.set('Cache-Control', 'no-store, private');
     res.set('Referrer-Policy', 'no-referrer');
+    if (req.path === '/apple/notifications') {
+      if (req.method !== 'POST' || !req.is('application/json') || req.rawBody.length > 65536
+          || typeof req.body?.signedPayload !== 'string') {
+        res.status(400).end();
+        return;
+      }
+      try {
+        burst('notifications',req.ip,30);
+        await store().notify(req.body.signedPayload);
+        res.status(200).end();
+      } catch (e) {
+        res.status(e instanceof Failure && e.message==='TRANSACTION' ? 400 : 503).end();
+      }
+      return;
+    }
     if (
       req.method !== 'POST' ||
       !req.is('application/json') ||
@@ -57,6 +75,7 @@ export const kotoriwa = onRequest(
         auth: getAuth(),
         identity: identity({ key: webKey.value(), project: process.env.GCLOUD_PROJECT }),
         service: api(),
+        store,
       });
       const value = await fn({
         action: req.body.action,
@@ -76,6 +95,11 @@ export const kotoriwa = onRequest(
           DISABLED: 403,
           UNBOUND: 403,
           CONFLICT: 409,
+          SYNCING: 409,
+          TRANSACTION: 400,
+          PERIOD: 400,
+          ALREADY: 409,
+          PENDING: 409,
           EXPIRED: 410,
           LIMIT: 429,
           ACTION: 400,

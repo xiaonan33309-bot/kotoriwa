@@ -2,6 +2,7 @@ import { AppState, initialTarget, type Target } from './state';
 import { LocalServices, sample } from './mock/services';
 import { isScreen, screens, type Screen } from './screens';
 import { isPreference } from './i18n';
+import { supportEmail } from './notices/index';
 import { backgrounds, connectedScreen, protectedStudy, wait, escapeText as esc } from './domain';
 import { renderPage } from './ui/shell';
 import { clock } from './ui/study';
@@ -15,6 +16,7 @@ declare global {
     kotoriwaResume: () => void;
     kotoriwaPause: () => void;
     kotoriwaMailUnavailable: () => void;
+    kotoriwaStoreUpdated: () => void;
   }
 }
 const host = document.getElementById('app')!;
@@ -144,6 +146,9 @@ class MobileApp {
     window.kotoriwaResume = () => this.guard();
     window.kotoriwaPause = () => this.pause();
     window.kotoriwaMailUnavailable = () => this.toast(this.state.lang.t('noMail'));
+    window.kotoriwaStoreUpdated = () => {
+      if(this.cloud && !this.busy && this.state.user.signedIn) void this.handle('storeUpdate');
+    };
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.pause();
       else this.guard();
@@ -186,7 +191,7 @@ class MobileApp {
   private draw() {
     const s = this.state;
     if (this.cloud) {
-      const page = connectedScreen(s.screen, s.user);
+      const page = connectedScreen(s.screen, s.user, Date.now(), s.studyPreview);
       if (page !== s.screen) {
         if (page === 'S02') this.cloud.clear();
         s.history = [];
@@ -337,7 +342,7 @@ class MobileApp {
       return true;
     }
     if (id === 'D03') {
-      this.go('U12', 'reset');
+      this.go(s.connected ? 'A01' : 'U12', 'reset');
       return true;
     }
     if (id === 'S02') {
@@ -434,11 +439,17 @@ class MobileApp {
     s.fields.display = result.profile.nick;
     s.agreed = false;
     s.target.orderId = result.orders[0]?.id ?? '';
+    if (this.cloud) {
+      // A local StoreKit sequence is empty for an ordinary login.
+      // Network settlement is attempted only for unfinished purchases.
+      try { await this.cloud.recover(); }
+      catch { this.home(); this.toast(s.lang.t('verifyLater')); return; }
+    }
     this.go('D14', 'reset');
     await wait(380);
     this.home();
   }
-  private async openStudy(id: Screen, acceptSharing = false) {
+  private async openStudy(id: Screen, acceptSharing = false, hosted = false) {
     const s = this.state;
     if (!s.user.signedIn) {
       this.go('A02', 'reset');
@@ -446,6 +457,11 @@ class MobileApp {
     }
     if (s.member.state !== 'active') {
       this.home();
+      return;
+    }
+    if (s.studyPreview && !hosted && !acceptSharing) {
+      s.studyActive = true;
+      this.go(id);
       return;
     }
     if (!s.studyActive) {
@@ -627,6 +643,15 @@ class MobileApp {
         this.go('S02', 'reset');
         return;
       }
+      if(this.cloud && err instanceof Error && ['storePay','storeUpdate','restoreStore'].includes(k)) {
+        const message:Record<string,string>={PENDING:'awaitApple',CANCELLED:'cancelled',STORE:'storeError',
+          TRANSACTION:'verifyLater',ALREADY:'alreadyBought',REVIEW:'storeReview',PERIOD:'checkMonth',
+          REFUNDED:'refunded',UNAVAILABLE:'storeError'};
+        if (err.message==='ALREADY' || err.message==='PERIOD') this.home();
+        this.toast(s.lang.t(message[err.message]??'verifyLater'));
+        return;
+      }
+      if (k==='closeAccount') return this.toast(s.lang.t('closeError'));
       if (protectedStudy(s.screen) || s.screen === 'L01') this.go('D08', 'replace');
       else this.toast(s.lang.t('retrylater'));
     } finally {
@@ -639,7 +664,7 @@ class MobileApp {
       t = s.target,
       T = s.lang.t;
     const id = s.screen;
-    if (this.cloud && ['M03', 'M11', 'saveNick', 'closeAccount'].includes(k))
+    if (this.cloud && k==='saveNick')
       return this.toast(T('unavailable'));
     if (k.startsWith('set-')) {
       const pref = k.slice(4);
@@ -648,6 +673,22 @@ class MobileApp {
       return;
     }
     switch (k) {
+      case 'storePay': {
+        if(!this.cloud || !['M03','M11'].includes(id)) return;
+        const purchased=await this.cloud.billing.create(s.offers[t.future?1:0]);
+        return this.go('U03','reset',{orderId:purchased.id});
+      }
+      case 'storeUpdate':
+      case 'restoreStore': {
+        if(!this.cloud || !s.user.signedIn) return;
+        const explicit=k==='restoreStore';
+        const changed=await this.cloud.recover(explicit);
+        if(explicit || changed) {
+          this.home();
+          this.toast(T(s.user.orders.length?'restored':'noorder'));
+        }
+        return;
+      }
       case 'home':
         return this.home();
       case 'membership':
@@ -671,7 +712,14 @@ class MobileApp {
         s.agreed = false;
         return this.go('A01', 'reset');
       case 'closeAccount':
+        if (id !== 'D02') return;
         await s.api.account.requestClosure();
+        if (this.cloud) {
+          s.fields = { email:'', name:'', nick:'' };
+          s.studyActive = s.agreed = s.register = false;
+          s.target = initialTarget('A01');
+          return this.go('D03', 'reset');
+        }
         return this.go('D03', 'replace');
       case 'discard':
         s.fields.display = s.user.profile.nick;
@@ -701,16 +749,19 @@ class MobileApp {
       case 'draft': {
         const subject = s.lang.appName + ' · ' + T('support') + ' ' + (s.selected?.id ?? '');
         location.href =
-          'mailto:?subject=' +
+          'mailto:' + (s.connected ? supportEmail : '') + '?subject=' +
           encodeURIComponent(subject) +
           '&body=' +
           encodeURIComponent(s.fields.support ?? '');
         return;
       }
+      case 'hostedStudy':
+        s.studyActive=false;
+        return this.openStudy('L05',false,true);
       case 'launch':
       case 'retryEntry':
         s.studyActive = false;
-        return this.openStudy(s.destination);
+        return this.openStudy(s.destination,false,true);
       case 'acceptShare':
         await s.api.ippo.accept('share');
         return this.go('D13', 'replace');

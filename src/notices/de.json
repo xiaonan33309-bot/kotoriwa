@@ -1,0 +1,54 @@
+{
+  "policy": "Datenschutzerklärung",
+  "support": "Hilfe",
+  "lang": "Sprache",
+  "updated": "Stand",
+  "contact": "Kontakt",
+  "web": "Im Browser öffnen",
+  "intro": "MBTIX Co., Ltd. betreibt Kotoriwa (ことりわ), eine App zum Japanischlernen für iOS und Android. Diese Erklärung gilt für die Registrierung, die Mitgliedschaft und die Verbindung mit IPPO.",
+  "sections": [
+    [
+      "Konto und Anmeldung",
+      "Zur Identitätsprüfung und Kontoverwaltung verwenden wir deine E-Mail-Adresse, deinen Vornamen, Anzeigenamen und deine Nutzer-ID sowie die Zeitpunkte der Registrierung und Anmeldung und den Nachweis deiner Einwilligung. Anmeldemails erhältst du in der gewählten Sprache. Die Spracheinstellung bleibt auf dem Gerät und die Anmeldedaten im Arbeitsspeicher der App."
+    ],
+    [
+      "Mitgliedschaft und Zahlungen",
+      "Um deinen Zugang zu prüfen und Anfragen zu bearbeiten, nutzen wir Bestellnummer, Monat, Betrag, Währung, Zahlungszeitpunkt sowie Bestätigungs- und Stornierungsstatus. Kotoriwa erfasst weder Kartennummer noch Sicherheitscode."
+    ],
+    [
+      "Verbindung mit IPPO",
+      "Bei aktiver Mitgliedschaft und mit deiner Einwilligung übermitteln wir deine E-Mail-Adresse, deinen Vornamen und Anzeigenamen an GLOBAL ASTRA, Inc., den Betreiber von IPPO. Damit wird dein Lernkonto angelegt. Wir speichern den Verknüpfungsstatus und deine Lernenden-ID, mit der wir einen temporären Anmeldezugang anfordern. Ohne Einwilligung kannst du IPPO nicht zum Lernen nutzen."
+    ],
+    [
+      "Lerndaten",
+      "Dein Gerät verbindet sich direkt mit IPPO. IPPO verarbeitet Zugriffsprotokolle, Cookies, Antworten, Ergebnisse, Lernzeit, Fortschritt und deine Eingaben. Ranglisten können deinen Anzeigenamen und die Bestehensquote zeigen. Bei einer Verknüpfung mit einer Organisation kann deren Verwaltung gemäß der Einwilligung in IPPO dein geschätztes Sprachniveau, die gesamte Lernzeit und aufeinanderfolgende Lerntage sehen. Prüfe vor der Zustimmung die Empfänger und Daten."
+    ],
+    [
+      "Dienstleister und Sicherheit",
+      "Für Authentifizierung, Speicherung und Verarbeitung auf Servern nutzen wir Firebase und Google Cloud von Google. Firebase Authentication verarbeitet Daten in den USA. Wir verschlüsseln die Übertragung und sperren direkte Datenbankzugriffe aus der App. Zum Schutz vor Missbrauch verarbeiten wir IP-Adressen, Zugriffszeiten, Hashwerte von IP- und E-Mail-Adressen und die Anzahl der Versuche. GitHub Pages protokolliert IP-Adressen von Besuchern zur Sicherheit der Website."
+    ],
+    [
+      "Nutzung und Speicherdauer",
+      "Wir verwenden deine Nachrichten zur Bearbeitung deiner Anfragen. Wir verkaufen keine personenbezogenen Daten und nutzen sie nicht für gezielte Werbung. Über die genannten Fälle hinaus geben wir Daten nur mit Einwilligung oder bei gesetzlicher Erlaubnis weiter. Konto- und Verknüpfungsdaten speichern wir, solange die Kontoverwaltung es erfordert. Zahlungs-, Support- und Sicherheitsdaten bewahren wir auf, soweit dies für gesetzliche Pflichten, Erstattungen, Streitfälle und Missbrauchsschutz nötig ist. Danach löschen oder anonymisieren wir sie. Die Deinstallation oder das Ende der Mitgliedschaft löscht das Konto nicht."
+    ],
+    [
+      "Deine Rechte",
+      "Kontaktiere uns für Auskunft, Berichtigung, Einschränkung der Nutzung oder Weitergabe, Widerruf oder Kontolöschung. Nach Identitätsprüfung bearbeiten wir Anfragen nach geltendem Recht. Nach einer Trennung ist IPPO über Kotoriwa nicht mehr erreichbar. Gib an, ob du auch den Lernverlauf löschen möchtest. IPPO kann einen eigenen Antrag verlangen. Änderungen mit Datum veröffentlichen wir hier."
+    ]
+  ],
+  "help": [
+    [
+      "Anmeldung nicht möglich",
+      "Prüfe deine registrierte E-Mail-Adresse und den Spamordner. Kopiere den Anmeldelink aus der neuesten Nachricht und füge ihn im Bestätigungsbildschirm der App ein."
+    ],
+    [
+      "IPPO öffnet sich nicht",
+      "Prüfe den gebuchten Monat, das Ablaufdatum und die Einwilligung zur Datenweitergabe an IPPO. Kaufe bei erfolgter Zahlung nicht erneut. Teile uns Zeitpunkt und Fehlermeldung mit."
+    ],
+    [
+      "Konto löschen oder Einwilligung widerrufen",
+      "Schreibe uns von deiner registrierten Adresse mit dem Betreff „Kotoriwa – Konto löschen“ oder „Kotoriwa – Einwilligung widerrufen“. Teile uns mit, ob auch der IPPO-Lernverlauf gelöscht werden soll. Nach Prüfung deiner Identität löschen wir die betreffenden Profil- und Verknüpfungsdaten. Wir behalten nur erforderliche Nachweise für gesetzliche Pflichten, Erstattungen und Missbrauchsschutz. Über zusätzliche Schritte bei IPPO informieren wir dich."
+    ]
+  ],
+  "warning": "Sende keine Anmeldelinks, Bestätigungscodes, Passwörter oder Kartendaten."
+}

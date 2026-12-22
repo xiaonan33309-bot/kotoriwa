@@ -84,6 +84,15 @@ public final class MainActivity extends Activity {
                     } catch (NumberFormatException ignored) { }
                     return true;
                 }
+                if (request.isForMainFrame() && request.hasGesture() && uri.toString().matches(
+                        "https://xiaonan33309-bot\\.github\\.io/kotoriwa/privacy/((zh|vi|en|ko|bn|th|es|de)/)?")) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+                    } catch (ActivityNotFoundException ignored) {
+                        // The complete policy is already visible in the app.
+                    }
+                    return true;
+                }
                 if (request.isForMainFrame() && request.hasGesture()
                         && "mailto".equals(uri.getScheme())) {
                     try {

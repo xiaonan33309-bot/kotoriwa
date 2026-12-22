@@ -1,0 +1,54 @@
+{
+  "policy": "Política de privacidad",
+  "support": "Ayuda",
+  "lang": "Idioma",
+  "updated": "Última actualización",
+  "contact": "Contacto",
+  "web": "Abrir en el navegador",
+  "intro": "MBTIX Co., Ltd. gestiona Kotoriwa (ことりわ), una aplicación para aprender japonés en iOS y Android. Esta política cubre el registro, la gestión de la membresía y la conexión con IPPO.",
+  "sections": [
+    [
+      "Cuenta e inicio de sesión",
+      "Para verificar tu identidad y gestionar tu cuenta usamos tu correo electrónico, nombre de pila, nombre visible, identificador, fechas de registro y acceso, y el registro de tu consentimiento. Usamos tu idioma en los mensajes de acceso. La preferencia de idioma se guarda en tu dispositivo y las credenciales en la memoria de la aplicación."
+    ],
+    [
+      "Membresía y pagos",
+      "Para comprobar el acceso y atender consultas usamos el número de pedido, mes, importe, moneda, fecha de pago y estado de verificación y anulación. Kotoriwa no recoge el número de tarjeta ni el código de seguridad."
+    ],
+    [
+      "Conexión con IPPO",
+      "Tras confirmar tu membresía activa y tu consentimiento, compartimos tu correo electrónico, nombre de pila y nombre visible con GLOBAL ASTRA, Inc., responsable de IPPO, para crear tu cuenta de aprendizaje. Guardamos el estado de la vinculación y tu identificador de estudiante, que usamos para solicitar un acceso temporal. Sin tu consentimiento no podrás estudiar en IPPO."
+    ],
+    [
+      "Actividad de aprendizaje",
+      "Tu dispositivo se conecta directamente con IPPO. IPPO trata registros de acceso, cookies, respuestas, resultados, tiempo de estudio, progreso y el contenido que introduzcas. La clasificación puede mostrar tu nombre visible y porcentaje de aprobados. Si vinculas una organización, su administrador podrá ver datos como tu nivel estimado de japonés, tiempo total de estudio y días consecutivos según lo indicado en la pantalla de consentimiento de IPPO. Revisa los destinatarios y datos antes de aceptar."
+    ],
+    [
+      "Proveedores y seguridad",
+      "Usamos Firebase y Google Cloud de Google para la autenticación, el almacenamiento y el procesamiento en servidores. Firebase Authentication procesa los datos en Estados Unidos. Ciframos las comunicaciones y bloqueamos el acceso directo de la aplicación a la base de datos. Para prevenir abusos tratamos direcciones IP, horarios de acceso, valores hash de IP y correo, y el número de intentos. GitHub Pages registra las IP de los visitantes por seguridad."
+    ],
+    [
+      "Uso y conservación",
+      "Usamos tu correspondencia para responderte. No vendemos tus datos ni los usamos para publicidad dirigida. Fuera de los casos descritos, solo los comunicamos con tu consentimiento o si la ley lo permite. Conservamos los datos de cuenta y vinculación mientras sean necesarios para gestionarla. Guardamos los registros de pagos, asistencia y seguridad mientras sean necesarios por ley, reembolsos, disputas o prevención de abusos. Después los eliminamos o anonimizamos. Desinstalar la aplicación o dejar que venza la membresía no elimina tu cuenta."
+    ],
+    [
+      "Tus derechos",
+      "Escríbenos para solicitar acceso, rectificación, limitación del uso o la comunicación, retirada del consentimiento o eliminación de la cuenta. Verificamos tu identidad y respondemos conforme a la ley. Desvincular IPPO impide el acceso desde Kotoriwa. Indica si también deseas borrar el historial de aprendizaje. IPPO puede exigir otro trámite. Publicaremos aquí los cambios y su fecha."
+    ]
+  ],
+  "help": [
+    [
+      "No puedo iniciar sesión",
+      "Comprueba tu correo registrado y la carpeta de spam. Copia el enlace del último mensaje y pégalo en la pantalla de verificación de la aplicación."
+    ],
+    [
+      "No puedo abrir IPPO",
+      "Comprueba el mes, la fecha de vencimiento y el consentimiento para compartir datos con IPPO. Si ya pagaste, evita repetir la compra. Envíanos la hora y el mensaje de error."
+    ],
+    [
+      "Eliminar la cuenta o retirar el consentimiento",
+      "Escribe desde tu correo registrado con el asunto «Kotoriwa – Eliminar cuenta» o «Kotoriwa – Retirar consentimiento». Indica si deseas borrar el historial de IPPO. Tras verificar tu identidad, eliminaremos los datos de perfil y vinculación solicitados. Solo conservaremos los registros necesarios por ley, reembolsos o prevención de abusos. Te indicaremos si IPPO requiere otro trámite."
+    ]
+  ],
+  "warning": "No envíes enlaces de acceso, códigos de verificación, contraseñas ni datos de tarjetas."
+}

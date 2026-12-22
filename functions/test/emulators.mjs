@@ -7,6 +7,7 @@ import { makeService, month, receipt } from '../access.mjs';
 import { gateway, identity } from '../gateway.mjs';
 import { Failure } from '../ippo.mjs';
 import { randomUUID } from 'node:crypto';
+import { purchaseCases } from './purchase-cases.mjs';
 const project = 'demo-kotoriwa';
 const { FIRESTORE_EMULATOR_HOST: fire, FIREBASE_AUTH_EMULATOR_HOST: authHost } = process.env;
 assert.equal(fire, '127.0.0.1:8387');
@@ -40,6 +41,7 @@ const fn = gateway({ auth, db, service, now: clock, identity: identity({ project
 const email = 'mobile-' + randomUUID().slice(0, 10) + '@example.com';
 let paid;
 try {
+  await purchaseCases(db,service,clock,t=>{at=t});
   await fn({ action: 'send', data: { email }, ip: '127.0.0.1' });
   await assert.rejects(fn({ action: 'send', data: { email }, ip: '127.0.0.1' }), /LIMIT/);
   const codes = await (
@@ -156,6 +158,34 @@ try {
   await assert.rejects(service.enter(race), /DENIED/);
   console.log('Registration, concurrent first access, ticket cooldown and JST month cutoff OK.');
   console.log('Conflicting and indeterminate account creations stop without a second call.');
+  at = now;
+  await assert.rejects(fn({action:'close',data:{confirm:'DELETE'}}), /AUTH/);
+  await assert.rejects(call('close'), /ACTION/);
+  await assert.rejects(call('close',{confirm:'DELETE',uid:race.uid}), /ACTION/);
+  at += 6*60000;
+  await assert.rejects(call('close',{confirm:'DELETE'}), /AUTH/);
+  at = now;
+  const closed = await call('close',{confirm:'DELETE'});
+  assert.equal(closed.providerPending,true);
+  assert.equal(closed.authPending,false);
+  assert.ok(closed.requestId);
+  await assert.rejects(auth.getUser(uid), e => e.code==='auth/user-not-found');
+  await assert.rejects(call('profile'), /AUTH/);
+  await assert.rejects(call('study'), /AUTH/);
+  await assert.rejects(service.profile(who,{register:true}),/DENIED/);
+  assert.equal((await db.doc('ippoBindings/'+uid).get()).exists,false);
+  assert.deepEqual((await db.doc('profiles/'+uid).get()).data(),{blocked:true,closure:closed.requestId});
+  const queued=(await db.doc('closureRequests/'+uid).get()).data();
+  assert.equal(queued.learnerId,1234);
+  assert.equal(queued.email,undefined);
+  assert.equal((await db.doc('profiles/'+race.uid).get()).data().nick,'Test');
+  const failed = await service.close(race,async()=>{throw Error('offline')});
+  assert.equal(failed.authPending,true);
+  await assert.rejects(service.enter(race,true),/DENIED/);
+  const retried = await service.close(race,async()=>{});
+  assert.equal(retried.authPending,false);
+  assert.equal(retried.requestId,failed.requestId);
+  console.log('Account deletion: confirmation, recent login, isolation, revocation and recovery OK.');
 } finally {
   await db.terminate();
   await deleteApp(app);

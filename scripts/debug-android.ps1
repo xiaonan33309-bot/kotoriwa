@@ -31,8 +31,22 @@ try {
   $path=Join-Path $main 'AndroidManifest.connected.xml'
   if (!(Test-Path -LiteralPath $path)) { $path=Join-Path $main 'AndroidManifest.xml' }
   $xml=Get-Content -LiteralPath $path -Raw -Encoding utf8
-  $xml.Replace('<manifest xmlns:', '<manifest package="app.kotoriwa.preview" android:versionName="0.1.0" android:versionCode="1" xmlns:').Replace('<application android:', '<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:debuggable="true" android:') | Set-Content -LiteralPath 'AndroidManifest.xml' -Encoding utf8
-  Invoke-KotoriwaBuildStep $tool @('compile','--dir',(Join-Path $main 'res'),'-o','resources.zip')
+  $html = Get-Content -LiteralPath (Join-Path $main 'assets\client.html') -Raw -Encoding utf8
+  $variant = if ($html.Contains('<meta name="kotoriwa-study-preview"')) { 'qa' }
+             elseif ($html.Contains('<meta name="kotoriwa-cloud"')) { 'connected' }
+             else { 'offline' }
+  if (($variant -eq 'offline') -eq $xml.Contains('android.permission.INTERNET')) {
+    throw 'The selected manifest does not match the bundled client.'
+  }
+  $header = '<manifest package="app.kotoriwa.preview.' + $variant + '" android:versionName="1.0" android:versionCode="2" xmlns:'
+  $xml.Replace('<manifest xmlns:', $header).Replace('<application android:', '<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:debuggable="true" android:') | Set-Content -LiteralPath 'AndroidManifest.xml' -Encoding utf8
+  Copy-Item -LiteralPath (Join-Path $main 'res') -Destination (Join-Path $stage 'res') -Recurse
+  $suffix = @{qa='QA';connected='Test';offline='Demo'}[$variant]
+  foreach ($localized in (Get-ChildItem -LiteralPath (Join-Path $stage 'res') -Recurse -Filter 'app_name.xml')) {
+    $label = Get-Content -LiteralPath $localized.FullName -Raw -Encoding utf8
+    $label.Replace('</string>', " · $suffix</string>") | Set-Content -LiteralPath $localized.FullName -Encoding utf8
+  }
+  Invoke-KotoriwaBuildStep $tool @('compile','--dir',(Join-Path $stage 'res'),'-o','resources.zip')
   Invoke-KotoriwaBuildStep $tool @('link','-I',$jar,'--manifest','AndroidManifest.xml','-A',(Join-Path $main 'assets'),'-o','unsigned.apk','resources.zip')
   Invoke-KotoriwaBuildStep (Join-Path $bin 'javac.exe') @('-J-Duser.language=en','-encoding','UTF-8','-source','8','-target','8','-Xlint:-options','-bootclasspath',($jar+';'+(Join-Path $ToolsDir 'core-lambda-stubs.jar')),'-d','classes',$src)
   $classes=@(Get-ChildItem -LiteralPath 'classes' -Recurse -File -Filter '*.class' | ForEach-Object { $_.FullName })

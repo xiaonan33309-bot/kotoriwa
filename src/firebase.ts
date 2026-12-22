@@ -1,8 +1,10 @@
 import type { AccountPort, Learner, MobileAdapter, Offer, Profile, ProviderEntry, StudyCatalog } from './contracts';
 import type { Screen } from './screens';
 import { membership, mockOffer, refreshDeadline, DAY } from './domain';
+import {appleStore,type Delivery,type Prepared} from './apple';
+import { fixtures } from './mock/catalog';
 
-export type CloudConfig = { endpoint: string; host: string; authHost: string };
+export type CloudConfig = { endpoint: string; host: string; authHost: string; studyPreview?: boolean };
 export function configuration(): CloudConfig | undefined {
   const el = document.querySelector<HTMLMetaElement>('meta[name="kotoriwa-cloud"]');
   if (!el) return;
@@ -18,6 +20,8 @@ export function configuration(): CloudConfig | undefined {
     host,
     endpoint: 'https://asia-northeast1-' + project + '.cloudfunctions.net/kotoriwa',
     authHost: project + '.firebaseapp.com',
+    studyPreview: project==='kotoriwa-staging' && typeof fixtures==='function' &&
+      !!document.querySelector('meta[name="kotoriwa-study-preview"][content="local"]'),
   };
 }
 export function codeFromLink(raw: string, domain: string): string {
@@ -38,6 +42,7 @@ class Reject extends Error {}
 type AuthResult = {
   profile: Profile;
   order: (Offer & { id: string }) | null;
+  upcoming?: (Offer & { id: string }) | null;
   authTime: number;
   consented: boolean;
   idToken: string;
@@ -50,9 +55,11 @@ export class CloudServices implements MobileAdapter {
   private renewAt = 0;
   private pending: Profile | undefined;
   private audience = false;
+  private retryPurchase?: Prepared | undefined;
   private inFlight: Promise<ProviderEntry> | undefined;
   user: Learner;
   readonly connected = true;
+  readonly studyPreview: boolean;
   readonly catalog: StudyCatalog = {
     categories: [], languages: [], radio: [], guide: [], lessonList: () => [],
     practice: { questions: 0, minutes: 0 }, words: () => ({ review: null, newWords: null }),
@@ -61,7 +68,11 @@ export class CloudServices implements MobileAdapter {
   constructor(
     private cfg: CloudConfig,
     private request: typeof fetch = fetch,
+    private store = appleStore(),
   ) {
+    this.studyPreview=cfg.studyPreview===true && cfg.authHost==='kotoriwa-staging.firebaseapp.com'
+      && typeof fixtures==='function';
+    if(this.studyPreview) this.catalog=fixtures(false);
     this.user = {
       authTime: 0, sessionUntil: 0, blocked: false, closure: '', level: 4, intro: 'ready',
       profile: { name: '', email: '', nick: '' },
@@ -99,12 +110,16 @@ export class CloudServices implements MobileAdapter {
     this.renewAt = Date.now() + 50 * 60000;
   }
   clear() {
+    this.finished.length=0;
     this.idToken = this.refresh = '';
     this.pending = undefined;
+    this.retryPurchase = undefined;
     this.audience = false;
     this.user.signedIn = false;
     this.user.authTime = this.user.sessionUntil = 0;
     this.user.blocked = false;
+    this.user.closure = '';
+    this.user.closurePending = false;
     this.user.orders = [];
     this.user.profile = { email: '', name: '', nick: '' };
   }
@@ -114,15 +129,61 @@ export class CloudServices implements MobileAdapter {
     u.profile = value.profile;
     u.signedIn = true;
     u.authTime = value.authTime;
-    u.orders = value.order
-      ? [{ ...value.order, stage: 'enabled', status: 'paid', renewal: false }]
-      : [];
+    u.orders = [value.order, value.upcoming].flatMap(o=>o
+      ? [{...o,stage:'enabled' as const,status:'paid' as const,renewal:false}]
+      : []);
     u.sessionUntil = u.authTime + 30 * DAY;
     refreshDeadline(u);
     return u;
   }
   async reload() {
     this.snapshot(await this.post('profile', {}, true));
+  }
+  private async deliver(row: Delivery) {
+    const result=await this.post<AuthResult & {payment:{status:string;transactionId:string}}>(
+      'appleVerify',{signedTransaction:row.signedTransaction},true);
+    const payment=result.payment;
+    if(payment?.transactionId!==row.transactionId || !['paid','refunded','review'].includes(payment.status))
+      throw new Reject('TRANSACTION');
+    this.snapshot(result);
+    if(payment.status==='review') throw new Reject('REVIEW');
+    // Never acknowledge an uncredited payment on a network error.
+    await this.store.finish(row.transactionId);
+    if(payment.status==='refunded')throw new Reject('REFUNDED');
+    return this.user.orders.find(o=>o.id===row.transactionId);
+  }
+  async buy(offer:Offer) {
+    if (!this.store.available) throw new Reject('UNAVAILABLE');
+    if (!this.user.signedIn || this.user.sessionUntil<=Date.now()) throw new Reject('AUTH');
+    if (this.user.orders.some(o=>o.period===offer.period && o.status==='paid'))
+      throw new Reject('ALREADY');
+    const pending=this.retryPurchase?.period===offer.period ? this.retryPurchase :
+      (await this.post<{payment:Prepared}>('applePrepare',{period:offer.period},true)).payment;
+    if (pending?.period!==offer.period) throw new Reject('PERIOD');
+    this.retryPurchase=undefined;
+    const row=await this.store.buy(pending);
+    if(row.status==='cancelled') {
+      this.retryPurchase=pending;
+      throw new Reject('CANCELLED');
+    }
+    if(row.status!=='signed') throw new Reject('PENDING');
+    const order=await this.deliver(row);
+    if(!order || order.period!==offer.period)throw new Reject('REVIEW');
+    return order;
+  }
+  async recover(explicit=false) {
+    if(!this.store.available || !this.user.signedIn) return false;
+    const rows=await this.store.recover(explicit);
+    let changed=false;
+    for(const row of rows) {
+      try { await this.deliver(row); changed=true; }
+      catch(err) {
+        // A shared device can have an unfinished purchase from a different app account.
+        if(!(err instanceof Reject && err.message==='DENIED')) throw err;
+      }
+    }
+    if(explicit && !changed) await this.reload();
+    return changed;
   }
   get needsConsent() {
     return !this.audience;
@@ -168,7 +229,15 @@ export class CloudServices implements MobileAdapter {
       throw new Reject('UNAVAILABLE');
     },
     requestClosure: async () => {
-      throw new Reject('UNAVAILABLE');
+      const res = await this.post<{requestId:string;providerPending:boolean;authPending:boolean}>(
+        'close', {confirm:'DELETE'}, true,
+      );
+      if (!/^[0-9a-f-]{36}$/i.test(res.requestId) || typeof res.providerPending !== 'boolean'
+        || typeof res.authPending !== 'boolean') throw new Reject('UNAVAILABLE');
+      this.clear();
+      this.user.closure = res.requestId;
+      this.user.closurePending = res.providerPending || res.authPending;
+      return res.requestId;
     },
   };
   private unavailable = async (): Promise<never> => {
@@ -179,7 +248,7 @@ export class CloudServices implements MobileAdapter {
       const now = Date.now();
       return [mockOffer(now, 0), mockOffer(now, 1)] as const;
     },
-    create: this.unavailable,
+    create: async (offer: Offer) => this.buy(offer),
     checkout: this.unavailable,
     cancel: this.unavailable,
     recheck: this.unavailable,
@@ -230,7 +299,15 @@ export class CloudServices implements MobileAdapter {
       })),
     accept: this.unavailable,
     chooseLevel: this.unavailable,
-    complete: this.unavailable,
-    ask: this.unavailable,
+    complete: async (lesson:import('./contracts').Lesson) => {
+      if(!this.studyPreview || !this.user.signedIn || this.user.sessionUntil<=Date.now()
+          || membership(this.user).state!=='active' || !lesson.completeAllowed) throw new Reject('DENIED');
+      if(!this.finished.includes(lesson.id)) this.finished.push(lesson.id);
+    },
+    ask: async (_type:string, text:string) => {
+      if (!this.studyPreview || !this.user.signedIn || this.user.sessionUntil<=Date.now()
+          || membership(this.user).state!=='active' || !text.trim()) throw new Reject('DENIED');
+      // A study preview never submits questions or learner data to the provider.
+    },
   };
 }

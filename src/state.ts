@@ -31,6 +31,7 @@ export function initialTarget(page: Screen): Target {
 }
 export interface ViewState {
   readonly connected: boolean;
+  readonly studyPreview: boolean;
   lang: Language;
   screen: Screen;
   target: Target;
@@ -65,6 +66,9 @@ export class AppState implements ViewState {
   private adapter: MobileAdapter;
   get connected() {
     return this.adapter.connected === true;
+  }
+  get studyPreview() {
+    return this.adapter.studyPreview === true;
   }
   catalog: StudyCatalog;
   get done() {
