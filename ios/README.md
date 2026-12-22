@@ -10,4 +10,4 @@ xcodebuild -project Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Debug -sd
 
 首次打开为已开通示例。顶栏「本地模拟」可以切换到「注册与购买」、异常场景或各设计编号。九种界面语言默认跟随设备，可手动选择。
 
-此版仅供前端检查。账号、付款、IPPO 登录和学习均模拟。音视频演示进度，未包含教材和证书文件。请勿输入真实资料。Windows 环境已核对工程引用、资源及共享界面，尚未使用 Xcode 编译或真机验证。完整 TypeScript 源码与构建脚本在 Kotoriwa-Mobile.zip 中。
+Debug 使用 `app.kotoriwa.preview`，Release 使用 `app.kotoriwa.ios` 和版本 1.0。CI 只验证无签名编译、包名、版本和资源，不分发安装包。默认构建包含模拟登录、付款和学习流程，请勿用于正式上架。连接 Firebase 的方式见仓库根目录说明。正式签名和真机验收另行完成。
