@@ -102,7 +102,7 @@ def step(name,timeout,keep=True):
     report['readings'].append(row)
     print('NATIVE measurement',k,json.dumps(row),flush=True)
     save()
-    if keep and (os.environ.get('CHECK_IOS_PAINT')=='1'):
+    if keep and not name.startswith('x-') and (os.environ.get('CHECK_IOS_PAINT')=='1'):
         if not visible(name,row):return {}
     elif keep:photo(name)
     return row
@@ -154,6 +154,17 @@ def verify():
     horiz=step('6-LandscapeKey',180)
     if horiz and hidden(horiz):step('6-Scroll',90)
     back=step('7-Back',140)
+    for stepName,expected in [('pw','A07'),('bad','A07'),('ok','H01'),('tap-liveCatalog','C01'),('tap-node-1','C09'),('tap-node-2','C09'),('tap-launchCourse','D05'),('tap-accept','D05'),('cancel','C09'),('root','H01'),('tap-liveStats','L06'),('tap-allowStats','L06'),('tap-withdrawStats','L06'),('tap-back','H01'),('tap-U01','U01'),('tap-D01','D01')]:
+        record=step('x-'+stepName,60)
+        if record.get('page')!=expected or record.get('busy') or record.get('modal')!=(expected in ('D01','D05')) or (stepName in ('bad','tap-accept') and not record.get('alert')):
+            event('failed synthetic step '+stepName)
+            return False
+    for stepName,expected in [('cancel2','U01'),('tap-U12','U12'),('tap-S01','S01'),('cancel3','U12'),('tap-D02','D02'),('tap-closeAccount','D03'),('tap-home','A01')]:
+        record=step('x-'+stepName,60)
+        if record.get('page')!=expected or record.get('busy') or record.get('modal')!=(expected=='D02'):
+            event('failed synthetic step '+stepName)
+            return False
+    event('23 isolated reader transitions OK')
     return bool(ok and not hidden(horiz) and not hidden(horiz,'field') and horiz.get('ime',0)>0 and horiz.get('windowWidth',0)>horiz.get('windowHeight',0)
         and horiz.get('page')=='A02' and back.get('page')=='A02'
         and back.get('windowHeight',0)>back.get('windowWidth',0))
@@ -168,13 +179,28 @@ try:
         status=sim('bootstatus',udid,'-b',seconds=595,check=False)
         event('bootstatus '+str(status.returncode))
     except sp.TimeoutExpired:event('bootstatus timeout')
+    stock=tmp/'Stock/Build/Products/Release-iphonesimulator/Kotoriwa.app'
+    sim('install',udid,str(stock),seconds=200)
+    sim('launch',udid,bid,'-AppleLanguages','(en)','-AppleLocale','en_US',seconds=175)
+    stockOK=False
+    for delay in (8,12,23,30):
+        time.sleep(delay)
+        snapshots.discard('0-Clean')
+        photo('0-Clean')
+        fp=out/(k+'-0-Clean.png')
+        if fp.is_file() and sp.run(['node','qa/welcome-check.cjs',str(fp)],timeout=20).returncode==0:
+            stockOK=True
+            break
+    event('clean launch '+('PASS' if stockOK else 'UNRESOLVED'))
+    sim('terminate',udid,bid,check=False,seconds=40)
+    sim('uninstall',udid,bid,seconds=100)
     sim('install',udid,str(app),seconds=200)
     event('installed')
     doc=P(sim('get_app_container',udid,bid,'data',seconds=120).stdout.strip())/'Documents'
     assert doc.is_absolute() and ('CoreSimulator' in str(doc) or '/Containers/Data/Application/' in str(doc))
     doc.mkdir(exist_ok=True)
     time.sleep(15)
-    passed=verify()
+    passed=verify() and stockOK
 except Exception as e:
     event('problem '+type(e).__name__+' '+str(e)[:120])
 finally:

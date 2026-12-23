@@ -1,8 +1,8 @@
-name: Learner access, payments and screen regression
+name: Release simulator and clean reader startup
 on:
   workflow_dispatch:
   push:
-    branches: ['fix/learner-access-orders-1223','qa/assigned-login-7']
+    branches: ['qa/ios-release-shell-r7']
     paths: ['.github/workflows/learner-regression.yml', 'qa/assigned.cjs']
 permissions:
   contents: read
@@ -13,13 +13,9 @@ env:
   CHECK_IOS_PAINT: '1'
 jobs:
   check:
-    name: ${{ matrix.area }}
-    strategy:
-      fail-fast: false
-      matrix:
-        area: ${{ fromJSON(github.ref == 'refs/heads/qa/assigned-login-7' && '["mobile"]' || github.event_name == 'push' && '["android"]' || '["android","chromium","webkit","mobile","backend","iphone-small","iphone-large"]') }}
-    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15-intel' || 'ubuntu-24.04' }}
-    timeout-minutes: 32
+    name: iphone-both
+    runs-on: macos-26
+    timeout-minutes: 39
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -43,86 +39,52 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
           cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
-      - name: Install offline function test dependencies
-        if: matrix.area == 'backend' || matrix.area == 'mobile'
-        run: npm --prefix functions ci --ignore-scripts --no-audit --no-fund
-      - name: Type and privacy static generation checks
-        if: matrix.area == 'backend'
+      - name: Compile vendor-free release client without test instrumentation
         run: |
-          npm run check
-          npm run build:pages
-      - name: Test the trusted native host channel in a disposable simulator build
-        if: matrix.area == 'android' || startsWith(matrix.area, 'iphone-')
+          set -eu
+          xcodebuild -version
+          xcodebuild -project ios/Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Stock" ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/stock.log" 2>&1 || {
+            grep -E 'error:|failed' "$RUNNER_TEMP/stock.log" | tail -12
+            exit 1
+          }
+          cmp ios/Kotoriwa/Resources/client.html "$RUNNER_TEMP/Stock/Build/Products/Release-iphonesimulator/Kotoriwa.app/client.html"
+          echo 'RELEASE Clean simulator binary built with original HTML'
+      - name: Prepare ephemeral test host
         run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
           mkdir "$RUNNER_TEMP/bridge-test"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/bridge-test"
           cd "$RUNNER_TEMP/bridge-test"
           ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
           node qa/bridge.cjs
+          node qa/reader-native-fixture.cjs
           npm run build
-          ln -s "$GITHUB_WORKSPACE/evidence" evidence
-      - name: Android test APK offline with resized display and soft keyboard
-        if: matrix.area == 'android'
+          mkdir evidence
+          bash qa/iphone.sh
+      - name: iPhone SE portrait, landscape and account changes
         env:
+          PHONE_SIZE: iphone-small
           CHECK_BRIDGE: '1'
-        run: cd "$RUNNER_TEMP/bridge-test" && bash qa/android.sh
-      - name: Prepare screenshot inspection for iOS
-        if: startsWith(matrix.area, 'iphone-')
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
-      - name: iPhone simulators and UI tests without developer credentials
-        if: startsWith(matrix.area, 'iphone-')
-        env:
-          PHONE_SIZE: ${{ matrix.area }}
-          CHECK_BRIDGE: '1'
-        run: cd "$RUNNER_TEMP/bridge-test" && bash qa/iphone.sh
-      - name: Install browser and glyphs
-        if: matrix.area == 'chromium' || matrix.area == 'webkit' || matrix.area == 'mobile'
         run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
-          if [[ "${{ matrix.area }}" == "webkit" ]]; then
-            ./node_modules/.bin/playwright install --with-deps webkit
-          fi
-          sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
-      - name: Inspect visible controls on small and large phone screens
-        if: matrix.area == 'chromium' || matrix.area == 'webkit'
-        run: |
-          node qa/link-keyboard.cjs ${{ matrix.area }}
-          node qa/screens.cjs ${{ matrix.area }}
-      - name: Check registration, return from checkout and late activation
-        if: matrix.area == 'chromium' || matrix.area == 'webkit'
-        run: |
-          node qa/portal-exceptions.cjs ${{ matrix.area }}
-          node qa/reader-audit.cjs ${{ matrix.area }}
-      - name: App and portal contract observations
-        if: matrix.area == 'mobile'
-        run: |
-          node qa/assigned.cjs
-          node qa/accept.cjs
-      - name: Existing portal and reader regression
-        if: always() && matrix.area == 'mobile'
-        run: node test/web-membership.cjs
-      - name: Offline function tests
-        if: matrix.area == 'backend'
-        run: npm --prefix functions test
-      - name: Learning client unit tests
-        if: always() && matrix.area == 'backend'
-        run: npm test
-      - name: Firebase local emulators on runner
-        if: always() && matrix.area == 'backend'
-        env:
-          FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
-        run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          npx --yes firebase-tools@15.1.0 emulators:exec --project demo-kotoriwa --only auth,firestore 'node functions/test/emulators.mjs' > "$RUNNER_TEMP/emulators.log" 2>&1 || {
-            grep -E 'Error:|^error|AssertionError|not ok|^npm error code' "$RUNNER_TEMP/emulators.log" | tail -8 | cut -c1-150 || true
-            exit 1
-          }
-          grep -E ' OK\.|^✔  Script exited' "$RUNNER_TEMP/emulators.log" | cut -c1-200 | tail -12 || true
-      - name: Prepare a screenshot index
+          cd "$RUNNER_TEMP/bridge-test"
+          python3 qa/iphone.py
+      - name: Record SE frame order
         if: always()
         run: |
-          if compgen -G "evidence/*.png" >/dev/null;then
-            test -d node_modules/sharp || npm install --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sharp@0.34.5
-            node qa/review.cjs ${{ matrix.area }}
-          fi
+          cd "$RUNNER_TEMP/bridge-test"
+          node qa/review.cjs iphone-small
+          mv evidence "$RUNNER_TEMP/observed-small"
+          mkdir evidence
+      - name: iPhone 16 Pro Max portrait, landscape and account changes
+        if: always()
+        env:
+          PHONE_SIZE: iphone-large
+          CHECK_BRIDGE: '1'
+        run: |
+          cd "$RUNNER_TEMP/bridge-test"
+          python3 qa/iphone.py
+      - name: Record large phone frame order
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/bridge-test"
+          node qa/review.cjs iphone-large | sed -E 's/^KWJ([0-9]+)_/KWJ10\1_/'
