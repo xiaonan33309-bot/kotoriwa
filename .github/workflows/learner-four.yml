@@ -1,0 +1,122 @@
+name: Kotoriwa learner build 4
+on:
+  push:
+    branches: [feature/web-membership-square]
+    paths: [.github/workflows/learner-four.yml]
+env:
+  KOTORIWA_PROJECT: kotoriwa-staging
+  IPPO_ORIGIN: https://xs482605.xsrv.jp
+permissions:
+  contents: read
+jobs:
+  ios:
+    permissions:
+      contents: read
+    runs-on: macos-15-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile the bundled client
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Bundle iOS
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Verify the unsigned iPhone target
+        run: |
+          # Prefer an installed stable iOS 26 or later SDK.
+          export DEVELOPER_DIR="$(python3 - <<'PY'
+          import glob, os, re
+          versions = []
+          for path in glob.glob('/Applications/Xcode_*.app'):
+              found = re.fullmatch(r'Xcode_([0-9]+(?:[.][0-9]+)*)[.]app', os.path.basename(path))
+              if found:
+                  versions.append((tuple(map(int, found[1].split('.'))), path))
+          print((max(versions)[1] if versions else '/Applications/Xcode.app') + '/Contents/Developer')
+          PY
+          )"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcodebuild -project ios/Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Kotoriwa" \
+            CURRENT_PROJECT_VERSION=4 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          product="$RUNNER_TEMP/Kotoriwa/Build/Products/Release-iphoneos/Kotoriwa.app"
+          test "$(plutil -extract CFBundleVersion raw "$product/Info.plist")" = 4
+          grep -q 'name="kotoriwa-reader"' "$product/client.html"
+          test -x "$product/Kotoriwa"
+          cmp ios/Kotoriwa/Resources/client.html "$product/client.html"
+          plutil -lint "$product/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$product/Info.plist")" = 'app.kotoriwa.ios'
+          test "$(plutil -extract CFBundleShortVersionString raw "$product/Info.plist")" = '1.0'
+          test -s "$product/Assets.car"
+          for language in en ja zh-Hans zh-Hant ko vi bn th es de; do
+            plutil -lint "$product/$language.lproj/InfoPlist.strings"
+          done
+          grep -q 'name="kotoriwa-cloud"' "$product/client.html"
+          ditto -c -k --norsrc --keepParent "$product" "$RUNNER_TEMP/Kotoriwa-unsigned.zip"
+      - name: Keep only the unsigned iPhone app for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Kotoriwa-unsigned
+          path: ${{ runner.temp }}/Kotoriwa-unsigned.zip
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  android:
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build isolated non-debuggable beta and verify
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          grep -q 'name="kotoriwa-reader"' android/app/src/main/assets/client.html
+          jarfile="$ANDROID_HOME/platforms/android-35/android.jar"
+          main=android/app/src/main
+          mkdir -p classes dex
+          sed 's/<manifest xmlns:/<manifest package="app.kotoriwa.learner.beta" android:versionName="1.0" android:versionCode="4" xmlns:/;s/<application android:/<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"\/><application android:debuggable="false" android:/' "$main/AndroidManifest.connected.xml" > AndroidManifest.xml
+          aapt2 compile --dir "$main/res" -o resources.zip
+          aapt2 link -I "$jarfile" --manifest AndroidManifest.xml -A "$main/assets" -o unsigned.apk resources.zip
+          javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$jarfile:$ANDROID_HOME/build-tools/35.0.0/core-lambda-stubs.jar" -d classes "$main/java/app/kotoriwa/preview/MainActivity.java"
+          d8 --lib "$jarfile" --min-api 26 --output dex $(find classes -name '*.class')
+          jar uf unsigned.apk -C dex classes.dex
+          zipalign -f -p 4 unsigned.apk aligned.apk
+          
+          export TEMP_PASS=$(openssl rand -hex 24)
+          key="$RUNNER_TEMP/kt4.p12"
+          trap 'rm -f "$key"' EXIT
+          keytool -genkeypair -keystore "$key" -alias beta -storepass:env TEMP_PASS -keyalg RSA -keysize 3072 -dname CN=Kotoriwa-Beta -validity 3650
+          out=Kotoriwa-Android-1.0-4.apk
+          apksigner sign --ks "$key" --ks-pass env:TEMP_PASS --out "$out" aligned.apk
+          unset TEMP_PASS
+          apksigner verify --verbose "$out"
+          zipalign -c 4 "$out"
+          aapt dump badging "$out" > badging.txt
+          grep "package: name='app.kotoriwa.learner.beta' versionCode='4'" badging.txt
+          grep 'android.permission.INTERNET' badging.txt
+          ! grep -q 'application-debuggable' badging.txt
+          unzip -p "$out" assets/client.html | cmp - android/app/src/main/assets/client.html
+          sha256sum "$out" | tee "$out.sha256"
+      - name: Publish only verified APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create android-1.0-4 Kotoriwa-Android-1.0-4.apk Kotoriwa-Android-1.0-4.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "Kotoriwa Android 1.0 (4) · 日本向けテスト版" --notes "日本国内のテスト用です。テスト環境に接続します。登録済みのテストアカウントでログインしてください。アプリ内で登録・購入はできません。正式な学習記録や個人情報は入力しないでください。テスト専用署名のため更新時に再インストールが必要になる場合があります。Android 8.0 以上、最新の Android System WebView 推奨。"
+          gh release download android-1.0-4 -p '*.apk' -D verify
+          cmp Kotoriwa-Android-1.0-4.apk verify/Kotoriwa-Android-1.0-4.apk
