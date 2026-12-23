@@ -1,7 +1,22 @@
 // For the simulator fixture only. Validate the actual dark login button in its
 // measured region, excluding the iOS keyboard and status bar.
-const sharp = require('sharp');
+// A01 and A02 have overlapping dark buttons. The neutral field is present
+// only in the A02 capture. Reject a late compositor frame on that transition.
+function loginFieldVisible(data,width,r,sx,sy,ox=0,oy=0) {
+  if (!Array.isArray(r.field) || !r.field[2]) return false;
+  const [top,bottom,,left,right]=r.field;
+  let field=0,seen=0;
+  for (let y=Math.ceil(oy+(r.webY+top+(bottom-top)*.24)*sy); y<oy+(r.webY+bottom-(bottom-top)*.24)*sy; y++)
+    for (let x=Math.ceil(ox+(r.webX+left+(right-left)*.12)*sx);x<ox+(r.webX+right-(right-left)*.12)*sx;x++){
+      const pixel=data[y*width+x];
+      if(pixel>=237 && pixel<=251)field++;
+      seen++;
+    }
+  return seen>0 && field/seen>.70;
+}
+module.exports={loginFieldVisible};
 async function main() {
+  const sharp = require('sharp');
   const [path, measurement] = process.argv.slice(2);
   const r = JSON.parse(measurement);
   const button = r.page === 'A01' ? r.login : r.send;
@@ -14,6 +29,10 @@ async function main() {
     .removeAlpha().greyscale().raw().toBuffer({resolveWithObject:true});
   const sx = info.width / r.windowWidth, sy = info.height / r.windowHeight;
   if (!Number.isFinite(sx+sy+r.webX+r.webY) || Math.abs(sx-sy) > .03) return false;
+  if(r.step==='2-Login' && !loginFieldVisible(data,info.width,r,sx,sy)){
+    console.log('PAINT awaiting visible email field');
+    return false;
+  }
   let dark = 0, pixels = 0;
   const pad = (bottom-top) * .21;
   for (let y = Math.ceil((top+r.webY+pad)*sy); y < (bottom+r.webY-pad)*sy; y++) {
@@ -26,7 +45,7 @@ async function main() {
   console.log('PAINT', r.step, 'button dark pixel share', (dark / pixels).toFixed(3));
   return pixels > 0 && dark / pixels > .58;
 }
-main().then(ok => {process.exitCode = ok ? 0 : 1;}).catch(error => {
+if(require.main===module)main().then(ok => {process.exitCode = ok ? 0 : 1;}).catch(error => {
   console.error(error.name);
   process.exitCode = 2;
 });

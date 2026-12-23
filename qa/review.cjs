@@ -4,7 +4,7 @@ const fs=require('node:fs'),sharp=require('sharp');
     const sortkey=s=>s.replace(/-(xs|xl)(r|Key)?\.png$/,(_,size,suffix)=>'-'+(suffix||'base')+(size==='xs'?'1':'2')).replace(/^([SLT])-(\d)-(.+)/,(_,device,stage,title)=>'phone-'+stage+'-'+({S:1,L:2,T:3}[device])+'-'+title);
     return sortkey(a).localeCompare(sortkey(b));
  });
- const title='Kotoriwa 5 / '+(process.argv[2]+' · phone sizes');
+ const title='Kotoriwa / '+(process.argv[2]+' · phone sizes');
  const name=n=>n.replace('.png','');
  fs.writeFileSync(folder+'index.html','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+title+'</title><style>body{font:16px system-ui;background:#f4f5f6;color:#19303c;margin:4vw}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px}figure{margin:0}img{width:100%;max-width:430px}figcaption{margin:12px 0;font-weight:bold}pre{white-space:pre-wrap}</style><h1>'+title+'</h1><main>'+list.map(n=>'<figure><figcaption>'+name(n)+'</figcaption><a href="'+n+'"><img src="'+n+'"></a></figure>').join('')+'</main>'+(fs.existsSync(folder+'observations.json')?'<pre>'+fs.readFileSync(folder+'observations.json','utf8').replaceAll('&','&amp;').replaceAll('<','&lt;')+'</pre>':''));
  console.log('IMAGES',list.length,list.join(' '));
