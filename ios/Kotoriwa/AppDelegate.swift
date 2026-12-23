@@ -20,8 +20,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
         window.rootViewController = LearnerController()
-        window.makeKeyAndVisible()
         self.window = window
+        window.makeKeyAndVisible()
     }
 }
 
@@ -31,6 +31,7 @@ private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
     // This flag contains no credentials. Ignore Keychain data surviving an uninstall.
     fileprivate var providerHost: String?
     private let savedHere = "learner-session-in-this-install"
+    var hasLocalSession: Bool { UserDefaults.standard.bool(forKey: savedHere) }
     private let query: [String:Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "Kotoriwa") + ".session",
@@ -61,7 +62,7 @@ private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
             return
         }
         if command == "read" {
-            guard UserDefaults.standard.bool(forKey: savedHere) else {
+            guard hasLocalSession else {
                 replyHandler("", nil)
                 return
             }
@@ -94,37 +95,27 @@ private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
 }
 
 final class LearnerController: UIViewController, WKNavigationDelegate {
-    private let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+    private lazy var webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     private let deviceSession = DeviceSession()
     private weak var study: StudyController?
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let retry = UIButton(type: .system)
     private var startup: Timer?
     private var clientReady = false
+    private var mounted = false
+    private var appeared = false
+    private var needsReload = false
+    private var retriedFirstLoad = false
+    private var startupNavigation: WKNavigation?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .white
         let guide = view.safeAreaLayoutGuide
-        webView.configuration.userContentController.addScriptMessageHandler(
-            deviceSession, contentWorld: .page, name: "kotoriwaSession")
-        webView.navigationDelegate = self
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.scrollView.bounces = false
-        webView.allowsLinkPreview = false
-        view.addSubview(webView)
-        NSLayoutConstraint.activate([
-            webView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-            webView.topAnchor.constraint(equalTo: guide.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
-        ])
-        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(goBack(_:)))
-        edge.edges = .left
-        webView.addGestureRecognizer(edge)
+        retry.isHidden = true
+        spinner.startAnimating()
         NotificationCenter.default.addObserver(self, selector: #selector(resume),
-            name: UIApplication.didBecomeActiveNotification, object: nil)
+            name: UIScene.didActivateNotification, object: nil)
         spinner.hidesWhenStopped = true
         let titles = ["zh":"重新加载","ja":"再読み込み","vi":"Tải lại","ko":"다시 로드","bn":"আবার লোড করুন",
                       "th":"โหลดอีกครั้ง","es":"Volver a cargar","de":"Neu laden","en":"Reload"]
@@ -132,7 +123,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             .first { titles[$0] != nil } ?? "en"
         retry.setTitle(titles[locale], for: .normal)
         retry.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
-        retry.addTarget(self, action: #selector(loadClient), for: .touchUpInside)
+        retry.addTarget(self, action: #selector(retryStartup), for: .touchUpInside)
         for item in [spinner as UIView, retry as UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
@@ -143,6 +134,60 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
                 item.widthAnchor.constraint(greaterThanOrEqualToConstant: 100)
             ])
         }
+        // Show recovery even if activation and appearance arrive out of order.
+        startup = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+            guard let self = self, !self.mounted else { return }
+            self.mountWhenVisible()
+            if !self.mounted { self.failedStartup() }
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        appeared = true
+        mountWhenVisible()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        appeared = false
+        super.viewWillDisappear(animated)
+    }
+
+    @objc private func retryStartup() {
+        guard !clientReady else { return }
+        needsReload = true
+        mountWhenVisible()
+    }
+
+    // Initializing WebKit before the scene is visible can leave a cold window
+    // empty even when JavaScript can already query its document.
+    private func mountWhenVisible() {
+        guard appeared, let window = viewIfLoaded?.window, !window.isHidden,
+              window.windowScene?.activationState == .foregroundActive else { return }
+        if mounted {
+            if needsReload { loadClient() }
+            return
+        }
+        mounted = true
+        let guide = view.safeAreaLayoutGuide
+        webView.configuration.userContentController.addScriptMessageHandler(
+            deviceSession, contentWorld: .page, name: "kotoriwaSession")
+        webView.navigationDelegate = self
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.bounces = false
+        webView.allowsLinkPreview = false
+        view.insertSubview(webView, at: 0)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: guide.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        ])
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(goBack(_:)))
+        edge.edges = .left
+        webView.addGestureRecognizer(edge)
+        view.layoutIfNeeded()
         loadClient()
     }
 
@@ -154,9 +199,21 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        webView.evaluateJavaScript("!!document.querySelector('.screen[data-p]')") { [weak self] result, _ in
-            guard let self = self else { return }
-            guard result as? Bool == true else { self.failedStartup(); return }
+        guard let navigation = navigation, navigation === startupNavigation else { return }
+        let rendered = """
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+            const screen = document.querySelector('.screen[data-p]');
+            return document.visibilityState === 'visible' && !!screen &&
+                screen.offsetWidth > 0 && screen.offsetHeight > 0;
+            """
+        webView.callAsyncJavaScript(rendered, arguments: [:], in: nil, in: .page) { [weak self] result in
+            guard let self = self, self.startupNavigation === navigation else { return }
+            guard case .success(let value) = result, value as? Bool == true else {
+                self.failedStartup()
+                return
+            }
+            self.startupNavigation = nil
+            self.webView.isUserInteractionEnabled = true
             self.clientReady = true
             self.startup?.invalidate()
             self.spinner.stopAnimating()
@@ -166,27 +223,38 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { failedStartup() }
+        if navigation === startupNavigation, (error as NSError).code != NSURLErrorCancelled { failedStartup() }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { failedStartup() }
+        if navigation === startupNavigation, (error as NSError).code != NSURLErrorCancelled { failedStartup() }
     }
 
-    @objc private func loadClient() {
+    private func loadClient() {
+        needsReload = false
         clientReady = false
+        webView.isUserInteractionEnabled = false
         startup?.invalidate()
         retry.isHidden = true
         spinner.startAnimating()
         startup = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
-            self?.failedStartup()
+            guard let self = self, !self.clientReady else { return }
+            // A fresh install may retry its local file once. Never repeat a
+            // saved-session check or replace a page after interaction began.
+            if !self.retriedFirstLoad, !self.deviceSession.hasLocalSession,
+               self.view.window?.windowScene?.activationState == .foregroundActive {
+                self.retriedFirstLoad = true
+                self.retryStartup()
+            } else {
+                self.failedStartup()
+            }
         }
         guard let page = Bundle.main.url(forResource: "client", withExtension: "html") else {
             failedStartup()
             return
         }
         deviceSession.providerHost = nil
-        webView.loadFileURL(page, allowingReadAccessTo: page)
+        startupNavigation = webView.loadFileURL(page, allowingReadAccessTo: page)
     }
 
     @objc private func goBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
@@ -197,11 +265,19 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
 
     @objc private func resume() {
         study?.checkDeadline()
+        if !mounted || needsReload { mountWhenVisible(); return }
+        guard clientReady else { return }
         webView.evaluateJavaScript("window.kotoriwaResume?.()", completionHandler: nil)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        loadClient()
+        startupNavigation = nil
+        guard clientReady || !appeared else { failedStartup(); return }
+        // A remote lesson can stay on screen while the underlying client is
+        // reclaimed. Defer its single restore until the reader is visible.
+        clientReady = false
+        needsReload = true
+        mountWhenVisible()
     }
 
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,

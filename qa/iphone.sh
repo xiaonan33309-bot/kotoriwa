@@ -22,7 +22,7 @@ target=Path(sys.argv[1])
 app=target.read_text()
 line='window.makeKeyAndVisible()'
 assert app.count(line)==1
-for point,stage in [('let window = UIWindow(windowScene: scene)','scene'),('webView.loadFileURL(page, allowingReadAccessTo: page)','request')]:
+for point,stage in [('let window = UIWindow(windowScene: scene)','scene'),('startupNavigation = webView.loadFileURL(page, allowingReadAccessTo: page)','request')]:
     assert app.count(point)==1
     app=app.replace(point,'PhoneDimensions.mark("'+stage+'")\n        '+point)
 needle='    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {'

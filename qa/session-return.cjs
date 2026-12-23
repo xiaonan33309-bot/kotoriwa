@@ -13,6 +13,7 @@ let stage='launch';
   let errors=0,blocked=0,checks=0;
   p.on('pageerror',()=>errors++);
   await p.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html',body:html}):(blocked++,r.abort()));
+  let releaseRestore;
   let value='',status='ok',calls=[],writes=0,profileReads=0;
   const now=Date.now();
   const good=JSON.stringify({project:'demo-kotoriwa',refresh:'demo',deadline:now+900000,assignedLogin:true});
@@ -22,6 +23,7 @@ let stage='launch';
   });
   await p.exposeFunction('fixtureReply',async ({action,data})=>{
     calls.push(action);
+    if(status==='holding')await new Promise(resolve=>{releaseRestore=resolve});
     if(status==='outage')return {body:{code:'UNAVAILABLE'},status:503};
     if(status==='revoked')return {body:{code:'AUTH'},status:401};
     if(status==='closed')return {body:{code:'REGISTER'},status:409};
@@ -60,6 +62,17 @@ let stage='launch';
    await check(failure+' held to one call',await at('A01')&&calls.join(',')==='profile');
    await check(failure+' restore policy',transient?value===good&&!!await p.locator('[role=alert]').count():value==='');
   }
+  stage='pending restoration';value=good;status='holding';calls=[];
+  await p.goto(url);
+  await p.waitForSelector('[aria-busy=true] .hello5 [role=status]');
+  await p.waitForFunction(()=>document.querySelector('.hello5 [role=status]')?.textContent.length>1);
+  await wake();
+  for(let i=0;!releaseRestore&&i<50;i++)await new Promise(r=>setTimeout(r,30));
+  await check('pending restore keeps one request and a visible message',calls.join(',')==='profile'&&
+    await p.isVisible('[role=status]')&&!!releaseRestore);
+  status='outage';releaseRestore();await p.waitForSelector('[role=alert]');
+  await check('restore failure removes progress and allows retry',await at('A01')&&
+    !await p.locator('[role=status],[aria-busy=true]').count()&&value===good);
   stage='refund';value=good;status='refund';calls=[];await open();await wake();
   await check('refund returns to membership gate',await at('H02')&&calls.length===1&&!await p.locator('[data-go=liveCatalog]').count());
   stage='valid';value=good;status='ok';calls=[];await open();

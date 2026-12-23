@@ -118,6 +118,9 @@ def begin():
     first=step('1-Start',245,True)
     inspect_times()
     print('NATIVE load seconds',k,json.dumps(report['timings']),flush=True)
+    if not first.get('interactive'):
+        event('first page did not become interactive')
+        return {}
     return first
 def verify():
     first=begin()
