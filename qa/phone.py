@@ -82,7 +82,9 @@ for n,w,h in [('S',320,568),('L',440,956)]:
             reached=False
             for _ in range(70):
                 events=adb('logcat','--pid='+pid,'-d','-s','KWProbe:I')
-                if 'KW-FAIL-' in events: raise RuntimeError('Failed stage '+str(i))
+                if 'KW-FAIL-' in events:
+                    screenshot(n+'-F'+str(i))
+                    raise RuntimeError('Failed stage '+str(i)+' '+str(re.findall(r'KW-[A-Za-z0-9-]+',events)[-5:]))
                 m=re.search(r'KW-PASS-'+str(i)+r'-([A-Z]\d\d)',events)
                 if m:
                     print('NATIVE real restart',n,i,m[1],flush=True)

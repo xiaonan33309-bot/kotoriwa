@@ -1,4 +1,4 @@
-name: Combined learner and Android restart validation
+name: Android session restart with settled form navigation
 on:
   workflow_dispatch:
   push:

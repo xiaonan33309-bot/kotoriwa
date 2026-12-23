@@ -5,7 +5,11 @@ assert.equal(process.env.KOTORIWA_PROJECT,'demo-kotoriwa');
 function exercise(){
  const pause=ms=>new Promise(ok=>setTimeout(ok,ms));
  const sel=s=>document.querySelector(s);
- const go=k=>sel('[data-go="'+k+'"]').click();
+ const go=async k=>{
+  await check(()=>!sel('[aria-busy=true]')&&!!sel('[data-go="'+k+'"]'));
+  sel('[data-go="'+k+'"]').click();
+  await check(()=>!sel('[aria-busy=true]'));
+ };
  const at=page=>!!sel('[data-p="'+page+'"]');
  const fail=i=>{console.log('KW-FAIL-'+i+'-ERR');throw Error('fixture')};
  let calls=0,release;
@@ -26,10 +30,10 @@ function exercise(){
  async function run(){
   await check(()=>document.documentElement.dataset.checked==='yes');
   if(!phase){
-   go('A02');await pause(120);go('A07');
+   await go('A02');await go('A07');
    sel('[name=email]').value='demo@example.invalid';
    sel('[name=password]').value=String(Date.now());
-   go('passwordSignIn');await check(()=>at('H01'));
+   await go('passwordSignIn');await check(()=>at('H01'));
    localStorage.setItem('simulationStage','recover');
    pass(0,'H01',calls===1);
   }else if(phase==='recover'){
@@ -40,9 +44,9 @@ function exercise(){
    for(let i=0;i<100;i++)window.kotoriwaResume();
    pass(2,'H01',calls===1&&!sel('[role=status]'));
    await pause(5200);
-   go('U01');await pause(120);go('D01');
+   await go('U01');await go('D01');
    pass(3,'D01',!!sel('[role=dialog]'));
-   await pause(5200);go('logout');await check(()=>at('A01'));
+   await pause(5200);await go('logout');await check(()=>at('A01'));
    localStorage.setItem('simulationStage','logout');
    pass(4,'A01',calls===1);
   }else{
