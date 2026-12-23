@@ -14,8 +14,8 @@ env:
 jobs:
   check:
     name: iphone-both
-    runs-on: macos-26
-    timeout-minutes: 39
+    runs-on: macos-15-intel
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -39,7 +39,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
           cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
-      - name: Compile vendor-free release client without test instrumentation
+      - name: Compile release client without test instrumentation
         run: |
           set -eu
           xcodebuild -version

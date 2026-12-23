@@ -183,7 +183,7 @@ try:
     sim('install',udid,str(stock),seconds=200)
     sim('launch',udid,bid,'-AppleLanguages','(en)','-AppleLocale','en_US',seconds=175)
     stockOK=False
-    for delay in (8,12,23,30):
+    for delay in (8,12,23,30,40,50):
         time.sleep(delay)
         snapshots.discard('0-Clean')
         photo('0-Clean')
