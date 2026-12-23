@@ -28,14 +28,15 @@ const common = {
   timeoutSeconds: 45,
   memory: '256MiB',
 };
-const squareToken=defineSecret('SQUARE_ACCESS_TOKEN');
-const squareKey=defineSecret('SQUARE_SIGNATURE_KEY');
-const mode=defineString('SQUARE_MODE',{default:'sandbox'});
 // Enable explicitly at deployment when the independent portal is ready.
 const squareEnabled=process.env.KOTORIWA_ENABLE_SQUARE==='true';
-const merchant=defineString('SQUARE_MERCHANT_ID',{default:''});
-const location=defineString('SQUARE_LOCATION_ID',{default:''});
-const notification=defineString('SQUARE_NOTIFICATION_URL',{default:''});
+// The CLI discovers every declared secret, including unbound ones.
+const squareToken=squareEnabled?defineSecret('SQUARE_ACCESS_TOKEN'):null;
+const squareKey=squareEnabled?defineSecret('SQUARE_SIGNATURE_KEY'):null;
+const mode=squareEnabled?defineString('SQUARE_MODE',{default:'sandbox'}):null;
+const merchant=squareEnabled?defineString('SQUARE_MERCHANT_ID',{default:''}):null;
+const location=squareEnabled?defineString('SQUARE_LOCATION_ID',{default:''}):null;
+const notification=squareEnabled?defineString('SQUARE_NOTIFICATION_URL',{default:''}):null;
 const site=()=> 'https://'+process.env.GCLOUD_PROJECT+'.web.app';
 function checkout(){
   if (!squareEnabled || !notification.value() ||
