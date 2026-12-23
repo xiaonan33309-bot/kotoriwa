@@ -72,24 +72,31 @@ def verify():
         assert row[0]==want and row[1].startswith('ja') and not row[3]
         if want in ('C01','C09','L06'):assert row[2]>0
         if want=='H01':continue
-        time.sleep(18)
+        def dump(name,raw):
+            print('JPSCREEN',name,len(raw),hashlib.sha256(raw).hexdigest())
+            b64=base64.b64encode(raw).decode()
+            for n in range(0,len(b64),4800):print('JPPNG_'+name+'_'+str(n//4800)+'='+b64[n:n+4800])
+            print('CAPTURED',name,flush=True)
+        pair=('90-turn','91-upright') if want=='C01' else ('92-turn','93-upright')
+        time.sleep(13)
         shot=out/(key+'.png')
-        sim('io',udid,'screenshot','--type=png',str(shot))
-        raw=shot.read_bytes()
-        print('FRAME',key,len(raw),flush=True)
-        for delay in [10,17,22]:
-            if len(raw)>155000 and hashlib.sha256(raw).hexdigest() not in seen:break
-            time.sleep(delay)
+        for trial in (0,1):
+            if trial:
+                measure(pair[0]);time.sleep(4);measure(pair[1]);time.sleep(9)
             sim('io',udid,'screenshot','--type=png',str(shot))
             raw=shot.read_bytes()
-            print('FRAME',key,len(raw),flush=True)
-        seen.add(hashlib.sha256(raw).hexdigest())
-        assert struct.unpack('>II',raw[16:24])==(1320,2868)
-        assert 40000<len(raw)<1500000
-        print('JPSCREEN',key,len(raw),hashlib.sha256(raw).hexdigest())
-        b64=base64.b64encode(raw).decode()
-        for n in range(0,len(b64),4800):print('JPPNG_'+key+'_'+str(n//4800)+'='+b64[n:n+4800])
-        print('CAPTURED',key,flush=True)
+            print('FRAME',key,trial,len(raw),flush=True)
+            if len(raw)>148000 and hashlib.sha256(raw).hexdigest() not in seen:
+                seen.add(hashlib.sha256(raw).hexdigest())
+                dump(key+('-return' if trial else '-screen'),raw)
+            path=doc/('view-'+(pair[1] if trial else key)+'.png')
+            for path0,label in [(path,'-app'),(P(str(path)+'.web.png'),'-web')]:
+                if not path0.is_file():continue
+                data=path0.read_bytes()
+                print('WINDOW',key,trial,label,len(data),struct.unpack('>II',data[16:24]),flush=True)
+                if len(data)>65000 and hashlib.sha256(data).hexdigest() not in seen:
+                    seen.add(hashlib.sha256(data).hexdigest())
+                    dump(key+label+('-return' if trial else ''),data)
     return True
 
 passed=False

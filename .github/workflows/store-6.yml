@@ -1,4 +1,4 @@
-name: Check Japan course screenshots after WKWebView finishes rendering
+name: Compare simulator window and WKWebView on the two course screens
 on:
   push:
     branches: ['qa/store-ja-build6']

@@ -97,6 +97,8 @@ private final class PhoneDimensions: NSObject {
             web.evaluateJavaScript(#"""
             void (async()=>{await window.actStore('back');await window.actStore('U01');await window.actStore('A06')})()
             """#)
+        case "90-turn","91-upright","92-turn","93-upright":
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations:cmd.contains("upright") ? .portrait : .landscapeLeft))
         default:break
         }
         DispatchQueue.main.asyncAfter(deadline:.now() + 5.0) { [weak self] in
@@ -104,6 +106,22 @@ private final class PhoneDimensions: NSObject {
             live.evaluateJavaScript(#"""
             (()=>{const page=document.querySelector('.screen');return [page?.dataset.p||'-',page?.lang||'-',document.querySelectorAll('.course-row,li,progress').length,!!document.querySelector('[aria-busy=true]')]})()
             """#) { data, error in
+                if cmd=="02-course" || cmd=="03-outline" || cmd.contains("upright") {
+                    let marker = self.folder.appendingPathComponent("view-"+cmd+".png")
+                    DispatchQueue.main.asyncAfter(deadline:.now()+2) {
+                        guard let window=live.window else {return}
+                        let r=UIGraphicsImageRenderer(bounds:window.bounds)
+                        let shot=r.pngData { _ in
+                            window.drawHierarchy(in:window.bounds,afterScreenUpdates:true)
+                        }
+                        try? shot.write(to:marker,options:.atomic)
+                        live.takeSnapshot(with:nil) { image, _ in
+                            if let b=image?.pngData() {
+                                try? b.write(to:marker.appendingPathExtension("web.png"),options:.atomic)
+                            }
+                        }
+                    }
+                }
                 if let arr=data as? [Any],let result=try? JSONSerialization.data(withJSONObject:arr){
                     try? result.write(to:self.folder.appendingPathComponent("kw-"+cmd+".json"),options:.atomic)
                 }
