@@ -62,6 +62,11 @@ private final class PhoneDimensions: NSObject {
         case "5-Rotate","7-Back":
             web.endEditing(true)
             scene.requestGeometryUpdate(.iOS(interfaceOrientations:cmd == "5-Rotate" ? .landscapeLeft : .portrait))
+        case let op where op.hasPrefix("x-"):
+            let step = String(op.dropFirst(2))
+            if step.range(of: "^[A-Za-z0-9-]+$",options:.regularExpression) != nil {
+                web.evaluateJavaScript("window.nativeStep('\(step)')")
+            }
         default: break
         }
         DispatchQueue.main.asyncAfter(deadline:.now() + 2.1) { [weak self] in
@@ -70,7 +75,7 @@ private final class PhoneDimensions: NSObject {
             if w.isLoading { PhoneDimensions.mark("loading") }
             if w.estimatedProgress >= 1 { PhoneDimensions.mark("progress-complete") }
             let js = """
-            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
+            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {alert:!!document.querySelector("[role=alert]"),modal:!!document.querySelector("[role=dialog]"),busy:!!document.querySelector("[aria-busy=true]"),bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
             """
             w.evaluateJavaScript(js) { value,error in
                 PhoneDimensions.mark("response-" + cmd)

@@ -2,7 +2,7 @@ name: Learner access, payments and screen regression
 on:
   workflow_dispatch:
   push:
-    branches: ['fix/learner-access-orders-1223','qa/assigned-login-7']
+    branches: ['qa/ios-offline-journeys-r7']
     paths: ['.github/workflows/learner-regression.yml', 'qa/assigned.cjs']
 permissions:
   contents: read
@@ -17,8 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: ${{ fromJSON(github.ref == 'refs/heads/qa/assigned-login-7' && '["mobile"]' || github.event_name == 'push' && '["android"]' || '["android","chromium","webkit","mobile","backend","iphone-small","iphone-large"]') }}
-    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15-intel' || 'ubuntu-24.04' }}
+        area: ["iphone-small","iphone-large"]
+    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -59,6 +59,7 @@ jobs:
           cd "$RUNNER_TEMP/bridge-test"
           ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
           node qa/bridge.cjs
+          node qa/reader-native-fixture.cjs
           npm run build
           ln -s "$GITHUB_WORKSPACE/evidence" evidence
       - name: Android test APK offline with resized display and soft keyboard
