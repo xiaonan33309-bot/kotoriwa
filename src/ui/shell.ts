@@ -1,3 +1,4 @@
+import { readerMode } from '../reader';
 import { ic } from '../graphics';
 import type { ViewState } from '../state';
 import { components, type UI } from './components';
@@ -115,13 +116,14 @@ export function renderPage(s: ViewState) {
         : `<button class="cap" aria-label="${T('lang')} ${name}" data-go="A06">${ic('globe', 18)}${name}${ic('down', 14)}</button>`;
   const nav =
     root && tab !== 'A'
-      ? `<nav class="nav">${(
+      ? `<nav class="nav" ${readerMode?'style="grid-template-columns:repeat(2,1fr)"':''}>${(
           [
             ['front5', 'home', 'H'],
             ['member6', 'membership', 'M'],
             ['me', 'U01', 'U'],
           ] as const
         )
+          .filter(([, , section]) => !readerMode || section !== 'M')
           .map(
             ([k, key, section]) =>
               `<button aria-current="${tab === section ? 'page' : 'false'}" class="tab ${tab === section ? 'on' : ''}" data-go="${key}">${ic(section === 'H' ? 'home' : section === 'U' ? 'me' : 'card', 22)}${T(k)}</button>`,

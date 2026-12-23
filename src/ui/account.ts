@@ -1,3 +1,4 @@
+import { readerMode } from '../reader';
 import { ic } from '../graphics';
 import { locales } from '../policies';
 import { codes, names } from '../i18n';
@@ -10,9 +11,9 @@ export function auth(u: UI, id: string) {
     case 'A01':
       return (
         `<div class="hello5"><h1>${T('welcome')}</h1><p>${T('intro')}</p></div>` +
-        actions(act('signup', 'A03', 'primary', 'go'), act('login', 'A02', 'alt')) +
+        (readerMode ? actions(act('login','A02','primary','go')) : actions(act('signup', 'A03', 'primary', 'go'), act('login', 'A02', 'alt'))) +
         gap +
-        note('signupnote') +
+        (readerMode ? '' : note('signupnote')) +
         act('terms', 'P01', 'bare')
       );
     case 'A02':
@@ -21,7 +22,7 @@ export function auth(u: UI, id: string) {
         large +
         head('login', 'emailhint') +
         field('email', 'email', id === 'D10') +
-        actions(act('send', 'send', 'primary', 'mail'), act('signup', 'A03', 'bare')) +
+        actions(act('send', 'send', 'primary', 'mail'), readerMode ? '' : act('signup', 'A03', 'bare')) +
         (s.connected ? '' : note('trial'))
       );
     case 'A03':
@@ -104,7 +105,7 @@ export function account(u: UI, id: string) {
   const selected = s.selected;
   switch (id) {
     case 'U01':
-      return `<h1 class="my4">${T('me')}</h1><button class="myprofile" data-go="U07">${profile}${ic('right', 18)}</button><button class="myplan" data-go="membership">${ic('award', 24)}<div class="fill"><b>${T(active.state === 'active' ? 'memberBadge' : active.state)}</b>${active.state === 'active' ? '<small>' + T('until') + ' ' + date(active.until - 1) + '</small>' : ''}</div>${ic('right', 17)}</button><div class="accountRows">${item('lang', 'A06', 'lang', '', name)}${item('orders', 'U02', 'order')}${item('help', 'U10', 'ask')}${item('privacy', 'U12', 'shield')}</div>${act('logout', 'D01', 'bare red')}`;
+      return `<h1 class="my4">${T('me')}</h1><button class="myprofile" data-go="U07">${profile}${ic('right', 18)}</button>${readerMode ? '' : `<button class="myplan" data-go="membership">${ic('award', 24)}<div class="fill"><b>${T(active.state === 'active' ? 'memberBadge' : active.state)}</b>${active.state === 'active' ? '<small>' + T('until') + ' ' + date(active.until - 1) + '</small>' : ''}</div>${ic('right', 17)}</button>`}<div class="accountRows">${item('lang', 'A06', 'lang', '', name)}${readerMode?'':item('orders', 'U02', 'order')}${item('help', 'U10', 'ask')}${item('privacy', 'U12', 'shield')}</div>${act('logout', 'D01', 'bare red')}`;
     case 'U02':
       return (
         head('orders') +
@@ -200,10 +201,10 @@ export function account(u: UI, id: string) {
     case 'U10':
       return (
         head('help') +
-        item('support', 'U11', 'card', 'orders') +
+        (readerMode ? item('contact','U11','mail') : item('support', 'U11', 'card', 'orders')) +
         item('problem', 'L02', 'link', '', '', 1) +
         item('ask', 'F11', 'ask', 'IPPO', '', 3) +
-        item('returns', 'P03', 'info', '', '', 2) +
+        (readerMode?'':item('returns', 'P03', 'info', '', '', 2)) +
         item('guide', 'F10', 'book', 'IPPO') +
         gap +
         note('content')
@@ -211,7 +212,7 @@ export function account(u: UI, id: string) {
     case 'U11':
       return (
         head('contact', 'support') +
-        panel(copy(), pair('email', mail)) +
+        panel(readerMode?'':copy(), pair('email', mail)) +
         msg('support') +
         note('nosensitive', true) +
         actions(act('writeEmail', 'makeDraft'))
@@ -223,7 +224,7 @@ export function account(u: UI, id: string) {
           (s.live?.consent ? item('statsOff','withdrawStats','shield') : '') +
         item('session', 'S01', 'clock', '', '', 1) +
         item('terms', 'P01', 'shield') +
-        item('sales', 'P02', 'order', '', '', 3) +
+        (readerMode?'':item('sales', 'P02', 'order', '', '', 3)) +
         item('change', 'U09', 'mail', '', '', 2) +
         actions(act('logout', 'D01', 'alt'), act('delete', s.user.closure ? 'D03' : 'D02', 'bare red'))
       );

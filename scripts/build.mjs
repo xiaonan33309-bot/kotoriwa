@@ -47,10 +47,12 @@ if (connected) {
     throw Error(
       'Set KOTORIWA_PROJECT and IPPO_ORIGIN to the testing project ID and exact HTTPS origin',
     );
+  const reader = !previewStudy && !process.argv.includes('--apple-fallback');
   page = doc
     .replace(
       '<head>',
       '<head><meta name="kotoriwa-cloud" content="' + host + '" data-project="' + project + '">' +
+        (reader ? '<meta name="kotoriwa-reader" content="1">' : '') +
         (previewStudy ? '<meta name="kotoriwa-study-preview" content="local">' : ''),
     )
     .replace(

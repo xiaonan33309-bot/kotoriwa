@@ -9,6 +9,7 @@ import { defineSecret, defineString } from 'firebase-functions/params';
 import { Failure, ippo } from './ippo.mjs';
 import { makeService, month } from './access.mjs';
 import { burstFilter, gateway, identity } from './gateway.mjs';
+import { authenticated, square } from './square.mjs';
 import { appleBilling } from './apple.mjs';
 
 initializeApp();
@@ -27,6 +28,19 @@ const common = {
   timeoutSeconds: 45,
   memory: '256MiB',
 };
+const squareToken=defineSecret('SQUARE_ACCESS_TOKEN');
+const squareKey=defineSecret('SQUARE_SIGNATURE_KEY');
+const mode=defineString('SQUARE_MODE',{default:'sandbox'});
+const merchant=defineString('SQUARE_MERCHANT_ID');
+const location=defineString('SQUARE_LOCATION_ID');
+const notification=defineString('SQUARE_NOTIFICATION_URL');
+const site=()=> 'https://'+process.env.GCLOUD_PROJECT+'.web.app';
+function checkout(){
+  if(mode.value()==='production' && process.env.GCLOUD_PROJECT!=='kotoriwa-production')
+    throw new Failure('CONFIG');
+  return square(db,{mode:mode.value(),merchant:merchant.value(),location:location.value(),
+    token:squareToken.value(),site:site()});
+}
 let service;
 function api() {
   return service ??= makeService(db, ippo({ origin: origin.value(), token: access.value() }));
@@ -39,11 +53,24 @@ export const kotoriwa = onRequest(
     ...common,
     serviceAccount: gatewayAccount,
     cors: ['null', 'https://kotoriwa.invalid'],
-    secrets: [access, webKey],
+    // H5 uses the same-origin Hosting rewrite.
+    secrets: [access, webKey, squareToken, squareKey],
   },
   async (req, res) => {
     res.set('Cache-Control', 'no-store, private');
     res.set('Referrer-Policy', 'no-referrer');
+    if (req.path === '/square/webhook') {
+      if(req.method!=='POST'||!req.is('application/json')||req.rawBody.length>262144||
+          !authenticated(req.rawBody,req.get('x-square-hmacsha256-signature'),squareKey.value(),notification.value())){
+        res.status(403).end();
+        return;
+      }
+      try {
+        await checkout().notify(req.body);
+        res.status(200).end();
+      } catch { res.status(503).end(); }
+      return;
+    }
     if (req.path === '/apple/notifications') {
       if (req.method !== 'POST' || !req.is('application/json') || req.rawBody.length > 65536
           || typeof req.body?.signedPayload !== 'string') {
@@ -72,12 +99,15 @@ export const kotoriwa = onRequest(
       return;
     }
     try {
+      // StoreKit remains available for prior receipts and refunds, not new orders.
+      if (req.body.action==='applePrepare') throw new Failure('DISABLED');
       const fn = gateway({
         db,
         burst,
         auth: getAuth(),
         identity: identity({ key: webKey.value(), project: process.env.GCLOUD_PROJECT }),
         service: api(),
+        checkout,
         store,
       });
       const value = await fn({

@@ -58,23 +58,23 @@ test('month boundaries are expressed in Japan time, including leap years', () =>
   assert.equal(mockOffer(Date.parse('2028-01-31T15:00:00Z'), 0).days, 29);
   assert.equal(mockOffer(Date.parse('2028-02-29T23:59:59+09:00'), 0).days, 1);
 });
-test('the fee is JPY 2000 for every start date, next month and renewals', async () => {
+test('the fee is JPY 1000 for every start date, next month and renewals', async () => {
   for (const stamp of [
     '2028-02-01T00:00:00+09:00',
     '2028-02-15T12:00:00+09:00',
     '2028-02-29T23:59:59+09:00',
     '2026-12-31T23:59:59+09:00',
   ]) {
-    for (const offset of [0, 1]) assert.equal(mockOffer(Date.parse(stamp), offset).yen, 2000);
+    for (const offset of [0, 1]) assert.equal(mockOffer(Date.parse(stamp), offset).yen, 1000);
   }
   const client = app('H01');
   const next = client.billing.offers()[1];
   await assert.rejects(() => client.billing.create({ ...next, yen: 1999 }), /OFFER_CHANGED/);
   const renewal = await client.billing.create(next);
   assert.equal(renewal.renewal, true);
-  assert.equal(renewal.yen, 2000);
-  assert.equal((await client.billing.checkout(renewal.id)).yen, 2000);
-  assert.equal((await client.billing.recheck(renewal.id)).yen, 2000);
+  assert.equal(renewal.yen, 1000);
+  assert.equal((await client.billing.checkout(renewal.id)).yen, 1000);
+  assert.equal((await client.billing.recheck(renewal.id)).yen, 1000);
 });
 test('all nine languages show the full fee on plans, checkout, orders and refunds', () => {
   const counts = {
@@ -95,7 +95,7 @@ test('all nine languages show the full fee on plans, checkout, orders and refund
     for (const l of locales) {
       state.lang.preference = l;
       const html = renderPage(state);
-      assert.equal(html.split(state.lang.amount(2000)).length - 1, count, route + '/' + l);
+      assert.equal(html.split(state.lang.amount(1000)).length - 1, count, route + '/' + l);
     }
   }
 });

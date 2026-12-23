@@ -1,3 +1,4 @@
+import { readerMode } from './reader';
 export const appleProduct = 'app.kotoriwa.ios.membership.month';
 export type Prepared = { productId: string; appAccountToken: string; period: string };
 export type Delivery = { status: 'signed'; transactionId: string; signedTransaction: string };
@@ -5,7 +6,7 @@ export type StoreResult = Delivery | { status: 'pending' | 'cancelled' };
 type Handler = { postMessage: (body: Record<string, string>) => Promise<unknown> };
 type Host = { webkit?: { messageHandlers?: { kotoriwaStore?: Handler } } };
 export function appleHost() {
-  if (typeof window === 'undefined') return;
+  if (readerMode || typeof window === 'undefined') return;
   return (window as Host).webkit?.messageHandlers?.kotoriwaStore;
 }
 export function appleEnabled() {

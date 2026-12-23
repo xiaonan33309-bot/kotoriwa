@@ -1,3 +1,4 @@
+import { readerMode } from '../reader';
 import type { UI } from './components';
 import { ic } from '../graphics';
 import { hub } from './study';
@@ -15,10 +16,11 @@ export function home(u: UI, id: string) {
         head('materials5', 'content') +
         actions(act('openLearning','hostedStudy','primary','go')) + gap +
         u.item('shortcourse','liveCatalog','book')+u.item('stats','liveStats','clock','','',1)+ gap +
-        ticket() + itemForMember(u)
+        ticket() + (readerMode ? '' : itemForMember(u))
       );
       return hub(u, true);
     case 'H02':
+      if(readerMode) return head('welcome') + pill('free','dim') + gap + actions(act('recheck','recheck','primary','retry'),act('contact','U11','bare'));
       return (
         head('welcome', 'intro') +
         pill('free', 'dim') +
@@ -26,16 +28,18 @@ export function home(u: UI, id: string) {
         note('signupnote')
       );
     case 'H03':
+      if(readerMode) return ticket('expired') + act('recheck','recheck','primary','retry');
       return ticket('expired') + act('renew', 'M01', 'primary', 'go') + gap + note('kept');
     case 'H04':
-      return ticket('scheduled') + act('order', 'U03', 'alt', 'right') + gap + note('noauto');
+      if(readerMode) return ticket('scheduled') + act('recheck','recheck','alt','retry');
+      return ticket('scheduled') + (readerMode?'':act('order', 'U03', 'alt', 'right')) + gap + note('noauto');
     case 'H05':
       return outcome(
         'pending',
         'wait',
         [
           act('recheck', 'recheck', 'primary', 'retry'),
-          act('order', 'U03', 'alt'),
+          (readerMode?'':act('order', 'U03', 'alt')),
           act('contact', 'U11', 'bare'),
         ],
         'warn',
@@ -141,7 +145,7 @@ export function purchase(u: UI, id: string) {
       return outcome(
         'success',
         'content',
-        [act('start', 'L05', 'primary', 'go'), act('order', 'U03', 'bare')],
+        [act('start', 'L05', 'primary', 'go'), (readerMode?'':act('order', 'U03', 'bare'))],
         'ok',
         'ok',
         panel(pair('period', period(o)), pair('payment', 'paid')),
@@ -150,7 +154,7 @@ export function purchase(u: UI, id: string) {
       return outcome(
         'reserved',
         'noauto',
-        [act('return', 'home'), act('order', 'U03', 'bare')],
+        [act('return', 'home'), (readerMode?'':act('order', 'U03', 'bare'))],
         'ok',
         'clock',
         panel(pair('from', date(o.start)), pair('until', date(o.end - 1))),
@@ -159,7 +163,7 @@ export function purchase(u: UI, id: string) {
       return outcome(
         'conflict',
         'wait',
-        [act('contact', 'U11'), act('order', 'U03', 'alt')],
+        [act('contact', 'U11'), (readerMode?'':act('order', 'U03', 'alt'))],
         'warn',
         'shield',
         panel(pair('payment', 'paid'), pair('status', 'review'), copy()),
@@ -212,10 +216,11 @@ export function policies(u: UI, id: string) {
   } = u;
   switch (id) {
     case 'P01':
+      if(readerMode) return head('terms') + note('content') + privacyText(s.lang.current,true) + actions(act('back','back','alt'));
       return (
         head('terms', s.connected ? '' : T('preview') + ' · v1.0') +
         note('signupnote') +
-        (s.connected ? `<article class="policy-copy"><h2>${T('member')} · ${amount(2000)}</h2>
+        (s.connected ? `<article class="policy-copy"><h2>${T('member')} · ${amount(1000)}</h2>
           <p>${T('noauto')}</p><p>${T('share')} ${T('content')}</p>
           ${appleEnabled()?'<p>'+T('refundApple')+'</p>':''}</article>` : '') +
         privacyText(s.lang.current, s.connected) +
@@ -257,7 +262,7 @@ export function policies(u: UI, id: string) {
       return outcome(
         'supportwait',
         'reviewnote',
-        [act('order', 'U03', 'alt'), act('contact', 'U11', 'bare')],
+        [(readerMode?'':act('order', 'U03', 'alt')), act('contact', 'U11', 'bare')],
         'warn',
         'clock',
         panel(copy(), pair('record', 'S-0026')),
@@ -295,7 +300,7 @@ export function policies(u: UI, id: string) {
       return outcome(
         'paused',
         'prompt',
-        [act('order', 'U03'), act('contact', 'U11', 'alt')],
+        [(readerMode?'':act('order', 'U03')), act('contact', 'U11', 'alt')],
         'warn',
         'shield',
       );

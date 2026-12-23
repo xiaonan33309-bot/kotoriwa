@@ -80,7 +80,7 @@ export function burstFilter(now = Date.now) {
     counts.set(key, n + 1);
   };
 }
-export function gateway({ db, auth, identity, service, store, now = Date.now, burst = burstFilter(now) }) {
+export function gateway({ db, auth, identity, service, store, checkout, now = Date.now, burst = burstFilter(now) }) {
   const principal = async (token) => {
     if (!token) throw new Failure('AUTH');
     const t = await auth.verifyIdToken(token, true).catch(() => null);
@@ -112,7 +112,7 @@ export function gateway({ db, auth, identity, service, store, now = Date.now, bu
   }
   return async ({ action, data = {}, token, ip }) => {
     if (!['send', 'verify', 'profile', 'study', 'close', 'applePrepare', 'appleVerify',
-      'courses', 'course', 'dataConsent', 'results'].includes(action)) throw new Failure('ACTION');
+      'squareCheckout', 'courses', 'course', 'dataConsent', 'results'].includes(action)) throw new Failure('ACTION');
     if (action === 'send') {
       const email = mailbox(data.email);
       burst('send', ip, 20);
@@ -144,6 +144,10 @@ export function gateway({ db, auth, identity, service, store, now = Date.now, bu
         throw new Failure('ACTION');
       if (now() - who.authTime > 300000 || who.authTime > now() + 30000) throw new Failure('AUTH');
       return service.close(who, () => identity.remove(refreshed?.idToken ?? token));
+    }
+    if(action==='squareCheckout'){
+      if(!checkout || data.accept!==true) throw new Failure('ACTION');
+      return checkout().prepare(who,data.period);
     }
     if (action === 'applePrepare' || action === 'appleVerify') {
       if (!store) throw new Failure('UNAVAILABLE');

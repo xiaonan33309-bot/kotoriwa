@@ -3,7 +3,7 @@ import type { Screen } from './screens';
 export const DAY = 86_400_000;
 export const JST = 9 * 3_600_000;
 // A partial calendar month costs the same as a full month.
-const MONTHLY_PRICE_JPY = 2_000;
+const MONTHLY_PRICE_JPY = 1_000;
 export const midnight = (now: number) => Math.floor((now + JST) / DAY) * DAY - JST;
 export function periodAt(now: number, offset = 0) {
   const local = new Date(now + JST);

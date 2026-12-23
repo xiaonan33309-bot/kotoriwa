@@ -1,3 +1,4 @@
+import { readerMode, hiddenCommerce, missingAccount } from './reader';
 import { AppState, initialTarget, type Target } from './state';
 import { LocalServices, sample } from './mock/services';
 import { isScreen, screens, type Screen } from './screens';
@@ -21,7 +22,7 @@ declare global {
 }
 const host = document.getElementById('app')!;
 // Keep earlier discounted demo orders out of the fixed-price preview.
-const simulationKey = 'kw.sim.2';
+const simulationKey = 'kw.sim.3';
 const find = <T extends HTMLElement = HTMLElement>(selector: string) => host.querySelector<T>(selector);
 const child = (node: EventTarget | null) =>
   node instanceof HTMLElement || node instanceof SVGElement ? node : null;
@@ -192,7 +193,8 @@ class MobileApp {
   private draw() {
     const s = this.state;
     if (this.cloud) {
-      const page = connectedScreen(s.screen, s.user, Date.now(), s.studyPreview, !!s.live);
+      const requested = readerMode && hiddenCommerce.test(s.screen) ? (s.user.signedIn ? s.home : 'A01') : s.screen;
+      const page = connectedScreen(requested, s.user, Date.now(), s.studyPreview, !!s.live);
       if (page !== s.screen) {
         if (page === 'S02') this.cloud.clear();
         s.history = [];
@@ -440,7 +442,7 @@ class MobileApp {
     s.fields.display = result.profile.nick;
     s.agreed = false;
     s.target.orderId = result.orders[0]?.id ?? '';
-    if (this.cloud) {
+    if (this.cloud && !readerMode) {
       // A local StoreKit sequence is empty for an ordinary login.
       // Network settlement is attempted only for unfinished purchases.
       try { await this.cloud.recover(); }
@@ -599,6 +601,7 @@ class MobileApp {
   }
   private async handle(k: string) {
     if (this.busy) return;
+    if (readerMode && hiddenCommerce.test(k)) return;
     if (this.cloud && (k === 'inspect' || k.startsWith('preview-'))) return;
     if (k !== 'create') this.confirmingStudy = false;
     if (k === 'back') {
@@ -632,6 +635,11 @@ class MobileApp {
     } catch (err) {
       if (this.cloud && err instanceof Error && err.message === 'REGISTER') {
         this.cloud.clear();
+        if(readerMode){
+          this.go('A02','reset');
+          this.toast(missingAccount[s.lang.code.split('-')[0] || 'en'] ?? missingAccount.en!);
+          return;
+        }
         this.go('A03', 'reset');
         return;
       }

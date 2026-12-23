@@ -34,7 +34,7 @@ export function receipt(r, now) {
     r.state !== 'paid' ||
     r.paymentVerified !== true ||
     r.currency !== 'JPY' ||
-    r.amountJPY !== 2000 ||
+    (r.store === 'square' ? r.amountJPY !== 1000 : r.amountJPY !== 2000) ||
     (r.period !== undefined && r.period !== month(now)) ||
     typeof r.orderId !== 'string' ||
     !r.orderId.trim() ||

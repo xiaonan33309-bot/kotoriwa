@@ -1,0 +1,149 @@
+import { languages } from './labels.js';
+const tax={ja:'税込',zh:'含税',en:'Tax included',ko:'세금 포함',vi:'Đã gồm thuế',bn:'করসহ',th:'รวมภาษี',es:'Impuestos incluidos',de:'inkl. MwSt.'};
+const $=id=>document.getElementById(id);
+const form=$('panel'), status=$('status'), picker=$('lang');
+const auto=navigator.languages.map(l=>l.split('-')[0]).find(l=>Object.hasOwn(languages,l))||'en';
+const pref=localStorage.getItem('lang');
+let locale=Object.hasOwn(languages,pref)?pref:auto;
+let t, busy=false, user, details, chosen, screen='login';
+let token=sessionStorage.getItem('session')||'';
+const returning=new URLSearchParams(location.search).has('return');
+const expected=sessionStorage.getItem('period');
+sessionStorage.removeItem('period');
+history.replaceState(null,'','/');
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+picker.add(new Option('Auto',''));
+for(const [code,row] of Object.entries(languages)) picker.add(new Option(row.split('|')[0],code));
+picker.value=pref===locale?locale:'';
+picker.onchange=()=>{
+  localStorage.setItem('lang',picker.value);
+  locale=picker.value||auto;
+  render(screen);
+};
+function reset(){
+  token=''; user=details=chosen=undefined;
+  sessionStorage.removeItem('session');
+  render('login');
+}
+async function api(action,data={}){
+  const res=await fetch('/api',{method:'POST',cache:'no-store',redirect:'error',
+    headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+    body:JSON.stringify({action,data}),signal:AbortSignal.timeout(25000)});
+  const result=await res.json();
+  if(!res.ok)throw Error(result.code);
+  return result;
+}
+function readCode(raw){
+  const project=location.hostname.split('.')[0];
+  let u=new URL(raw.trim());
+  for(let i=0;i<2;i++){
+    if(u.origin!=='https://'+project+'.firebaseapp.com'||u.username||u.password) break;
+    if(u.pathname==='/__/auth/action' && u.searchParams.get('mode')==='signIn' && u.searchParams.get('oobCode'))
+      return u.searchParams.get('oobCode');
+    if(u.pathname!=='/__/auth/links')break;
+    u=new URL(u.searchParams.get('link'));
+  }
+  throw Error('LINK');
+}
+const field=(name,label,type='text',autocomplete='off')=>'<label>'+t[label]+'<input required maxlength="'+(type==='url'?8192:type==='email'?254:40)+'" name="'+name+'" type="'+type+'" autocomplete="'+autocomplete+'"></label>';
+const button=(id,action)=>'<button type="button" data-action="'+action+'">'+t[id]+'</button>';
+const submit=id=>'<button type="submit">'+t[id]+'</button>';
+const agree=id=>'<label><input name="consent" required type="checkbox">'+t[id]+'</label>';
+function months(){
+  const d=new Date(Date.now()+32400000);
+  return [0,1].map(i=>{
+    const y=d.getUTCFullYear(),m=d.getUTCMonth()+i;
+    const day=(month,n)=>new Date(Date.UTC(y,month,n)).toISOString().slice(0,10);
+    const period=day(m,1).slice(0,7);
+    const paid=[user.order,user.upcoming].find(x=>x?.period===period);
+    const start=paid?new Date(paid.start+32400000).toISOString().slice(0,10):day(m,i?1:d.getUTCDate());
+    return {period,yen:paid?.yen,paid:!!paid,dates:start+' – '+day(m+1,0)+' JST',i};
+  });
+}
+function card(m,review=false){
+  return '<section class="'+(m.paid?'active':'')+'"><div class="between"><b>'+t[14+m.i]+'</b><b>¥'+(m.yen===2000?'2,000':'1,000')+' <small>'+tax[locale]+'</small></b></div><p>'+m.dates+'</p>'+
+   (m.paid?'<b>'+t[16]+'</b>':review?'':button(m.i&&user.order?25:18,'select'+m.i))+'</section>';
+}
+function render(view){
+  t=languages[locale].split('|');
+  document.documentElement.lang=locale;
+  document.title='Kotoriwa · '+t[1];
+  $('privacy').textContent=t[11];
+  $('privacy').href='https://xiaonan33309-bot.github.io/kotoriwa/privacy/'+(locale==='ja'?'':locale+'/');
+  screen=view;
+  status.textContent='';
+  const head=i=>'<div class="tag">'+t[1]+'</div><h1>'+t[i]+'</h1>';
+  const register=view==='register';
+  if(view==='login'||register)
+    form.innerHTML=head(register?3:2)+field('email',4,'email','email')+
+      (register?field('name',5,'text','name')+field('nick',6,'text','nickname')+agree(12):'')+
+      submit(7)+button(register?2:3,register?'login':'register');
+  if(view==='verify')
+    form.innerHTML=head(9)+'<p>'+esc(details.email)+'</p>'+field('link',8,'url')+submit(9)+button(10,details.register?'register':'login');
+  if(view==='account')
+    form.innerHTML='<div class="tag">'+esc(user.profile.email)+'</div><h1>'+t[1]+'</h1><p>'+t[17]+'</p>'+
+      months().map(m=>card(m)).join('')+button(20,'refresh')+button(13,'logout');
+  if(view==='review') 
+    form.innerHTML=head(18)+'<p>'+esc(user.profile.email)+'</p>'+card(chosen,true)+'<p>'+t[17]+'</p>'+
+      '<p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">特定商取引法に基づく表記</a>'+agree(23)+submit(19)+button(10,'account');
+}
+async function refresh(){
+  user=await api('profile');
+  render('account');
+}
+async function run(fn){
+  if(busy)return;
+  busy=true; picker.disabled=true; form.inert=true; status.textContent='…';
+  try{await fn();if(status.textContent==='…')status.textContent='';}
+  catch(e){
+    const verify=screen==='verify';
+    if(['DENIED','REGISTER'].includes(e.message)||(!verify&&e.message==='AUTH'))reset();
+    if(['PENDING','ALREADY','PERIOD'].includes(e.message))render('account');
+    status.textContent=t[({REGISTER:24,AUTH:verify?26:24,LINK:26,LIMIT:27,PENDING:21,ALREADY:21,PERIOD:20})[e.message]??22];
+  }finally{busy=false;picker.disabled=false;form.inert=false;}
+}
+form.onclick=e=>{
+  const a=e.target.dataset.action;
+  if(!a)return;
+  run(async()=>{
+    if(a==='logout')return reset();
+    if(a==='refresh')return refresh();
+    if(a.startsWith('select')){
+      chosen=months()[Number(a.at(-1))];
+      if(!chosen.paid)render('review');
+      return;
+    }
+    render(a);
+  });
+};
+form.onsubmit=e=>{
+  e.preventDefault();
+  const values=Object.fromEntries(new FormData(form));
+  run(async()=>{
+    if(screen==='login'||screen==='register'){
+      const email=values.email.trim().toLowerCase();
+      await api('send',{email,locale:locale==='zh'?'zh-CN':locale});
+      details={email,name:values.name?.trim(),nick:values.nick?.trim(),register:screen==='register',locale};
+      render('verify');
+    }else if(screen==='verify'){
+      const result=await api('verify',{...details,code:readCode(values.link)});
+      token=result.idToken;
+      user={profile:result.profile,order:result.order,upcoming:result.upcoming};
+      details=undefined;
+      render('account');
+    }else if(screen==='review'){
+      if(!months().some(m=>m.dates===chosen.dates && m.period===chosen.period && !m.paid))return refresh();
+      const result=await api('squareCheckout',{period:chosen.period,accept:values.consent==='on'});
+      const u=new URL(result.url);
+      if(u.protocol!=='https:'||u.port||u.username||u.password||
+         !['square.link','sandbox.square.link','checkout.square.site','checkout.squareupsandbox.com'].includes(u.hostname))throw Error();
+      sessionStorage.setItem('period',chosen.period);
+      sessionStorage.setItem('session',token);
+      location.assign(u.href);
+    }
+  });
+};
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+render('login');
+sessionStorage.removeItem('session');
+if(token)run(async()=>{await refresh();if(returning)status.textContent=months().some(m=>m.period===expected && m.paid)?t[16]:t[21]});
