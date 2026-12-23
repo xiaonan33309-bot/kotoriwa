@@ -1,0 +1,32 @@
+name: Reproduce verification keyboard geometry
+on:
+  push:
+    branches: ['fix/learner-access-orders-1223']
+    paths: ['qa/link-keyboard.cjs']
+permissions:
+  contents: read
+env:
+  KOTORIWA_PROJECT: demo-kotoriwa
+  IPPO_ORIGIN: https://provider.invalid
+  CI: true
+jobs:
+  inspect:
+    name: keyboard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compile the local bundle for synthetic accounts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
+          ./node_modules/.bin/playwright install --with-deps webkit
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null
+      - name: Rotate Japanese verification form with and without centering
+        run: node qa/link-keyboard.cjs

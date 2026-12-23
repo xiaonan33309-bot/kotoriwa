@@ -98,7 +98,8 @@ async function observe(p,key,locale){
     const rotation=locale==='ja'&&['xsr','xlr'].includes(size)&&['A01','D02','W02','W05','W06'].includes(key);
     const keyboard=locale==='ja'&&['xsKey','xlKey','rotKey'].includes(size)&&['A02','A04','W02'].includes(key);
     if(primary||extra||rotation||keyboard){
-      if(keyboard)await p.evaluate(sel=>document.querySelector('[name="'+sel+'"]').scrollIntoView({block:'center'}),selector);
+      // Do not center the focused control for a screenshot. That changes
+      // the next viewport's initial scroll position, especially after rotation.
       const id=key+'-'+locale+'-'+size;
       await p.screenshot({path:folder+'/'+id+'.png',animations:'disabled',timeout:7000});
     }
