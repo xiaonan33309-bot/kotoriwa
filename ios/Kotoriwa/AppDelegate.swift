@@ -103,6 +103,8 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     private var startup: Timer?
     private var clientReady = false
     private var mounted = false
+    private var appeared = false
+    private var needsReload = false
     private var retriedFirstLoad = false
     private var startupNavigation: WKNavigation?
 
@@ -121,7 +123,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             .first { titles[$0] != nil } ?? "en"
         retry.setTitle(titles[locale], for: .normal)
         retry.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
-        retry.addTarget(self, action: #selector(loadClient), for: .touchUpInside)
+        retry.addTarget(self, action: #selector(retryStartup), for: .touchUpInside)
         for item in [spinner as UIView, retry as UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
@@ -132,18 +134,40 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
                 item.widthAnchor.constraint(greaterThanOrEqualToConstant: 100)
             ])
         }
+        // Show recovery even if activation and appearance arrive out of order.
+        startup = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+            guard let self = self, !self.mounted else { return }
+            self.mountWhenVisible()
+            if !self.mounted { self.failedStartup() }
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        appeared = true
+        mountWhenVisible()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        appeared = false
+        super.viewWillDisappear(animated)
+    }
+
+    @objc private func retryStartup() {
+        guard !clientReady else { return }
+        needsReload = true
         mountWhenVisible()
     }
 
     // Initializing WebKit before the scene is visible can leave a cold window
     // empty even when JavaScript can already query its document.
     private func mountWhenVisible() {
-        guard !mounted, let window = viewIfLoaded?.window, !window.isHidden,
+        guard appeared, let window = viewIfLoaded?.window, !window.isHidden,
               window.windowScene?.activationState == .foregroundActive else { return }
+        if mounted {
+            if needsReload { loadClient() }
+            return
+        }
         mounted = true
         let guide = view.safeAreaLayoutGuide
         webView.configuration.userContentController.addScriptMessageHandler(
@@ -206,7 +230,8 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         if navigation === startupNavigation, (error as NSError).code != NSURLErrorCancelled { failedStartup() }
     }
 
-    @objc private func loadClient() {
+    private func loadClient() {
+        needsReload = false
         clientReady = false
         webView.isUserInteractionEnabled = false
         startup?.invalidate()
@@ -219,7 +244,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             if !self.retriedFirstLoad, !self.deviceSession.hasLocalSession,
                self.view.window?.windowScene?.activationState == .foregroundActive {
                 self.retriedFirstLoad = true
-                self.loadClient()
+                self.retryStartup()
             } else {
                 self.failedStartup()
             }
@@ -239,14 +264,20 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     }
 
     @objc private func resume() {
-        if !mounted { mountWhenVisible(); return }
         study?.checkDeadline()
+        if !mounted || needsReload { mountWhenVisible(); return }
         guard clientReady else { return }
         webView.evaluateJavaScript("window.kotoriwaResume?.()", completionHandler: nil)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        if clientReady { loadClient() } else { failedStartup() }
+        startupNavigation = nil
+        guard clientReady || !appeared else { failedStartup(); return }
+        // A remote lesson can stay on screen while the underlying client is
+        // reclaimed. Defer its single restore until the reader is visible.
+        clientReady = false
+        needsReload = true
+        mountWhenVisible()
     }
 
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,

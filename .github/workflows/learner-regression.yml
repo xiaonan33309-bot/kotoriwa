@@ -1,4 +1,4 @@
-name: Cold startup after the scene becomes visible
+name: Verify gated startup, recovery and learning dialogs on both iPhones
 on:
   workflow_dispatch:
   push:
