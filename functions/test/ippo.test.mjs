@@ -52,6 +52,7 @@ test('SSO carries only the bound learner and encodes the ticket once', async () 
     },
   });
   const r = await client.enter(99);
+  assert.equal(r.studyOrigin,origin);
   assert.equal(new URL(r.href).searchParams.get('ticket'), 'a+b?%=/');
   assert(!JSON.stringify(r).includes(token));
   await assert.rejects(client.enter(-4), /UNBOUND/);

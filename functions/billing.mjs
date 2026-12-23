@@ -1,6 +1,5 @@
 // Customer data from the device cannot determine the actual product, amount,
 // identity, purchase time or refund status. Use Apple's verified payload only.
-import { randomUUID } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { Failure } from './ippo.mjs';
 import { month, nextMonth } from './access.mjs';
@@ -46,27 +45,6 @@ export function billing(db, verifier, environment, now = Date.now) {
   const profile = (uid) => db.doc('profiles/' + uid);
   const slot = (uid, period) => db.doc('memberships/' + uid + '/months/' + period);
   const intent = (token) => db.doc('appleIntents/' + token);
-  async function prepare(who, period) {
-    const t = now();
-    if (period !== month(t) && period !== nextMonth(t)) throw new Failure('PERIOD');
-    const payment = slot(who.uid, period);
-    const token = randomUUID();
-    return db.runTransaction(async (tx) => {
-      const [p, r] = await tx.getAll(profile(who.uid), payment);
-      account(p.data(), who);
-      const record = r.data();
-      if (record?.state === 'paid' && !record.revoked) throw new Failure('ALREADY');
-      if (record?.state === 'pending' && record.intent) {
-        if (record.startedAt.toMillis() + 120000 > t) throw new Failure('PENDING');
-        tx.update(payment, { startedAt: Timestamp.fromMillis(t) });
-        return { productId: sku, period, appAccountToken: record.intent };
-      }
-      if (record && !['refunded', 'cancelled'].includes(record.state)) throw new Failure('REVIEW');
-      tx.create(intent(token), { uid: who.uid, period, preparedAt: Timestamp.fromMillis(t) });
-      tx.set(payment, { state: 'pending', intent: token, startedAt: Timestamp.fromMillis(t) });
-      return { productId: sku, period, appAccountToken: token };
-    });
-  }
   async function apply(x, who, kind = 'PURCHASE') {
     const t = now();
     validate(x, environment, t);
@@ -149,5 +127,5 @@ export function billing(db, verifier, environment, now = Date.now) {
     if (x.productId !== sku) return;
     await apply(x, null, msg.notificationType);
   }
-  return { prepare, settle, notify };
+  return { settle, notify };
 }

@@ -2,14 +2,22 @@ import { languages,portal,appHint } from './labels.js';
 const tax={ja:'税込',zh:'含税',en:'Tax included',ko:'세금 포함',vi:'Đã gồm thuế',bn:'করসহ',th:'รวมภาษี',es:'Impuestos incluidos',de:'inkl. MwSt.'};
 const $=id=>document.getElementById(id);
 const form=$('panel'), status=$('status'), picker=$('lang');
-const auto=navigator.languages.map(l=>l.split('-')[0]).find(l=>Object.hasOwn(languages,l))||'en';
-const pref=localStorage.getItem('lang');
+const auto=(navigator.languages?.length?navigator.languages:[navigator.language||'en']).map(l=>l.toLowerCase().split(/[-_]/)[0]).find(l=>Object.hasOwn(languages,l))||'en';
+// Private browsers may disable storage. The current tab still works in memory.
+function stored(scope,key,value){
+  try{
+    const store=window[scope];
+    if(value===undefined)return store.getItem(key);
+    if(value===null)store.removeItem(key);else store.setItem(key,value);
+  }catch{return null}
+}
+const pref=stored('localStorage','lang');
 let locale=Object.hasOwn(languages,pref)?pref:auto;
 let orders, links;
 let t, busy=false, user, details, chosen, screen='login';
-let token=sessionStorage.getItem('session')||'';
+let token=stored('sessionStorage','session')||'';
 const returning=new URLSearchParams(location.search).has('return');
-let expected=sessionStorage.getItem('period');
+let expected=stored('sessionStorage','period');
 let openCheck;
 $('open').addEventListener('click',()=>{
   clearTimeout(openCheck);
@@ -25,7 +33,7 @@ picker.add(new Option(automatic[locale],''));
 for(const [code,row] of Object.entries(languages)) picker.add(new Option(row.split('|')[0],code));
 picker.value=pref===locale?locale:'';
 picker.onchange=()=>{
-  localStorage.setItem('lang',picker.value);
+  stored('localStorage','lang',picker.value);
   locale=picker.value||auto;
   const keep=['email','name','nick'].map(k=>[k,form.elements.namedItem(k)?.value]);
   render(screen);
@@ -35,8 +43,8 @@ picker.onchange=()=>{
 };
 function reset(){
   token=''; user=details=chosen=orders=expected=undefined;
-  sessionStorage.removeItem('period');
-  sessionStorage.removeItem('session');
+  stored('sessionStorage','period',null);
+  stored('sessionStorage','session',null);
   render('login');
 }
 async function api(action,data={}){
@@ -130,9 +138,9 @@ async function refresh(manual=false){
   user=await api('profile',period?{reconcile:period}:{});
   const active=!!period && months().some(m=>m.period===period&&m.paid);
   if(probe && (active||!period||(manual&&user.checkoutState==='open')||user.checkoutState==='cancelled'||user.checkoutState==='empty')){
-    expected=undefined;sessionStorage.removeItem('period');
+    expected=undefined;stored('sessionStorage','period',null);
   }
-  if(!probe && user.pendingPeriod)expected=user.pendingPeriod;
+  if((!probe||!expected)&&user.pendingPeriod&&probe!==user.pendingPeriod)expected=user.pendingPeriod;
   render('account');
   if(probe)status.textContent=active?t[16]:user.checkoutState==='cancelled'?links[9]:!expected?'':t[21];
 }
@@ -177,10 +185,10 @@ form.onsubmit=e=>{
     }else if(screen==='verify'){
       const result=await api('verify',{...details,code:readCode(values.link)});
       token=result.idToken;
-      sessionStorage.setItem('session',token);
+      stored('sessionStorage','session',token);
       user={profile:result.profile,order:result.order,upcoming:result.upcoming,pendingPeriod:result.pendingPeriod};
       expected=result.pendingPeriod;
-      sessionStorage.removeItem('period');
+      stored('sessionStorage','period',null);
       details=undefined;
       render('account');
     }else if(screen==='review'){
@@ -190,8 +198,8 @@ form.onsubmit=e=>{
       if(u.protocol!=='https:'||u.port||u.username||u.password||
          !['square.link','sandbox.square.link','checkout.square.site','checkout.squareupsandbox.com'].includes(u.hostname))throw Error();
       expected=chosen.period;
-      sessionStorage.setItem('period',expected);
-      sessionStorage.setItem('session',token);
+      stored('sessionStorage','period',expected);
+      stored('sessionStorage','session',token);
       location.assign(u.href);
     }
   });

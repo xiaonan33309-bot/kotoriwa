@@ -5,9 +5,7 @@ const browserName=process.argv[2]||'chromium';
 const folder='evidence';
 fs.mkdirSync(folder,{recursive:true});
 const measurements=[],exceptions=[];
-const focused=process.env.KOTORIWA_UI_RECHECK==='1';
-const affected=new Set(['A01','A02','A04','P01','U12','D03','S02','W01','W02','W03','W04','W05','W06','W07','W08','W09']);
-const copy=JSON.parse(fs.readFileSync('scripts/learner-messages.json','utf8'));
+const copy=Object.fromEntries(['ja','en','zh','bn','vi','ko','th','es','de'].map(l=>[l,require('../src/locales/'+l+'.json')]));
 const viewport=([label,width,height])=>({width,height});
 const device={viewport:{width:390,height:844},locale:'ja-JP',isMobile:true,hasTouch:true,deviceScaleFactor:1,serviceWorkers:'block'};
 function inspect(){
@@ -68,8 +66,7 @@ function simulate(){
 
 const show=new Set(['A01','A02','A04','A06','H01','H02','C01','C09','D05','L06','L06-results','U01','U11','U12','S01','S02','D01','D02','D03','P01','W01','W02','W03','W04','W05','W06','W07','W08','W09','W10']);
 async function observe(p,key,locale){
-  if(focused&&!affected.has(key))return;
-  if(focused){
+  {
     const text=await p.locator('body').innerText();
     if(key==='A02'&&!text.includes(copy[locale].emailhint))throw Error('Missing email guidance');
     if(key==='S02'&&!text.includes(copy[locale].verifyagain))throw Error('Incorrect expiry copy');
@@ -89,7 +86,7 @@ async function observe(p,key,locale){
     if(size.endsWith('Key'))await p.locator('[name="'+selector+'"]').focus();
     const metrics=await p.evaluate(inspect);
     measurements.push({key,size,locale,width,height,...metrics});
-    if(focused && ['A02','A04','W06'].includes(key)){
+    if(['A02','A04','W06'].includes(key)){
       const action={A02:'send',A04:'verified',W06:'refresh'}[key];
       if(!metrics.visibleAtFirst.includes(action))console.log('SIZES primary-control',key,size,locale);
     }
@@ -126,16 +123,14 @@ async function learner(p,l){
   await go(p,'A02');await inspectState('A02');await field(p,'email','sample.learner.2026.sizecheck@example.invalid');await go(p,'send');
   await inspectState('A04');await field(p,'authLink','https://demo-kotoriwa.firebaseapp.com/__/auth/action?mode=signIn&oobCode=fixture');
   await go(p,'verified');await inspectState('H02');await go(p,'recheck');await inspectState('H01');
-  if(!focused){
   await go(p,'liveCatalog');await wait(p,'[data-go=node-1]');await inspectState('C01');await go(p,'node-1');await wait(p,'[data-go=launchCourse]');await inspectState('C09');
   await go(p,'launchCourse');await inspectState('D05');await p.locator('.dialog [data-go=back]').click();await go(p,'back');await go(p,'back');
   await go(p,'liveStats');await wait(p,'[data-go=allowStats]');await inspectState('L06');
   await go(p,'allowStats');await wait(p,'progress');await inspectState('L06','L06-results');await go(p,'back');
-  }
   await go(p,'U01');await inspectState('U01');await go(p,'U11');await inspectState('U11');await go(p,'back');
   await go(p,'U12');await inspectState('U12');await go(p,'S01');await inspectState('S01');await go(p,'D01');await inspectState('D01');
   await p.locator('.dialog [data-go=back]').click();await go(p,'back');await go(p,'D02');await inspectState('D02');
-  if(focused)await p.evaluate(()=>{window.pendingFixture=true});
+  await p.evaluate(()=>{window.pendingFixture=true});
   await go(p,'closeAccount');await inspectState('D03');
   // No service is called. D03 is only a visual state.
   await p.reload();await go(p,'A02');await field(p,'email','test@example.invalid');await go(p,'send');await wait(p,'[name=authLink]');
@@ -220,7 +215,7 @@ async function downloadVisibility(browser){
 (async()=>{
   const browser=await (browserName==='webkit'?webkit:chromium).launch({...(browserName==='webkit'?{}:{channel:'chrome'}),headless:true});
   try{
-    if(focused)await downloadVisibility(browser);
+    await downloadVisibility(browser);
     for(const locale of opt.languages){
       for(const fn of [learner,portal]){
         const p=await browser.newPage(device);p.setDefaultTimeout(5000);
@@ -232,10 +227,10 @@ async function downloadVisibility(browser){
     }
   }finally{await browser.close();output()}
   if(exceptions.length||!measurements.length)process.exitCode=1;
-  if(focused){
+  {
     const issues=measurements.filter(x=>x.across.length||x.horizontal.length||x.misses.length||x.clip.length||
       x.width!==x.w||x.height!==x.h||x.lang.split('-')[0]!==x.locale);
-    if(issues.length||measurements.length!==affected.size*9*10+5*9*3)process.exitCode=1;
+    if(issues.length||measurements.length!==2755)process.exitCode=1;
   }
 })().catch(e=>{console.error('Harness failed',e.name);process.exitCode=1});
 

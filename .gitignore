@@ -29,7 +29,8 @@ GoogleService-Info.plist
 google-services.json
 serviceAccount*.json
 *.private.json
-android/app/src/main/AndroidManifest.connected.xml
+evidence/
+*.apk.sha256
 android/app/src/main/assets/client.html
 ios/Kotoriwa/Resources/client.html
 .DS_Store

@@ -117,7 +117,7 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
     });
   }
   return async ({ action, data = {}, token, ip }) => {
-    if (!['send', 'verify', 'profile', 'study', 'close', 'applePrepare', 'appleVerify',
+    if (!['send', 'verify', 'profile', 'study', 'close', 'appleVerify',
       'orders', 'squareCheckout', 'courses', 'course', 'dataConsent', 'results'].includes(action)) throw new Failure('ACTION');
     if (action === 'send') {
       const email = mailbox(data.email);
@@ -157,7 +157,7 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
     if(action==='orders'){
       const profile=(await db.doc('profiles/'+who.uid).get()).data();
       if(!profile||profile.blocked||profile.closure||profile.email!==who.email)throw new Failure('DENIED');
-      if(data.before!==undefined && !/^\d{4}-(0[1-9]|1[0-2])(?:\.\d{13}\.[A-Za-z0-9_-]{1,128})?$/.test(data.before))throw new Failure('ACTION');
+      if(data.before!==undefined && (typeof data.before!=='string'||!/^\d{4}-(0[1-9]|1[0-2])(?:\.\d{13}\.[A-Za-z0-9_-]{1,128})?$/.test(data.before)))throw new Failure('ACTION');
       const prefix='memberships/'+who.uid+'/';
       let q=db.collection(prefix+'months').orderBy('__name__','desc');
       if(data.before)q=q.startAfter(data.before.slice(0,7));
@@ -182,13 +182,10 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
       if(!checkout || data.accept!==true) throw new Failure('ACTION');
       return checkout().prepare(who,data.period);
     }
-    if (action === 'applePrepare' || action === 'appleVerify') {
+    if (action === 'appleVerify') {
       if (!store) throw new Failure('UNAVAILABLE');
-      const payment = action === 'applePrepare'
-        ? await store().prepare(who, data.period)
-        : await store().settle(who, data.signedTransaction);
-      return { payment, ...(action === 'appleVerify' ? await service.profile(who) : {}),
-        ...(refreshed ? {refreshed} : {}) };
+      const payment = await store().settle(who, data.signedTransaction);
+      return { payment, ...await service.profile(who), ...(refreshed ? {refreshed} : {}) };
     }
     let result;
     switch(action) {

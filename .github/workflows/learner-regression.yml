@@ -1,5 +1,6 @@
 name: Learner access, payments and screen regression
 on:
+  workflow_dispatch:
   push:
     branches: ['fix/learner-access-orders-1223']
     paths: ['.github/workflows/learner-regression.yml']
@@ -9,6 +10,7 @@ env:
   KOTORIWA_PROJECT: demo-kotoriwa
   IPPO_ORIGIN: https://provider.invalid
   CI: true
+  CHECK_IOS_PAINT: '1'
 jobs:
   check:
     name: ${{ matrix.area }}
@@ -43,6 +45,8 @@ jobs:
         run: |
           mkdir -p evidence
           node --check qa/accept.cjs
+          node --check qa/visible.cjs
+          bash -n scripts/android-beta.sh
           node --check qa/screens.cjs
           node --check qa/review.cjs
           python3 -m py_compile qa/phone.py qa/iphone.py
@@ -64,6 +68,9 @@ jobs:
       - name: Android test APK offline with resized display and soft keyboard
         if: matrix.area == 'android'
         run: bash qa/android.sh
+      - name: Prepare screenshot inspection for iOS
+        if: startsWith(matrix.area, 'iphone-')
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
       - name: iPhone simulators and UI tests without developer credentials
         if: startsWith(matrix.area, 'iphone-')
         env:
@@ -79,7 +86,9 @@ jobs:
           sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
       - name: Inspect visible controls on small and large phone screens
         if: matrix.area == 'chromium' || matrix.area == 'webkit'
-        run: node qa/screens.cjs ${{ matrix.area }}
+        run: |
+          node qa/link-keyboard.cjs ${{ matrix.area }}
+          node qa/screens.cjs ${{ matrix.area }}
       - name: App and portal contract observations
         if: matrix.area == 'mobile'
         run: node qa/accept.cjs
@@ -89,7 +98,7 @@ jobs:
       - name: Offline function tests
         if: matrix.area == 'backend'
         run: npm --prefix functions test
-      - name: Existing preview regression
+      - name: Learning client unit tests
         if: always() && matrix.area == 'backend'
         run: npm test
       - name: Firebase local emulators on runner
@@ -108,15 +117,6 @@ jobs:
         if: always()
         run: |
           if compgen -G "evidence/*.png" >/dev/null;then
-            npm install --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sharp@0.34.5
+            test -d node_modules/sharp || npm install --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sharp@0.34.5
             node qa/review.cjs ${{ matrix.area }}
           fi
-      - name: Preserve screenshots and measurements only
-        if: always() && matrix.area != 'backend'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: regression-${{ matrix.area }}
-          path: evidence/
-          retention-days: 4
-          if-no-files-found: warn
-

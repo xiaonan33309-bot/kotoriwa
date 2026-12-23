@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { Timestamp } from 'firebase-admin/firestore';
 import { month, nextMonth } from '../access.mjs';
 import { billing, bundle, sku } from '../billing.mjs';
 import { Failure } from '../ippo.mjs';
@@ -30,9 +31,20 @@ export async function purchaseCases(db, service, getTime, setTime) {
   const pay = billing(db, verifier, 'Sandbox', getTime);
   assert.equal(month(now), '2026-12');
   assert.equal(nextMonth(now), '2027-01');
-  await assert.rejects(pay.prepare(who, '2027-02'), /PERIOD/);
-  const options = await pay.prepare(who, month(now));
-  await assert.rejects(pay.prepare(who, month(now)), /PENDING/);
+  assert.equal(pay.prepare, undefined);
+  // Simulate receipts left by older releases, without an endpoint to start a new purchase.
+  async function historicIntent(user, period) {
+    const appAccountToken = randomUUID();
+    const at = Timestamp.fromMillis(now);
+    const batch = db.batch();
+    batch.create(db.doc('appleIntents/' + appAccountToken), { uid:user.uid, period, preparedAt:at });
+    batch.create(db.doc('memberships/' + user.uid + '/months/' + period), {
+      state:'pending', intent:appAccountToken, startedAt:at
+    });
+    await batch.commit();
+    return { appAccountToken };
+  }
+  const options = await historicIntent(who, month(now));
   const base = {
     transactionId: '1234567890',
     appAccountToken: options.appAccountToken,
@@ -73,9 +85,8 @@ export async function purchaseCases(db, service, getTime, setTime) {
     pay.notify('demo.signed.notice'),
   ]);
   assert.equal(paid[0].status, 'paid');
-  await assert.rejects(pay.prepare(who, month(now)), /ALREADY/);
   assert.equal((await service.profile(who)).order.yen, 2000);
-  const upcoming = await pay.prepare(who, nextMonth(now));
+  const upcoming = await historicIntent(who, nextMonth(now));
   payload = { ...base, transactionId: '1234567891', appAccountToken: upcoming.appAccountToken };
   await pay.settle(who, signed);
   assert.equal((await service.profile(who)).upcoming.period, '2027-01');
@@ -86,7 +97,7 @@ export async function purchaseCases(db, service, getTime, setTime) {
   assert.equal((await service.profile(who)).order, null);
   assert.equal((await pay.settle(who, signed)).status, 'refunded');
   await assert.rejects(service.enter(who, true), /DENIED/);
-  const late = await pay.prepare(other, month(now));
+  const late = await historicIntent(other, month(now));
   setTime(now + 30001);
   const rollover = await service.profile(who);
   assert.equal(rollover.order.period, '2027-01');

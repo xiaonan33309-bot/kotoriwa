@@ -216,3 +216,22 @@ test('interrupted checkout is recoverable with the original idempotency key',asy
   assert.equal(attempts.length,2);assert.equal(attempts[0],attempts[1]);
   assert.equal(receipt(rows.get(current),clock),null);
 });
+
+test('a pending next month survives a new login without granting early access',async()=>{
+  const {db,rows}=fixture();
+  const service=makeService(db,{},()=>clock);
+  const user=rows.get('profiles/fixture');
+  user.pendingNext='2027-01';
+  const path='memberships/fixture/months/2027-01';
+  rows.set(path,{state:'squarePending',period:'2027-01',mode:'sandbox'});
+  const p=await service.profile(who);
+  assert.equal(p.pendingPeriod,'2027-01');
+  assert.equal(p.order,null);assert.equal(p.upcoming,null);
+  rows.set(path,{state:'cancelled'});
+  const ended=await service.profile(who);
+  assert.equal(ended.pendingPeriod,undefined);assert.equal(ended.upcoming,null);
+});
+test('retired Apple checkout creation is unavailable in the gateway itself',async()=>{
+  const call=gateway({});
+  await assert.rejects(call({action:'applePrepare'}),/ACTION/);
+});

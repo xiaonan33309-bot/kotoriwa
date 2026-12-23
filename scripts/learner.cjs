@@ -1,10 +1,9 @@
 // Production mobile entry. The public web portal is a separate application.
-const {Language,names,codes,locales}=require("./learner-locale");
+const {Language,names,codes,locales}=require("./i18n");
 const {brandLogo,ic}=require("./graphics");
 const {directory}=require("./ui/directory");
 const {privacyText}=require("./ui/privacy");
 const {escapeText:esc}=require("./safe-text");
-const {accessMessage,missingAccount,accessHints}=require("./access-copy");
 const {supportEmail}=require("./notices/index");
 const cfg=document.querySelector('meta[name="kotoriwa-cloud"]');
 const project=cfg.dataset.project, origin=cfg.content;
@@ -69,7 +68,6 @@ const head=(a,b)=>'<div class="head"><h1>'+T(a)+'</h1>'+(b?'<p class="sub">'+T(b
 const note=k=>'<div class="note">'+ic('info',18)+'<span>'+T(k)+'</span></div>';
 const item=(a,k,i)=>'<button class="item" data-go="'+k+'">'+ic(i,20)+'<b class="fill">'+T(a)+'</b>'+ic('right',17)+'</button>';
 const input=(a,k,type,value='')=>'<label class="field">'+T(a)+'<input placeholder="'+esc(T(a))+'" enterkeyhint="go" autocomplete="off" autocapitalize="none" spellcheck="false" name="'+k+'" maxlength="'+(type==='email'?254:4096)+'" type="'+type+'" value="'+esc(value)+'"></label>';
-const count=n=>lang.number(n);
 function page(id){
   switch(id){
     case 'A01':return '<div class="hello5">'+head('welcome','intro')+'</div>'+actions(act('login','A02','primary','go'),act('terms','P01','bare'));
@@ -82,22 +80,21 @@ function page(id){
     case 'H01':return head('materials5','content')+actions(act('openLearning','hostedStudy','primary','go'))+
       '<div class="gap"></div>'+item('shortcourse','liveCatalog','book')+item('stats','liveStats','clock');
     case 'H02':{
-      const [title,hint,retry]=accessMessage[lang.current];
-      const reason=accessHints[lang.current][({future:0,revoked:1,denied:2,review:3})[accessState]??4];
-      return head(title)+'<p class="access-hint">'+esc(reason)+'</p>'+actions(act(retry,'recheck'),act('contact','U11','alt'),act('logout','D01','bare'));
+      const reason=({future:'accessFuture',revoked:'accessRevoked',denied:'accessDenied',review:'accessReview'})[accessState]||'accessInactive';
+      return head('accessTitle')+'<p class="access-hint">'+esc(T(reason))+'</p>'+actions(act('accessRetry','recheck'),act('contact','U11','alt'),act('logout','D01','bare'));
     }
     case 'U01':return head('me')+panel(pair('name',esc(profile.name)),pair('nick',esc(profile.nick)),pair('email',esc(profile.email)))+
       item('lang','A06','lang')+item('contact','U11','mail')+item('privacy','U12','shield')+act('logout','D01','bare red');
     case 'U12':return head('privacy')+note('share')+(live.consent?item('statsOff','withdrawStats','shield'):'')+
       item('session','S01','clock')+item('terms','P01','shield')+actions(act('delete','D02','bare red'));
     case 'U11':return head('contact')+note('nosensitive')+'<a class="item" href="mailto:'+supportEmail+'?subject=Kotoriwa">'+supportEmail+'</a>';
-    case 'P01':return head('terms')+privacyText(lang.current,true)+act('back','back','alt');
+    case 'P01':return head('terms')+privacyText(lang.current)+act('back','back','alt');
     case 'S01':return head('session')+panel(pair('email',esc(profile.email)))+note('logouthelp')+actions(act('logout','D01','alt'));
     case 'S02':return head('relogin','verifyagain')+actions(act('login','A02'));
     case 'D03':return head('requested',current.pending?'closePending':'closeDone')+
       (current.pending?panel(pair('requestNumber',esc(current.reference))):'')+act('done','home');
     case 'C01':case 'C09':case 'L06':return directory({s:{lang,live,target:current},T,fmt:lang.number,act,actions,pair,panel,
-      count,head,note,date:lang.date,time:lang.time},id);
+      head,note,date:lang.date,time:lang.time},id);
     default:return '';
   }
 }
@@ -142,7 +139,6 @@ function clear(id='A01'){
 function guard(){
   if(!token)return false;
   if(Date.now()>=deadline){clear('S02');return true}
-  if(until&&Date.now()>=until){until=0;live=fresh();cacheUntil=0;go('H02',{},true);return true}
   if(activationAt && Date.now()>=activationAt && !busy){void checkActivation();return true}
   clearTimeout(timer);
   const checkpoint=activationAt && activationAt>Date.now()?Math.min(activationAt,deadline):deadline;
@@ -152,7 +148,9 @@ function guard(){
 function back(){
   if(busy||guard())return true;
   if(!history.length)return false;
-  current=history.pop();render();return true;
+  current=history.pop();
+  if(live.status==='error'&&current.page==='C01'&&live.courses.length)live.status='ready';
+  render();return true;
 }
 function tokens(r){
   if(!r?.idToken||!r.refreshToken)throw Error('AUTH');
@@ -168,7 +166,7 @@ async function api(action,data={},auth=true){
   if(stamp!==epoch)throw Error('STALE');
   if(!response.ok)throw Error(result.code||'ERROR');
   if(auth&&Date.now()>=deadline)throw Error('AUTH');
-  if(renew){tokens(result.refreshed);remember()}
+  if(renew && action!=='close'){tokens(result.refreshed);remember()}
   return result;
 }
 function snapshot(r){
@@ -226,18 +224,40 @@ async function loadStudy(){
     else throw e;
   }finally{if(active())render()}
 }
+// The trusted gateway supplies the configured IPPO origin with an issued ticket.
+// The embedded value is only a fallback for earlier gateways. Never derive trust
+// from the redirect destination or from a link the user opened.
+async function authorizeStudy(site){
+  const host=new URL(site).hostname;
+  if(site!=='https://'+host || host.length>253 ||
+     !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host))throw Error('EXPIRED');
+  const command='study:'+host;
+  if(vault){
+    if(await vault.postMessage(command)!==true)throw Error('EXPIRED');
+  }else if(port){
+    await new Promise((resolve,reject)=>{
+      const listener=e=>{if(e.data===command){stop();resolve()}};
+      const stop=()=>{clearTimeout(timer);port.removeEventListener('message',listener)};
+      const timer=setTimeout(()=>{stop();reject(Error('EXPIRED'))},3000);
+      port.addEventListener('message',listener);port.start();port.postMessage(command);
+    });
+  }
+}
 async function openStudy(courseId,acceptSharing=false){
   if(!active())return go(home(),{},true);
   if(!live.shared&&!acceptSharing)return go('D05',{courseId});
   const grant=await api('study',{courseId,acceptSharing});
   const dest=new URL(grant.href);
-  if(dest.origin!==origin||dest.pathname!=='/sso/login'||dest.username||dest.password||dest.hash||
+  const site=grant.studyOrigin??origin;
+  if(dest.origin!==site||dest.pathname!=='/sso/login'||dest.username||dest.password||dest.hash||
     !dest.searchParams.get('ticket')||[...dest.searchParams.keys()].length!==1||
     !Number.isFinite(grant.expiresAt)||grant.expiresAt<=Date.now()||
     !Number.isFinite(grant.until)||grant.until<=Date.now()||!active())throw Error('EXPIRED');
+  await authorizeStudy(site);
+  if(!active()||Date.now()>=Math.min(grant.until,grant.expiresAt))throw Error('EXPIRED');
   live.shared=true;
   go('H01',{},true);
-  location.assign(dest.href+'#'+Math.min(deadline,grant.until));
+  location.assign(dest.href+'#'+Math.min(until,deadline,grant.until));
 }
 async function action(k){
   if(k==='home'||k==='U01')return go(token&&k==='U01'?'U01':home(),{},true);
@@ -248,7 +268,11 @@ async function action(k){
     clear();return go('D03',{pending:result.providerPending||result.authPending,reference:result.requestId},true);
   }
   if(k==='A02'){if(current.page!=='A01')go('A01',{},true);return go('A02')}
-  if(k==='A06'||k==='P01'||(token&&['U11','U12','S01','D01','D02'].includes(k)))return go(k);
+  if(k==='A06'){
+    if(current.page==='A02')email=host.querySelector('[name=email]').value.trim();
+    return go(k);
+  }
+  if(k==='P01'||(token&&['U11','U12','S01','D01','D02'].includes(k)))return go(k);
   if(k==='send'||k==='resend'){
     if(k==='send')email=host.querySelector('[name=email]').value.trim().toLowerCase();
     if(!/^\S+@\S+\.\S+$/.test(email))return message(T('badinput'));
@@ -290,10 +314,10 @@ host.addEventListener('click',async e=>{
     if(e.message==='STALE')return;
     if(e.message==='AUTH'&&current.page==='A04')return message(T('pasteLink'));
     if(e.message==='AUTH')return clear('S02');
-    if(e.message==='REGISTER'){clear();return message(missingAccount[lang.current])}
+    if(e.message==='REGISTER'){clear();return message(T('missingAccount'))}
     if(e.message==='COURSE'){
       cacheUntil=0;live.details.clear();live.courses=[];
-      go('H01',{},true);return message(accessHints[lang.current][5]);
+      go('H01',{},true);return message(T('courseUnavailable'));
     }
     if(e.message==='SYNCING')return message(T('syncWait'));
     if(['DISABLED','DENIED','UNBOUND','CONFLICT','REVIEW'].includes(e.message)&&token){
@@ -327,7 +351,6 @@ window.addEventListener('resize',()=>requestAnimationFrame(fitVerification));
 host.addEventListener('focusin',()=>requestAnimationFrame(fitVerification));
 window.kotoriwaBack=back;
 window.kotoriwaResume=guard;
-window.kotoriwaPause=()=>{};
 window.kotoriwaMailUnavailable=()=>message(T('noMail'));
 render();
 connectVault();

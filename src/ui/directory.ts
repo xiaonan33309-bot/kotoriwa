@@ -1,20 +1,30 @@
-import type {UI} from './components';
-import type {CourseSummary} from '../contracts';
+import type { CourseSummary, LearningData } from '../contracts';
+import type { Locale } from '../policies';
 import {escapeText as esc} from '../safe-text';
 import {ic} from '../graphics';
 
-type DirectoryView=Pick<UI,'T'|'fmt'|'act'|'actions'|'pair'|'panel'|'count'|'head'|'note'|'date'|'time'> & {
-  s:{live:UI['s']['live'];lang:UI['s']['lang'];target:{courseId?:number|undefined}}
+type DirectoryView = {
+  s: { live: LearningData; lang: { current: Locale }; target: { courseId?: number } };
+  T: (key: string) => string;
+  fmt: (value: number, digits?: number) => string;
+  act: (label: string, action: string, style?: string, icon?: string) => string;
+  actions: (...buttons: string[]) => string;
+  pair: (label: string, value: string) => string;
+  panel: (...rows: string[]) => string;
+  head: (key: string) => string;
+  note: (key: string) => string;
+  date: (timestamp: number) => string;
+  time: (timestamp: number) => string;
 };
 export function directory(u:DirectoryView, page:string){
-  const {s,T,fmt,act,actions,pair,panel,count,head,note,date,time}=u;
-  const data=s.live!;
+  const {s,T,fmt,act,actions,pair,panel,head,note,date,time}=u;
+  const data=s.live;
   const id=s.target.courseId;
   const summary=page==='C09' && data.courses.find(c=>c.id===id);
   const title=(c:CourseSummary)=>esc(s.lang.current==='ja' && c.nameJa || c.name || c.nameJa);
   const heading=page==='L06'?head('stats'):summary?'<h1 class="course-title">'+title(summary)+'</h1>':head('shortcourse');
   if(data.status==='loading') return heading+'<p class="sub" role="status">'+T('entering')+'…</p>';
-  if(data.status==='error') return heading+note('deny',true)+actions(act('retry','liveRetry'));
+  if(data.status==='error') return heading+note('deny')+actions(act('retry','liveRetry'));
   if(page==='L06'){
     if(!data.consent) return heading + (data.shared?'':note('share'))+
       '<p class="stat-agreement">'+T('statsConsent')+'</p>'+
@@ -35,7 +45,7 @@ export function directory(u:DirectoryView, page:string){
       actions(act('openLearning','hostedStudy'),act('recheck','liveRetry','alt'),act('statsOff','withdrawStats','bare'));
   }
   const row=(c:CourseSummary)=>'<button class="course-row" data-go="node-'+c.id+'"><span class="fill">'+
-    title(c)+'</span>'+(c.count?'<small>'+count(c.count)+'</small>':'')+ic('right',17)+'</button>';
+    title(c)+'</span>'+(c.count?'<small>'+fmt(c.count)+'</small>':'')+ic('right',17)+'</button>';
   if(page==='C01'){
     const roots=data.courses.filter(c=>c.parent===null);
     return heading+(roots.length?roots.map(row).join(''):note('noCourses'));
@@ -45,8 +55,11 @@ export function directory(u:DirectoryView, page:string){
   const children=data.courses.filter(c=>c.parent===id && course.children.includes(c.id));
   const list=course.lessons.map(l=>'<li><span>'+fmt(l.position,2)+'</span><b>'+
       esc(s.lang.current==='ja' && l.titleJa || l.title || l.titleJa)+'</b></li>').join('');
-  return heading+(course.description?'<p class="course-intro">'+esc(course.description)+'</p>':'')+
-    actions(act('courseLaunch','launchCourse','primary','go'))+
-    children.map(row).join('')+(list?'<h2 class="stat-title">'+T('lessoninfo')+'</h2>'+
-      '<p class="course-intro">'+T('pickOnIppo')+'</p><ol class="lesson-list">'+list+'</ol>':'');
+  // IPPO accepts a course ID. Lesson titles are a read-only outline.
+  const intro=course.description?'<p class="course-intro">'+esc(course.description)+'</p>':'';
+  const outline=list?'<h2 class="stat-title">'+T('lessoninfo')+'</h2><ol class="lesson-list">'+list+'</ol>':'';
+  return heading+intro+
+    '<div class="course-entry"><p id="course-hint">'+T('pickOnIppo')+'</p>'+
+    act('courseLaunch','launchCourse','primary','go').replace('<button ','<button aria-describedby="course-hint" ')+'</div>'+
+    children.map(row).join('')+outline;
 }

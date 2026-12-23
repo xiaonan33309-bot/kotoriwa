@@ -28,20 +28,16 @@ $debugKey=Join-Path $stage 'local-preview.p12'
 $output=Join-Path $base 'build\Kotoriwa-debug.apk'
 Push-Location -LiteralPath $stage
 try {
-  $path=Join-Path $main 'AndroidManifest.connected.xml'
-  if (!(Test-Path -LiteralPath $path)) { $path=Join-Path $main 'AndroidManifest.xml' }
+  $path=Join-Path $main 'AndroidManifest.xml'
   $xml=Get-Content -LiteralPath $path -Raw -Encoding utf8
   $html = Get-Content -LiteralPath (Join-Path $main 'assets\client.html') -Raw -Encoding utf8
-  $variant = if ($html.Contains('<meta name="kotoriwa-study-preview"')) { 'qa' }
-             elseif ($html.Contains('<meta name="kotoriwa-cloud"')) { 'connected' }
-             else { 'offline' }
-  if (($variant -eq 'offline') -eq $xml.Contains('android.permission.INTERNET')) {
-    throw 'The selected manifest does not match the bundled client.'
+  if (!$html.Contains('<meta name="kotoriwa-reader"') -or !$xml.Contains('android.permission.INTERNET')) {
+    throw 'Generate the learning client before building the app.'
   }
-  $header = '<manifest package="app.kotoriwa.preview.' + $variant + '" android:versionName="1.0" android:versionCode="3" xmlns:'
+  $header = '<manifest package="app.kotoriwa.preview.connected" android:versionName="1.0" android:versionCode="6" xmlns:'
   $xml.Replace('<manifest xmlns:', $header).Replace('<application android:', '<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:debuggable="true" android:') | Set-Content -LiteralPath 'AndroidManifest.xml' -Encoding utf8
   Copy-Item -LiteralPath (Join-Path $main 'res') -Destination (Join-Path $stage 'res') -Recurse
-  $suffix = @{qa='QA';connected='Test';offline='Demo'}[$variant]
+  $suffix = 'Test'
   foreach ($localized in (Get-ChildItem -LiteralPath (Join-Path $stage 'res') -Recurse -Filter 'app_name.xml')) {
     $label = Get-Content -LiteralPath $localized.FullName -Raw -Encoding utf8
     $label.Replace('</string>', " · $suffix</string>") | Set-Content -LiteralPath $localized.FullName -Encoding utf8

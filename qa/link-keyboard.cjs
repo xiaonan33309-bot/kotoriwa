@@ -57,6 +57,7 @@ async function run(engine,name){
 }
 (async()=>{
   for(const [browser,name] of [[chromium,'chromium'],[webkit,'webkit']]){
+    if(process.argv[2] && name!==process.argv[2])continue;
     try{await run(browser,name)}
     catch(e){console.error('FOCUS failure',name,e.name);process.exitCode=1}
   }

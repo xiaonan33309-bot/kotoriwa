@@ -29,6 +29,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 @MainActor
 private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
     // This flag contains no credentials. Ignore Keychain data surviving an uninstall.
+    fileprivate var providerHost: String?
     private let savedHere = "learner-session-in-this-install"
     private let query: [String:Any] = [
         kSecClass as String: kSecClassGenericPassword,
@@ -45,6 +46,18 @@ private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
               url.standardizedFileURL.path == file.standardizedFileURL.path,
               let command = message.body as? String, command.utf8.count <= 8192 else {
             replyHandler(nil, "Unavailable")
+            return
+        }
+        if command.hasPrefix("study:") {
+            let host = String(command.dropFirst(6))
+            guard host.utf8.count <= 253,
+                  host.range(of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z"#,
+                             options: .regularExpression) != nil else {
+                replyHandler(false, nil)
+                return
+            }
+            providerHost = host
+            replyHandler(true, nil)
             return
         }
         if command == "read" {
@@ -82,7 +95,7 @@ private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
 
 final class LearnerController: UIViewController, WKNavigationDelegate {
     private let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-    private var providerHost: String?
+    private let deviceSession = DeviceSession()
     private weak var study: StudyController?
 
     override func viewDidLoad() {
@@ -90,7 +103,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         view.backgroundColor = .white
         let guide = view.safeAreaLayoutGuide
         webView.configuration.userContentController.addScriptMessageHandler(
-            DeviceSession(), contentWorld: .page, name: "kotoriwaSession")
+            deviceSession, contentWorld: .page, name: "kotoriwaSession")
         webView.navigationDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
@@ -108,8 +121,6 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         webView.addGestureRecognizer(edge)
         NotificationCenter.default.addObserver(self, selector: #selector(resume),
             name: UIApplication.didBecomeActiveNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(suspendPlayback),
-            name: UIApplication.willResignActiveNotification, object: nil)
         loadClient()
     }
 
@@ -118,12 +129,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             assertionFailure("Missing bundled learner resource")
             return
         }
-        if let html = try? String(contentsOf: page, encoding: .utf8),
-           let start = html.prefix(400).range(of: "<meta name=\"kotoriwa-cloud\" content=\""),
-           let value = html[start.upperBound...].split(separator: "\"", maxSplits: 1).first,
-           let url = URL(string: String(value)), url.scheme == "https" {
-            providerHost = url.host
-        }
+        deviceSession.providerHost = nil
         webView.loadFileURL(page, allowingReadAccessTo: page)
     }
 
@@ -131,10 +137,6 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         if gesture.state == .ended && gesture.translation(in: view).x > 58 {
             webView.evaluateJavaScript("window.kotoriwaBack?.()", completionHandler: nil)
         }
-    }
-
-    @objc private func suspendPlayback() {
-        webView.evaluateJavaScript("window.kotoriwaPause?.()", completionHandler: nil)
     }
 
     @objc private func resume() {
@@ -159,7 +161,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             return
         }
         decisionHandler(.cancel)
-        if let host = providerHost, study == nil, action.targetFrame?.isMainFrame == true,
+        if let host = deviceSession.providerHost, study == nil, action.targetFrame?.isMainFrame == true,
            url.scheme == "https", url.host == host, url.user == nil, url.password == nil, url.port == nil,
            url.path == "/sso/login", var target = URLComponents(url: url, resolvingAgainstBaseURL: false),
            target.queryItems?.count == 1, target.queryItems?.first?.name == "ticket",
@@ -167,6 +169,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             let end = Date(timeIntervalSince1970: ms / 1000)
             target.fragment = nil
             guard end > Date(), let login = target.url else { return }
+            deviceSession.providerHost = nil
             let vc = StudyController(login: login, end: end)
             let nav = UINavigationController(rootViewController: vc)
             nav.modalPresentationStyle = .fullScreen

@@ -19,8 +19,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -35,7 +33,6 @@ import android.webkit.ValueCallback;
 import android.widget.FrameLayout;
 
 public final class MainActivity extends Activity {
-    private static final String BUNDLE = "file:///android_asset/client.html";
     private WebView client;
     private String providerHost;
     private Dialog viewer;
@@ -49,7 +46,7 @@ public final class MainActivity extends Activity {
 
     // Only the bundled document receives this port. The IPPO WebView is separate.
     private void attachSession(WebView view, String url) {
-        if (view != client || providerHost == null || !LOCAL_ORIGIN.equals(url)) return;
+        if (view != client || !LOCAL_ORIGIN.equals(url)) return;
         if (sessionPort != null) sessionPort.close();
         WebMessagePort[] ports = client.createWebMessageChannel();
         sessionPort = ports[0];
@@ -58,6 +55,15 @@ public final class MainActivity extends Activity {
                 String value = message.getData();
                 if (port != sessionPort || client == null || !LOCAL_ORIGIN.equals(client.getUrl())
                         || value == null || value.length() > 8192) return;
+                if (value.startsWith("study:")) {
+                    String host = value.substring(6);
+                    if (viewer == null && host.length() <= 253 &&
+                            host.matches("(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}")) {
+                        providerHost = host;
+                        port.postMessage(new WebMessage(value));
+                    }
+                    return;
+                }
                 android.content.SharedPreferences prefs = getSharedPreferences("session", MODE_PRIVATE);
                 if (value.isEmpty()) { prefs.edit().remove(SESSION_ID).commit(); return; }
                 try { prefs.edit().putString(SESSION_ID, seal(value)).commit(); }
@@ -137,10 +143,8 @@ public final class MainActivity extends Activity {
         } catch (IOException missing) {
             throw new IllegalStateException("Build the mobile assets before packaging.");
         }
-        Matcher match = Pattern.compile("<meta name=\"kotoriwa-cloud\" content=\"https://([a-z0-9.-]+)\"")
-                .matcher(html.substring(0, Math.min(400, html.length())));
-        if (match.find()) providerHost = match.group(1);
-        settings.setBlockNetworkLoads(providerHost == null);
+        if (!html.contains("<meta name=\"kotoriwa-reader\"")) throw new IllegalStateException("Expected learning app");
+        settings.setBlockNetworkLoads(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         client.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) { attachSession(view, url); }
@@ -148,7 +152,8 @@ public final class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (request.isForMainFrame() && permitted(uri) && "/sso/login".equals(uri.getPath())
-                        && uri.getQueryParameter("ticket") != null && viewer == null) {
+                        && uri.getQueryParameters("ticket").size() == 1 && !uri.getQueryParameters("ticket").get(0).isEmpty()
+                        && uri.getQueryParameterNames().size() == 1 && viewer == null) {
                     try {
                         long end = Long.parseLong(uri.getFragment());
                         if (end > System.currentTimeMillis()) showStudy(uri.buildUpon().fragment(null).build(), end);
@@ -179,8 +184,7 @@ public final class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::dispatchBack);
         }
-        if (providerHost == null) client.loadUrl(BUNDLE);
-        else client.loadDataWithBaseURL("https://kotoriwa.invalid/", html, "text/html", "UTF-8", null);
+        client.loadDataWithBaseURL(LOCAL_ORIGIN, html, "text/html", "UTF-8", null);
     }
 
     private boolean permitted(Uri uri) {
@@ -242,6 +246,7 @@ public final class MainActivity extends Activity {
             CookieManager.getInstance().removeAllCookies(null);
             WebStorage.getInstance().deleteOrigin("https://" + providerHost);
             viewer = null;
+            providerHost = null;
         });
         sheet.show();
         client.postDelayed(expire, Math.max(1L, end - System.currentTimeMillis()));
@@ -285,7 +290,6 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        client.evaluateJavascript("window.kotoriwaPause?.()", null);
         client.onPause();
         super.onPause();
     }

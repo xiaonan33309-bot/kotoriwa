@@ -3,7 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { strict as assert } from 'node:assert';
 import { notices, operator, publicUrl, supportEmail, site, updated } from '../build/notices/index.js';
 import { names, appNames } from '../build/i18n.js';
-import { escapeText as esc } from '../build/domain.js';
+import { escapeText as esc } from '../build/safe-text.js';
 
 const dest = 'build/pages';
 const locales = Object.keys(notices);

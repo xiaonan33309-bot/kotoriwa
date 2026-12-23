@@ -94,10 +94,12 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       if (old && (old.email !== email || old.blocked || old.closure)) throw new Failure('DENIED');
       if (!old && data.register !== true) throw new Failure('REGISTER');
       const next = bounds(now())[1];
-      // Only a verified future purchase sets this hint. No extra read on ordinary logins.
-      const upcoming = old?.nextPeriod === month(next)
-        ? receipt((await tx.get(db.doc('memberships/' + who.uid + '/months/' + month(next)))).data(), next)
+      // An unpaid order is a display hint only. It must never grant access.
+      const nextPeriod = month(next);
+      const nextRow = old?.nextPeriod === nextPeriod || old?.pendingNext === nextPeriod
+        ? (await tx.get(db.doc('memberships/' + who.uid + '/months/' + nextPeriod))).data()
         : null;
+      const upcoming = receipt(nextRow, next);
       const record = old ?? {
         email,
         name: cleanName(data.name),
@@ -111,7 +113,8 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         profile: { name: record.name, nick: record.nick, email },
         order,
         upcoming,
-        ...(b.data()?.state==='squarePending' ? {pendingPeriod:paid.id} : {}),
+        ...(b.data()?.state==='squarePending' ? {pendingPeriod:paid.id} :
+            nextRow?.state==='squarePending' ? {pendingPeriod:nextPeriod} : {}),
         accessState: order ? 'active' : upcoming ? 'future' :
           b.data()?.state==='review' ? 'review' :
           (b.data()?.revoked || b.data()?.state === 'refunded') ? 'revoked' : 'inactive',

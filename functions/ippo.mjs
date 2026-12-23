@@ -142,7 +142,7 @@ export function ippo({ origin, token, request = fetch, now = Date.now }) {
         throw new Failure('EXPIRED');
       const url = new URL('/sso/login', origin);
       url.searchParams.set('ticket', data.ticket);
-      return { href: url.href, expiresAt };
+      return { href: url.href, expiresAt, studyOrigin: origin };
     },
     async courses() {
       return readCached('list',async()=>{

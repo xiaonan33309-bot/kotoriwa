@@ -123,8 +123,9 @@ async function client(browser,mode){
     enter:async(who,accept,id)=>{shared=shared||accept;return {href:'https://provider.invalid/sso/login?ticket=fixture',expiresAt:Date.now()+(mode==='full'?-5000:60000),until:start+7200000}}
   };
   const gate=gateway({auth:{verifyIdToken:async()=>user},service,identity:{renew:async()=>({idToken:'fixture',refreshToken:'fixture'}),verify:async()=>({idToken:'fixture',refreshToken:'fixture'})},now});
-  if(mode==='restart')await p.addInitScript(()=>{
+  if(mode==='restart'||mode==='moved')await p.addInitScript(()=>{
     const simulated={postMessage:async value=>{
+      if(value.startsWith('study:'))return value==='study:learn.invalid';
       if(value==='read')return sessionStorage.getItem('mock-vault');
       if(value)sessionStorage.setItem('mock-vault',value);else sessionStorage.removeItem('mock-vault');
       return true;
@@ -133,10 +134,17 @@ async function client(browser,mode){
   });
   await p.route('https://kotoriwa.invalid/client.html',r=>r.fulfill({contentType:'text/html',body:fs.readFileSync('android/app/src/main/assets/client.html')}));
   await p.route('https://provider.invalid/**',r=>r.fulfill({body:'Provider stand-in'}));
+  await p.route('https://learn.invalid/**',r=>r.fulfill({body:'New course site fixture'}));
   await p.exposeFunction('offlineCall',async(body,token)=>{
     const {action,data}=body;
     calls.push(action);
     if(action==='send')return {status:200,value:{ok:true}};
+    if(action==='study'&&(mode==='moved'||mode==='mismatch')){
+      assert.equal(data.courseId,1);
+      assert.equal('lessonId' in data,false);
+      return {status:200,value:{studyOrigin:mode==='moved'?'https://learn.invalid':'https://provider.invalid',
+        href:'https://learn.invalid/sso/login?ticket=fixture',expiresAt:Date.now()+60000,until:start+7200000}};
+    }
     if(action==='study'&&mode==='denied')return {status:403,value:{code:'DENIED'}};
     if(action==='close')note('close-contract',{fields:Object.keys(data).sort(),registered:!!token,recent:Date.now()-user.auth_time*1000<300000});
     try{
@@ -162,6 +170,10 @@ async function client(browser,mode){
   await go(p,'A02');if(mode==='full')await shot(p,'A02-Login');
   await fill(p,'email',email);if(mode==='restart')await p.press('[name=email]','Enter');else await go(p,'send');await state(p,'A04');
   if(mode==='full')await shot(p,'A04-Link');
+  if(mode==='full'){
+    await fill(p,'authLink','https://wrong.invalid/__/auth/action?mode=signIn&oobCode=fixture');
+    await go(p,'verified');await p.waitForSelector('[role=alert]');assert.equal(calls.includes('verify'),false);
+  }
   await fill(p,'authLink','https://demo-kotoriwa.firebaseapp.com/__/auth/action?mode=signIn&oobCode=fixture');
   await go(p,'verified');
   if(mode==='full'){
@@ -190,13 +202,24 @@ async function client(browser,mode){
     await p.reload();await state(p,'A01');assert.equal(calls.length,before+1);
   }else if(mode==='denied'){
     await go(p,'hostedStudy');await go(p,'accept');await state(p,'H02');note('study-denial',{screen:await screen(),calls});
+  }else if(mode==='moved'||mode==='mismatch'){
+    await go(p,'liveCatalog');await go(p,'node-1');await p.waitForSelector('[data-go=launchCourse]');
+    assert.equal(await p.locator('.course-entry button').count(),1);
+    assert.equal(await p.locator('.lesson-list li').count(),2);
+    assert.equal(await p.locator('.lesson-list :is(button,a,[data-go])').count(),0);
+    await go(p,'launchCourse');await go(p,'accept');
+    if(mode==='moved'){
+      await p.waitForURL('https://learn.invalid/**');assert.equal(new URL(p.url()).pathname,'/sso/login');
+    }else{
+      await p.waitForSelector('[role=alert]');assert.equal(await screen(),'D05');
+    }
   }else if(mode==='handoff'){
     await go(p,'hostedStudy');await go(p,'accept');await p.waitForURL('https://provider.invalid/**');
     const u=new URL(p.url());note('mock-handoff',{path:u.pathname,hasDeadline:!!u.hash,calls});
   }else{
     await shot(p,'H01-Learn');
     const n=calls.length;
-    await p.evaluate(()=>{for(let i=0;i<35;i++){window.kotoriwaPause();window.kotoriwaResume()}});
+    await p.evaluate(()=>{for(let i=0;i<35;i++){window.kotoriwaResume()}});
     assert.equal(calls.length,n);
     note('35-resumes',{extraRequests:calls.length-n});
     await matrix(p,'app',async l=>{await go(p,'A06');await go(p,'set-'+l)});
@@ -207,6 +230,7 @@ async function client(browser,mode){
     await go(p,'accept');await p.waitForSelector('[role=alert]');note('expired-ticket',{stayedInApp:await screen()==='D05'});
     await p.locator('.dialog [data-go=back]').click();await go(p,'back');await go(p,'back');await state(p,'H01');
     await go(p,'liveCatalog');await p.waitForSelector('[data-go=node-1]');await go(p,'back');
+    assert.equal(calls.filter(a=>a==='courses').length,1);
     note('two-catalog-visits',calls.filter(a=>a==='courses').length);
     await go(p,'liveStats');await p.waitForSelector('[data-go=allowStats]');await shot(p,'L06-Consent');
     await go(p,'allowStats');await p.waitForSelector('progress');await shot(p,'L06-Stats');
@@ -228,7 +252,7 @@ async function client(browser,mode){
 (async()=>{
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try{
-    for(const mode of ['full','portal','close','restart','expiry','renew','denied','handoff']){
+    for(const mode of ['full','portal','close','restart','expiry','renew','denied','handoff','moved','mismatch']){
       try{if(mode==='portal')await portal(browser);else await client(browser,mode);note(mode,'finished')}
       catch(e){note(mode+'-exception',e.name+' '+String(e.stack).split('\n').filter(s=>s.includes('accept.cjs')).join(' ').slice(0,170));process.exitCode=1}
     }

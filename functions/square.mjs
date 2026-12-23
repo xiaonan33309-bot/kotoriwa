@@ -61,6 +61,7 @@ export function square(db, cfg, now=Date.now, request=fetch) {
         tx.update(account(uid),{hasOrderHistory:true});
       }
       const row={state:'squarePending',key:randomUUID(),mode,period,startedAt:Timestamp.fromMillis(t)};
+      if(period===nextMonth(t))tx.update(account(uid),{pendingNext:period});
       tx.set(ref,row);
       return row;
     });

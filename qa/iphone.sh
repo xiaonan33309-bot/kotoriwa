@@ -36,7 +36,7 @@ target.write_text(app.replace(line,line+'\n        DispatchQueue.main.asyncAfter
 PY
 xcodebuild -project "$RUNNER_TEMP/qa-host"/Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Release \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Instrumented" \
-  ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=5 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/clean-ios.log" 2>&1 || {
+  ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/clean-ios.log" 2>&1 || {
   grep -E 'error:|failed' "$RUNNER_TEMP/clean-ios.log" | tail -10
   exit 1
 }
