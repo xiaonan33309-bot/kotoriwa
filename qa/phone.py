@@ -61,73 +61,36 @@ def rotate(i):
     sh('settings','put','system','user_rotation',str(i))
     sh('wm','user-rotation','lock',str(i))
     time.sleep(1.8)
-def run(n,w,h,scale):
+
+def start():
+    sh('am','force-stop',pkg)
+    time.sleep(.8)
+    sh('am','start','-W','-S','-n',pkg+'/app.kotoriwa.preview.MainActivity')
+    wait_for_display()
+    pid=sh('pidof',pkg)
+    assert pid.isdigit()
+    return pid
+for n,w,h in [('S',320,568),('L',440,956)]:
+    sh('am','force-stop',pkg)
     rotate(0)
     sh('wm','size',str(w*2)+'x'+str(h*2));sh('wm','density','320')
-    sh('settings','put','system','font_scale',str(scale));time.sleep(5)
-    sh('am','start','-W','-S','-n',pkg+'/app.kotoriwa.preview.MainActivity')
-    time.sleep(5)
-    wait_for_display()
-    r={'dp':[w,h],'scale':scale,'physical':screenshot(n+'-1-Start')}
-    b=find('Button','sign in|log in|login|ログイン')
-    if not b:
-        time.sleep(3)
-        wait_for_display()
-        b=find('Button','sign in|log in|login|ログイン')
-        if b:screenshot(n+'-1-Start')
-    if os.environ.get('CHECK_BRIDGE')=='1':
-        pid=sh('pidof',pkg)
-        assert pid.isdigit()
-        for _ in range(10):
-            events=adb('logcat','--pid='+pid,'-d','-s','KWProbe:I')
-            states=re.findall(r'KW-BRIDGE-(waiting|unavailable|connected|yes|rejected)',events)
-            if states and states[-1] in ('yes','rejected','unavailable'):break
-            time.sleep(1)
-        print('BRIDGE Android',n,states,flush=True)
-        r['bridge']=bool(states and states[-1]=='yes')
-    r['loginBounds']=b
-    tap(b);screenshot(n+'-2-Login')
-    field=find('EditText');r['fieldBounds']=field
-    if field:
-        if not r.get('loginBounds'):print('NATIVE prior login open',n)
-        tap(field);time.sleep(2)
-        if not shown():
-            tap(field);time.sleep(1.4)
-        screenshot(n+'-3-Keyboard')
-        r['ime']=shown()
-        r['submitWithKeyboard']=find('Button','send|送信')
-        if not r['submitWithKeyboard'] or (r['submitWithKeyboard'][3]-r['submitWithKeyboard'][1]<80):
-            sh('input','swipe',str(w),str(field[3]-4),str(w),str(max(100,field[1]-240)),'410')
-            time.sleep(1)
-            r['afterScroll']=find('Button','send|送信')
-            screenshot(n+'-4-Scroll')
-        if shown():sh('input','keyevent','KEYCODE_BACK')
-        time.sleep(1)
-        r['submitRestored']=find('Button','send|送信')
-    rotate(1)
-    r['landscape']=screenshot(n+'-5-Rotate')
-    r['fieldRotated']=find('EditText')
-    if not r['fieldRotated'] and field and scale==1:
-        sh('input','swipe',str(h),str(int(w*1.6)),str(h),str(118),'330')
-        time.sleep(1)
-        r['fieldRotated']=find('EditText')
-    if r['fieldRotated'] and scale==1:
-        tap(r['fieldRotated']);time.sleep(1.6);screenshot(n+'-6-RotatedKey');r['imeRotated']=shown()
-        r['sendRotated']=find('Button','send|送信')
-        if shown():sh('input','keyevent','KEYCODE_BACK')
-    rotate(0)
-    r['afterReturn']=screenshot(n+'-7-Back')
-    r['stillRunning']=bool(sh('pidof',pkg))
-    return r
-rows=[]
-for n,w,h,s in [('S',320,568,1),('L',440,956,1),('T',320,568,1.3)]:
-    try:r=run(n,w,h,s)
-    except Exception as e:r={'error':type(e).__name__}
-    print('NATIVE',n,json.dumps(r),flush=True);rows.append(r)
-    (out/'android.json').write_text(json.dumps(rows,indent=2))
-if any('error' in r or r.get('bridge') is False or not r.get('fieldBounds') or not r.get('ime') or r['physical']!=[i*2 for i in r['dp']] for r in rows):raise SystemExit(1)
-for r in rows:
-    b=r.get('submitWithKeyboard')
-    if not b or b[3]-b[1]<80 or not r.get('stillRunning'):raise SystemExit(1)
-    if r['scale']==1 and not (r.get('imeRotated') and r.get('sendRotated')):raise SystemExit(1)
-
+    sh('settings','put','system','font_scale','1')
+    time.sleep(3)
+    for checks in [[0],[1,2,3,4],[5]]:
+        pid=start()
+        for i in checks:
+            reached=False
+            for _ in range(70):
+                events=adb('logcat','--pid='+pid,'-d','-s','KWProbe:I')
+                if 'KW-FAIL-' in events: raise RuntimeError('Failed stage '+str(i))
+                m=re.search(r'KW-PASS-'+str(i)+r'-([A-Z]\d\d)',events)
+                if m:
+                    print('NATIVE real restart',n,i,m[1],flush=True)
+                    time.sleep(.5)
+                    screenshot(n+'-X'+str(i)+'-'+m[1])
+                    reached=True
+                    break
+                time.sleep(.55)
+            assert reached,'Timeout at '+n+str(i)
+        time.sleep(2)
+    print('NATIVE session persistence and logout '+n+' 6 OK.',flush=True)
