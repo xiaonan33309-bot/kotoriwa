@@ -58,5 +58,21 @@ form[data-screen="account"]>.tag{overflow-wrap:anywhere}
   form[data-screen="register"] h1,form[data-screen="register"] label:first-of-type{grid-column:1/-1}
 }
 select,nav a{min-height:44px}
-nav a{display:flex;justify-content:center;align-items:center}
+nav a:not([hidden]){display:flex;justify-content:center;align-items:center}
+[hidden]{display:none!important}
 form label:has(input[type=checkbox]){padding-block:4px}
+
+#panel>[data-action=refresh]:first-child{margin:0 0 12px;color:white;background:#222320;border-color:#222320}
+@media(max-height:395px) and (min-width:500px) {
+  header,main{width:min(100% - 24px,770px)}
+  form[data-screen="register"]{grid-template-columns:repeat(3,minmax(0,1fr));align-items:center}
+  form[data-screen="register"] label:first-of-type{grid-column:auto}
+  form[data-screen="register"] label:has(input[type=checkbox]){grid-column:span 2}
+  form[data-screen="review"]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:4px 16px}
+  form[data-screen="review"] h1,form[data-screen="review"] p,form[data-screen="review"] section{margin:0}
+  form[data-screen="review"]>p:first-of-type{overflow-wrap:anywhere}
+  form[data-screen="review"]>section{grid-row:span 2;padding:8px}
+  form[data-screen="review"]>label{grid-column:1/-1}
+  form[data-screen="review"]>a{font-size:13px}
+  form[data-screen="review"]>button{margin-top:0}
+}

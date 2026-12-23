@@ -1,0 +1,74 @@
+{
+  "ja": {
+    "verifyagain": "ログインの有効期限が切れました。メールアドレスを再確認して学習を続けてください。",
+    "again": "リンクの有効期限が切れました。もう一度IPPOを開いてください。",
+    "emailhint": "メールに届くリンクをコピーし、次の画面に貼り付けてください。",
+    "unavailable": "通信できませんでした。接続を確認し、もう一度お試しください。",
+    "syncWait": "学習アカウントを準備しています。少し待ってからもう一度お試しください。",
+    "requestNumber": "受付番号"
+  },
+  "zh": {
+    "verifyagain": "登录已过期。请重新验证邮箱，继续学习。",
+    "again": "链接已失效，请重新打开 IPPO。",
+    "emailhint": "请复制邮件中的登录链接，粘贴到下一页。",
+    "unavailable": "暂时无法连接，请检查网络后重试。",
+    "syncWait": "学习账号正在同步，请稍后重试。",
+    "requestNumber": "申请编号"
+  },
+  "en": {
+    "verifyagain": "Your session has expired. Verify your email to continue learning.",
+    "again": "This link expired. Open IPPO again.",
+    "emailhint": "Copy the link in your email and paste it on the next screen.",
+    "unavailable": "Unable to connect. Check your network and try again.",
+    "syncWait": "Your learning account is syncing. Please try again shortly.",
+    "requestNumber": "Request ID"
+  },
+  "ko": {
+    "verifyagain": "로그인이 만료되었습니다. 이메일을 다시 인증하고 학습을 계속하세요.",
+    "again": "링크가 만료되었습니다. IPPO를 다시 열어 주세요.",
+    "emailhint": "이메일로 받은 로그인 링크를 복사해 다음 화면에 붙여 넣으세요.",
+    "unavailable": "연결할 수 없습니다. 네트워크를 확인하고 다시 시도해 주세요.",
+    "syncWait": "학습 계정을 동기화하고 있습니다. 잠시 후 다시 시도해 주세요.",
+    "requestNumber": "접수 번호"
+  },
+  "vi": {
+    "verifyagain": "Phiên đăng nhập đã hết hạn. Hãy xác minh lại email để tiếp tục học.",
+    "again": "Liên kết đã hết hạn. Hãy mở lại IPPO.",
+    "emailhint": "Sao chép liên kết đăng nhập trong email và dán vào màn hình tiếp theo.",
+    "unavailable": "Không thể kết nối. Hãy kiểm tra kết nối mạng và thử lại.",
+    "syncWait": "Tài khoản học tập đang được đồng bộ. Vui lòng thử lại sau ít phút.",
+    "requestNumber": "Mã yêu cầu"
+  },
+  "bn": {
+    "verifyagain": "লগইনের মেয়াদ শেষ হয়েছে। শেখা চালিয়ে যেতে আবার ইমেল যাচাই করুন।",
+    "again": "লিংকের মেয়াদ শেষ হয়েছে। আবার IPPO খুলুন।",
+    "emailhint": "ইমেলে পাঠানো লগইন লিংকটি কপি করে পরের স্ক্রিনে পেস্ট করুন।",
+    "unavailable": "সংযোগ করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।",
+    "syncWait": "শেখার অ্যাকাউন্ট সিঙ্ক হচ্ছে। কিছুক্ষণ পর আবার চেষ্টা করুন।",
+    "requestNumber": "অনুরোধ নম্বর"
+  },
+  "th": {
+    "verifyagain": "เซสชันหมดอายุแล้ว โปรดยืนยันอีเมลอีกครั้งเพื่อเรียนต่อ",
+    "again": "ลิงก์หมดอายุแล้ว โปรดเปิด IPPO อีกครั้ง",
+    "emailhint": "คัดลอกลิงก์เข้าสู่ระบบจากอีเมลแล้ววางในหน้าถัดไป",
+    "unavailable": "เชื่อมต่อไม่ได้ โปรดตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง",
+    "syncWait": "กำลังซิงค์บัญชีผู้เรียน โปรดลองอีกครั้งในอีกสักครู่",
+    "requestNumber": "หมายเลขคำขอ"
+  },
+  "es": {
+    "verifyagain": "Tu sesión ha caducado. Verifica tu correo para seguir estudiando.",
+    "again": "El enlace ha caducado. Vuelve a abrir IPPO.",
+    "emailhint": "Copia el enlace de acceso del correo y pégalo en la siguiente pantalla.",
+    "unavailable": "No se ha podido conectar. Comprueba tu conexión e inténtalo de nuevo.",
+    "syncWait": "Tu cuenta de aprendizaje se está sincronizando. Inténtalo de nuevo en unos minutos.",
+    "requestNumber": "Número de solicitud"
+  },
+  "de": {
+    "verifyagain": "Deine Sitzung ist abgelaufen. Bestätige deine E-Mail-Adresse, um weiterzulernen.",
+    "again": "Der Link ist abgelaufen. Öffne IPPO erneut.",
+    "emailhint": "Kopiere den Anmeldelink aus der E-Mail und füge ihn auf der nächsten Seite ein.",
+    "unavailable": "Keine Verbindung. Prüfe deine Internetverbindung und versuche es erneut.",
+    "syncWait": "Dein Lernkonto wird synchronisiert. Versuche es gleich noch einmal.",
+    "requestNumber": "Antragsnummer"
+  }
+}

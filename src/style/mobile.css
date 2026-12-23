@@ -345,8 +345,8 @@ body {
 @media(max-height:245px) and (min-width:390px) {
   #app :is([data-p="A02"],[data-p="A04"]) .view {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:6px 12px;align-content:start}
   #app :is([data-p="A02"],[data-p="A04"]) .field {min-width:0;align-self:start}
-  #app :is([data-p="A02"],[data-p="A04"]) .actions {margin:20px 0 0;min-width:0}
-  #app :is([data-p="A02"],[data-p="A04"]) .primary {height:auto;white-space:normal;font-size:15px}
+  #app :is([data-p="A02"],[data-p="A04"]) .actions {margin:16px 0 0;min-width:0;gap:8px}
+  #app :is([data-p="A02"],[data-p="A04"]) .primary {height:auto;white-space:normal;font-size:14px;line-height:1.22;padding:6px 8px}
   #app :is([data-p="A02"],[data-p="A04"]) .error {grid-column:1/-1}
 }
 
@@ -356,7 +356,7 @@ body {
 #app .screen[data-p="A04"] .primary {white-space:normal;height:auto}
 @media(max-height:360px) {
   #app :is([data-p="A02"],[data-p="A04"]) .head,
-  #app [data-p="A04"] .panel {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #app [data-p="A04"] .panel {position:absolute;inset:0 auto auto 0;clip-path:inset(50%);width:85%;height:1px;overflow:hidden;pointer-events:none}
   #app :is([data-p="A02"],[data-p="A04"]) .field {margin:0;line-height:1.28}
 }
 @media(max-height:155px) and (min-width:390px) {
@@ -367,4 +367,13 @@ body {
 }
 @media(max-height:110px) and (min-width:390px) {
   #app :is([data-p="A02"],[data-p="A04"]):focus-within .appbar {display:none}
+}
+
+#app [data-p="P01"] .policy-copy>h2:first-child {display:none}
+#app [data-p="P01"] .policy-copy {margin-top:0}
+#app [data-p="D03"] .pair {display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+#app [data-p="D03"] .pair b {text-align:left;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#app :is([data-p="A02"],[data-p="A04"]) input::placeholder {color:transparent}
+@media(max-height:155px) and (min-width:390px) {
+  #app :is([data-p="A02"],[data-p="A04"]) input::placeholder {color:var(--muted)}
 }

@@ -12,10 +12,14 @@ if(learner){
   const keys=read('scripts/learner.cjs')+read('src/ui/directory.ts');
   const namesUsed=new Set([...keys.matchAll(/'([a-zA-Z][a-zA-Z0-9]+)'/g)].map(m=>m[1]));
   const text={};
+  const messages=JSON.parse(read('scripts/learner-messages.json'));
   for(const l of Object.keys(names)){
     const lang=new Language();
     lang.preference=l;
-    text[l]=Object.fromEntries([...namesUsed].map(k=>[k,lang.t(k)]));
+    const policy=JSON.parse(read('src/notices/'+l+'.json')).policy;
+    if(!policy || !messages[l] || Object.keys(messages.en).some(k=>!messages[l][k]))throw Error('Incomplete learner language: '+l);
+    const overrides={...messages[l],terms:policy};
+    text[l]=Object.fromEntries([...namesUsed].map(k=>[k,overrides[k]??lang.t(k)]));
   }
   writeFileSync('build/learner-text.json',JSON.stringify({names,codes,appNames,text}));
   for(const part of ['learner','learner-locale'])writeFileSync('build/'+part+'.js',read('scripts/'+part+'.cjs'));

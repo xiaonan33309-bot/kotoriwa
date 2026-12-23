@@ -20,7 +20,8 @@ document.addEventListener('visibilitychange',()=>{
 });
 history.replaceState(null,'','/');
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-picker.add(new Option('Auto',''));
+const automatic={ja:'自動',zh:'自动',en:'Auto',ko:'자동',vi:'Tự động',bn:'স্বয়ংক্রিয়',th:'อัตโนมัติ',es:'Automático',de:'Automatisch'};
+picker.add(new Option(automatic[locale],''));
 for(const [code,row] of Object.entries(languages)) picker.add(new Option(row.split('|')[0],code));
 picker.value=pref===locale?locale:'';
 picker.onchange=()=>{
@@ -82,8 +83,13 @@ function card(m,review=false){
 function render(view){
   links=portal[locale].split('|');
   $('open').textContent=links[6];
-  $('download').textContent=links[7];
-  $('download').hidden=!/Android/i.test(navigator.userAgent)||location.hostname!=='kotoriwa-staging.web.app';
+  picker.options[0].text=automatic[locale];
+  const beta=/Android/i.test(navigator.userAgent)&&location.hostname==='kotoriwa-staging.web.app';
+  const download=$('download');
+  download.hidden=!beta;
+  download.textContent=beta?links[7]:'';
+  if(beta)download.href='https://github.com/xiaonan33309-bot/kotoriwa/releases/download/android-1.0-5/Kotoriwa-Android-1.0-5.apk';
+  else download.removeAttribute('href');
   t=languages[locale].split('|');
   document.documentElement.lang=locale;
   document.title='Kotoriwa · '+t[1];
@@ -110,8 +116,10 @@ function render(view){
     }).join('')||'<p>'+links[1]+'</p>')+(orders.before?'<button type="button" data-action="more">'+links[2]+'</button>':'')+button(10,'account');
   }
   if(view==='account')
-    form.innerHTML='<div class="tag">'+esc(user.profile.email)+'</div><h1>'+t[1]+'</h1><p>'+t[17]+'</p>'+
-      months().map(m=>card(m)).join('')+'<button type="button" data-action="orders">'+links[0]+'</button>'+button(20,'refresh')+button(13,'logout');
+    form.innerHTML=(expected?button(20,'refresh'):'')+
+      '<div class="tag">'+esc(user.profile.email)+'</div><h1>'+t[1]+'</h1><p>'+t[17]+'</p>'+
+      months().map(m=>card(m)).join('')+'<button type="button" data-action="orders">'+links[0]+'</button>'+
+      (expected?'':button(20,'refresh'))+button(13,'logout');
   if(view==='review') 
     form.innerHTML=head(18)+'<p>'+esc(user.profile.email)+'</p>'+card(chosen,true)+'<p>'+t[17]+'</p>'+
       '<p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">特定商取引法に基づく表記</a>'+agree(23)+submit(19)+button(10,'account');

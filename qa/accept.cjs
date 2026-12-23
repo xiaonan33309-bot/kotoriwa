@@ -64,6 +64,8 @@ async function portal(browser){
   await p.route('https://square.link/**',r=>r.fulfill({body:'Offline fixture'}));
   await p.goto('https://demo.web.app/');
   await p.waitForSelector('[data-action=register]');
+  assert.equal(await p.locator('#download').isVisible(),false);
+  assert.equal(await p.getAttribute('#download','href'),null);
   await shot(p,'W01-Login');
   const change=l=>p.selectOption('select',l);
   await matrix(p,'portal',change);

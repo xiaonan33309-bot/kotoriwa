@@ -68,7 +68,7 @@ const panel=(...a)=>'<div class="panel">'+a.join('')+'</div>';
 const head=(a,b)=>'<div class="head"><h1>'+T(a)+'</h1>'+(b?'<p class="sub">'+T(b)+'</p>':'')+'</div>';
 const note=k=>'<div class="note">'+ic('info',18)+'<span>'+T(k)+'</span></div>';
 const item=(a,k,i)=>'<button class="item" data-go="'+k+'">'+ic(i,20)+'<b class="fill">'+T(a)+'</b>'+ic('right',17)+'</button>';
-const input=(a,k,type,value='')=>'<label class="field">'+T(a)+'<input enterkeyhint="go" autocomplete="off" autocapitalize="none" spellcheck="false" name="'+k+'" maxlength="'+(type==='email'?254:4096)+'" type="'+type+'" value="'+esc(value)+'"></label>';
+const input=(a,k,type,value='')=>'<label class="field">'+T(a)+'<input placeholder="'+esc(T(a))+'" enterkeyhint="go" autocomplete="off" autocapitalize="none" spellcheck="false" name="'+k+'" maxlength="'+(type==='email'?254:4096)+'" type="'+type+'" value="'+esc(value)+'"></label>';
 const count=n=>lang.number(n);
 function page(id){
   switch(id){
@@ -94,7 +94,8 @@ function page(id){
     case 'P01':return head('terms')+privacyText(lang.current,true)+act('back','back','alt');
     case 'S01':return head('session')+panel(pair('email',esc(profile.email)))+note('logouthelp')+actions(act('logout','D01','alt'));
     case 'S02':return head('relogin','verifyagain')+actions(act('login','A02'));
-    case 'D03':return head('requested',current.pending?'closePending':'closeDone')+act('done','home');
+    case 'D03':return head('requested',current.pending?'closePending':'closeDone')+
+      (current.pending?panel(pair('requestNumber',esc(current.reference))):'')+act('done','home');
     case 'C01':case 'C09':case 'L06':return directory({s:{lang,live,target:current},T,fmt:lang.number,act,actions,pair,panel,
       count,head,note,date:lang.date,time:lang.time},id);
     default:return '';
@@ -244,7 +245,7 @@ async function action(k){
   if(k==='closeAccount'&&current.page==='D02'){
     const result=await api('close',{confirm:'DELETE'});
     if(!result.requestId)throw Error();
-    clear();return go('D03',{pending:result.providerPending||result.authPending},true);
+    clear();return go('D03',{pending:result.providerPending||result.authPending,reference:result.requestId},true);
   }
   if(k==='A02'){if(current.page!=='A01')go('A01',{},true);return go('A02')}
   if(k==='A06'||k==='P01'||(token&&['U11','U12','S01','D01','D02'].includes(k)))return go(k);
@@ -294,7 +295,7 @@ host.addEventListener('click',async e=>{
       cacheUntil=0;live.details.clear();live.courses=[];
       go('H01',{},true);return message(accessHints[lang.current][5]);
     }
-    if(e.message==='SYNCING')return message(T('retrylater'));
+    if(e.message==='SYNCING')return message(T('syncWait'));
     if(['DISABLED','DENIED','UNBOUND','CONFLICT','REVIEW'].includes(e.message)&&token){
       accessState=['CONFLICT','REVIEW','UNBOUND'].includes(e.message)?'review':'denied';
       live=fresh();until=cacheUntil=0;return go('H02',{},true);
