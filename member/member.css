@@ -27,3 +27,36 @@ b{font-variant-numeric:tabular-nums}
 nav{display:grid;text-align:center;gap:12px;margin:22px 0;font-size:14px}
 #open{font-size:16px;font-weight:650;padding:12px;border:1px solid #cfd0cc;border-radius:14px;text-decoration:none}
 section small{display:block;overflow-wrap:anywhere}
+
+#status:empty,#app-hint:empty{display:none}
+#status:not(:empty){padding:12px 14px;background:#fff0e6;border-radius:12px;margin:0 0 12px}
+#app-hint{margin:0 0 12px}
+label:has(input[type=checkbox]),footer a,form a{min-height:44px;align-items:center}
+footer a,form a{display:inline-flex}
+form[data-screen="account"]>.tag{overflow-wrap:anywhere}
+@media(max-height:700px), (max-width:360px){
+  header{padding:10px 0;gap:6px}
+  header strong{font-size:19px}
+  header select{font-size:16px;min-height:44px;max-width:52%;padding:6px}
+  header,main{width:min(100% - 24px,480px)}
+  form{padding:14px;border-radius:18px;line-height:1.35}
+  h1{font-size:22px;margin:0 0 12px}
+  form:not([data-screen="account"]) .tag{display:none}
+  button,input{min-height:44px;padding:9px 10px}
+  input:not([type=checkbox]){height:44px;margin:3px 0 9px}
+  input[type=checkbox]{min-height:18px}
+  label:has(input[type=checkbox]){margin:6px 0 0;line-height:1.35}
+  section{padding:12px;margin:10px 0}
+  button{margin-top:7px}
+  form p{margin:9px 0}
+  nav{margin:14px 0}
+}
+@media(max-height:395px) and (orientation:landscape){
+  header{padding-block:4px}
+  form{padding:12px}
+  form[data-screen="register"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px}
+  form[data-screen="register"] h1,form[data-screen="register"] label:first-of-type{grid-column:1/-1}
+}
+select,nav a{min-height:44px}
+nav a{display:flex;justify-content:center;align-items:center}
+form label:has(input[type=checkbox]){padding-block:4px}

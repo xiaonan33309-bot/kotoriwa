@@ -31,12 +31,15 @@ const common = {
 const squareToken=defineSecret('SQUARE_ACCESS_TOKEN');
 const squareKey=defineSecret('SQUARE_SIGNATURE_KEY');
 const mode=defineString('SQUARE_MODE',{default:'sandbox'});
-const merchant=defineString('SQUARE_MERCHANT_ID');
-const location=defineString('SQUARE_LOCATION_ID');
-const notification=defineString('SQUARE_NOTIFICATION_URL');
+// Enable explicitly at deployment when the independent portal is ready.
+const squareEnabled=process.env.KOTORIWA_ENABLE_SQUARE==='true';
+const merchant=defineString('SQUARE_MERCHANT_ID',{default:''});
+const location=defineString('SQUARE_LOCATION_ID',{default:''});
+const notification=defineString('SQUARE_NOTIFICATION_URL',{default:''});
 const site=()=> 'https://'+process.env.GCLOUD_PROJECT+'.web.app';
 function checkout(){
-  if(mode.value()==='production' && process.env.GCLOUD_PROJECT!=='kotoriwa-production')
+  if (!squareEnabled || !notification.value() ||
+      (mode.value()==='production') !== (process.env.GCLOUD_PROJECT==='kotoriwa-production'))
     throw new Failure('CONFIG');
   return square(db,{mode:mode.value(),merchant:merchant.value(),location:location.value(),
     token:squareToken.value(),site:site()});
@@ -54,12 +57,13 @@ export const kotoriwa = onRequest(
     serviceAccount: gatewayAccount,
     cors: ['null', 'https://kotoriwa.invalid'],
     // H5 uses the same-origin Hosting rewrite.
-    secrets: [access, webKey, squareToken, squareKey],
+    secrets: [access, webKey, ...(squareEnabled ? [squareToken, squareKey] : [])],
   },
   async (req, res) => {
     res.set('Cache-Control', 'no-store, private');
     res.set('Referrer-Policy', 'no-referrer');
     if (req.path === '/square/webhook') {
+      if (!squareEnabled) { res.status(503).end(); return; }
       if(req.method!=='POST'||!req.is('application/json')||req.rawBody.length>262144||
           !authenticated(req.rawBody,req.get('x-square-hmacsha256-signature'),squareKey.value(),notification.value())){
         res.status(403).end();
@@ -122,6 +126,7 @@ export const kotoriwa = onRequest(
       const status =
         {
           PROFILE: 400,
+          REVIEW: 409,
           REGISTER: 403,
           AUTH: 401,
           DENIED: 403,
@@ -173,6 +178,13 @@ export const midnightIppo = onSchedule({
   ...common, serviceAccount:syncAccount, secrets:[access], timeoutSeconds:1500,
   schedule:'0 0 * * *', timeZone:'Asia/Tokyo', retryCount:3, minBackoffSeconds:90,
 },async () => {
-  try { await api().midnight(); }
+  try {
+    const scheduler=makeService(db, ippo({origin:origin.value(),token:access.value()}), Date.now,
+      async uid=>{
+        try { await getAuth().deleteUser(uid); }
+        catch (e) { if (e.code!=='auth/user-not-found') throw e; }
+      });
+    await scheduler.midnight();
+  }
   catch { throw Error('IPPO reconciliation pending.'); }
 });

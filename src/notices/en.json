@@ -5,11 +5,11 @@
   "updated": "Last updated",
   "contact": "Contact us",
   "web": "Open in browser",
-  "intro": "MBTIX Co., Ltd. operates Kotoriwa (ことりわ), a Japanese learning app for iOS and Android. This policy covers registration, membership and the connection to IPPO.",
+  "intro": "MBTIX Co., Ltd. operates Kotoriwa (ことりわ), a Japanese learning app for iOS and Android. This policy covers registration, membership and the connection to IPPO. This policy also covers the member website used for registration and account management.",
   "sections": [
     [
       "Account and sign-in",
-      "We use your email address, given name, display name, user ID, registration and sign-in times, and consent records to verify your identity and manage your account. We use your language for sign-in emails. Your language preference stays on your device. The app holds your sign-in credentials in memory."
+      "We use your email address, given name, display name, user ID, registration and sign-in times, and consent records to verify your identity and manage your account. We use your language for sign-in emails. Your device stores your language preference. The app protects a renewal credential and expiry time on this device for up to 30 days and clears them on sign-out. The member site holds a temporary sign-in credential in the current tab."
     ],
     [
       "Membership and payments",
@@ -43,7 +43,7 @@
     ],
     [
       "I can’t open IPPO",
-      "Check the month and expiry date in your account and whether you agreed to share your details with IPPO. If you already paid, avoid purchasing again. Send us the time of the error and its message."
+      "Sign in with your registered email and check access again on the learning screen. Connecting to IPPO requires your consent. If the issue continues, tell us when it happened and what the screen said."
     ],
     [
       "Delete my account or withdraw consent",

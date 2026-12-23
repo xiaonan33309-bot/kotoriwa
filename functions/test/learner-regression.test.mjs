@@ -1,0 +1,218 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Timestamp} from 'firebase-admin/firestore';
+import {gateway} from '../gateway.mjs';
+import {ippo,Failure} from '../ippo.mjs';
+import {makeService,receipt,month} from '../access.mjs';
+import {square} from '../square.mjs';
+import {lifecycle} from '../lifecycle.mjs';
+
+const clock=Date.parse('2026-12-31T23:58:00+09:00');
+const boundary=clock+120000;
+const who={uid:'fixture',email:'actor@example.invalid',authTime:clock};
+const current='memberships/fixture/months/2026-12';
+const record=(period='2026-12')=>({state:'paid',period,orderId:'example',store:'square',mode:'sandbox',amountJPY:1000,
+  currency:'JPY',paymentVerified:true,paidAt:Timestamp.fromMillis(clock-1000)});
+
+function fixture(){
+  const rows=new Map([['profiles/fixture',{name:'Demo',nick:'Demo',email:who.email,sharingAt:Timestamp.fromMillis(clock-1000)}]]);
+  const doc=path=>({path,id:path.split('/').at(-1),data:()=>rows.get(path),get:async()=>doc(path),
+    get exists(){return rows.has(path)},update:v=>rows.set(path,{...rows.get(path),...v})});
+  const db={doc,getAll:async(...refs)=>refs,runTransaction:f=>f({getAll:async(...refs)=>refs,get:async r=>r,
+    update:(r,v)=>r.update(v),set:(r,v)=>rows.set(r.path,v),delete:r=>rows.delete(r.path),create:(r,v)=>rows.set(r.path,v)}),
+    collection:name=>{
+      let found=[...rows.keys()].filter(k=>k.startsWith(name+'/')).map(doc).sort((a,b)=>a.id>b.id?-1:1);
+      return {orderBy(){return this},startAfter(key){found=found.filter(d=>d.id<key);return this},
+        limit(n){found=found.slice(0,n);return this},get:async()=>({docs:found,size:found.length})};
+    }};
+  const gate=service=>gateway({db,service,burst:()=>{},auth:{verifyIdToken:async()=>({...who,email_verified:true,auth_time:clock/1000})},
+    identity:{remove:async()=>{}},now:()=>clock});
+  return {db,rows,gate};
+}
+
+test('close accepts old learner requests and the corrected payload, never a caller-supplied identity',async()=>{
+  for(const audience of [undefined,'learner']){
+    const {db,gate,rows}=fixture();
+    const call=gate(makeService(db,{},()=>clock));
+    const close=d=>call({action:'close',data:{confirm:'DELETE',...d},token:'fixture'});
+    await assert.rejects(close({uid:'other'}),/ACTION/);
+    await assert.rejects(close({audience:'portal'}),/ACTION/);
+    const r=await close(audience?{audience}:{});
+    assert.ok(r.requestId&&!r.authPending&&!r.providerPending);
+    assert.equal(rows.get('profiles/fixture').blocked,true);
+  }
+});
+test('production and sandbox memberships never mix',()=>{
+  const value=record();
+  assert.ok(receipt(value,clock,'demo-kotoriwa'));
+  assert.equal(receipt(value,clock,'kotoriwa-production'),null);
+  value.mode='production';
+  assert.equal(receipt(value,clock,'kotoriwa-staging'),null);
+  assert.ok(receipt(value,clock,'kotoriwa-production'));
+  assert.equal(receipt({...value,mode:undefined},clock,'kotoriwa-production'),null);
+  assert.equal(receipt({...value,store:'apple',amountJPY:2000},clock,'kotoriwa-production'),null);
+});
+test('extend only across a verified contiguous month with the same scope',async()=>{
+  for(const state of ['paid','refund','changed','missing']){
+    const {db,rows}=fixture();
+    rows.set(current,record());
+    rows.get('profiles/fixture').nextPeriod='2027-01';
+    if(state!=='missing')rows.set('memberships/fixture/months/2027-01',
+      {...record('2027-01'),revoked:state==='refund',visibleCourseIds:state==='changed'?[3]:null});
+    const s=makeService(db,{create:async()=>({id:7}),enter:async()=>({expiresAt:clock+60000})},()=>clock);
+    const entry=await s.enter(who,true);
+    assert.equal(entry.until,state==='paid'?clock+30*86400000:boundary);
+  }
+});
+test('course ancestors do not expose siblings and scoped provisioning confirms effective visibility',async()=>{
+  const {db,rows}=fixture();
+  rows.set(current,{...record(),visibleCourseIds:[2]});
+  let syncs=0;
+  const service=makeService(db,{courses:async()=>[{id:1,parent:null},{id:2,parent:1},{id:3,parent:1}],
+    create:async()=>({id:7}),setCourses:async()=>{syncs++;return [1,2]},enter:async()=>({expiresAt:clock+60000})},()=>clock);
+  assert.deepEqual((await service.catalog(who)).courses.map(r=>r.id),[1,2]);
+  await service.enter(who,true);
+  assert.equal(syncs,1);
+  await assert.rejects(service.catalog(who,3),/COURSE/);
+});
+test('provider errors are specific to each operation',async()=>{
+  for(const [status,op,reason] of [[404,x=>x.detail(3),'COURSE'],[400,x=>x.enter(2,3),'COURSE'],
+      [403,x=>x.enter(2),'DISABLED'],[403,x=>x.results(2),'CONSENT'],[404,x=>x.results(2),'UNBOUND'],
+      [429,x=>x.courses(),'LIMIT'],[500,x=>x.courses(),'UNCERTAIN']]){
+    const client=ippo({origin:'https://provider.invalid',token:'fixture',request:async()=>({status})});
+    await assert.rejects(op(client),e=>e.message===reason);
+  }
+});
+
+test('refund, repurchase, cancellation, repeated webhooks and missed notification recovery',async()=>{
+  const {db,rows,gate}=fixture();let index=0,closes=0;
+  const payment={id:'p1',location_id:'here',order_id:'ord1',status:'COMPLETED',
+    amount_money:{currency:'JPY',amount:1000},created_at:new Date(clock).toISOString(),updated_at:new Date(clock).toISOString()};
+  const shop=square(db,{token:'fixture',merchant:'demo',location:'here',site:'https://demo.web.app',mode:'sandbox'},()=>clock,
+    async (url,options)=>{
+      const answer=value=>({ok:true,json:async()=>value});
+      if(options.method==='POST'){
+        index++;
+        return answer({payment_link:{id:'link'+index,order_id:'ord'+index,url:'https://square.link/u/demo'+index}});
+      }
+      if(options.method==='DELETE'){closes++;return answer({cancelled_order_id:'ord'+index})}
+      if(url.includes('/orders/'))return answer({order:{id:'ord'+index,location_id:'here',
+        state:payment.status==='COMPLETED'?'COMPLETED':'OPEN',tenders:[{payment_id:payment.id}]}});
+      return answer({payment:{...payment}});
+    });
+  const pay=()=>shop.prepare(who,'2026-12');
+  const event=()=>shop.notify({merchant_id:'demo',type:'payment.updated',data:{object:{payment:{id:payment.id}}}});
+  const query=gate({});
+  const orders=before=>query({token:'fixture',action:'orders',data:before?{before}:{}});
+  await pay();await pay();assert.equal(index,1);
+  assert.equal(receipt(rows.get(current),clock),null);
+  await shop.reconcile(who,'2026-12');await event();assert.ok(receipt(rows.get(current),clock));
+  payment.refunded_money={currency:'JPY',amount:1000};await event();await event();
+  assert.equal(rows.get(current).state,'refunded');
+  await pay();assert.equal(index,2);
+  let list=await orders();
+  assert.deepEqual(list.items.map(r=>r.state),['squarePending','refunded']);
+  delete payment.refunded_money;
+  Object.assign(payment,{status:'CANCELED',id:'p2',order_id:'ord2'});await event();await event();
+  assert.equal(rows.get(current).state,'cancelled');assert.equal(closes,1);
+  await pay();assert.equal(index,3);
+  Object.assign(payment,{status:'COMPLETED',id:'p3',order_id:'ord3'});await event();
+  assert.ok(receipt(rows.get(current),clock));
+  for (let i=0;i<14;i++)rows.set('memberships/fixture/history/2026-12.1700000000000.x'+i,{state:'cancelled',orderId:'x'+i});
+  list=await orders();const more=await orders(list.before);
+  assert.equal(list.items.length,12);assert.equal(more.items.length,5);
+  assert.equal(new Set([...list.items,...more.items].map(i=>i.ref)).size,17);
+  assert.equal(more.before,null);
+  assert.ok(!JSON.stringify(list).includes('square.link'));
+});
+test('a failed identity cleanup is retried only with the matching closure lock',async()=>{
+  const {db,rows}=fixture();
+  const profile=rows.get('profiles/fixture');
+  Object.assign(profile,{blocked:true,closure:'t1'});
+  rows.set('closureRequests/fixture',{requestId:'t1',authPending:true,providerPending:false});
+  rows.set('ippoJobs/bootstrap',{});
+  const coll=db.collection;
+  db.collection=name=>({where(k,_,v){this.key=k;this.v=v;return this},orderBy(){return this},limit(){return this},async get(){
+    if(name==='ippoBindings')return {docs:[],empty:true};
+    const docs=(await coll(name).get()).docs.filter(d=>d.data()[this.key]===this.v);
+    return {docs:docs.map(d=>({...d,ref:d}))}
+  }});
+  db.doc=(()=>{const old=db.doc;return path=>{const d=old(path);d.set=v=>rows.set(path,v);return d}})();
+  const deleted=[];
+  const service=makeService(db,{changes:async()=>({learners:[],cursor:null})},()=>clock,async id=>{deleted.push(id)});
+  await service.midnight();await service.midnight();
+  assert.deepEqual(deleted,['fixture']);assert.equal(rows.get('closureRequests/fixture').authPending,false);
+});
+
+test('a delayed record never prevents the next expiry page from being processed',async()=>{
+  const t=Date.parse('2027-01-01T00:00:00+09:00');
+  async function run(failure){
+    const due=Array.from({length:51},(_,i)=>({id:String(i),row:{state:'enabled',learnerId:i+1,providerStatus:'active',nextAt:{toMillis:()=>t}}}));
+    const docs=uid=>{
+      const v=due[+uid];
+      return {profile:{data:()=>({})},paid:{id:month(t),get:async()=>({data:()=>null}),data:()=>null},
+        link:{data:()=>v.row,update:values=>Object.assign(v.row,values)}};
+    };
+    let count=0;
+    const provider={changes:async()=>({learners:[],cursor:null}),setStatus:async id=>{
+      count++;if(failure&&id===1)throw new Failure('LIMIT');return {status:'suspended'};
+    }};
+    const query={startAfter(last){this.start=+last.id+1;return this},where(){return this},orderBy(){return this},limit(){return this},async get(){
+      const list=due.slice(this.start||0).filter(v=>v.row.nextAt&&v.row.nextAt.toMillis()<=t).slice(0,50);
+      return {docs:list.map(v=>({id:v.id,data:()=>v.row})),empty:!list.length};
+    }};
+    const db={collection:n=>n==='ippoBindings'?query:{where:()=>({get:async()=>({docs:[]})})},
+      doc:()=>({get:async()=>({exists:true,data:()=>({})}),set:async()=>{}}),
+      runTransaction:fn=>fn({getAll:async(...refs)=>refs,get:async ref=>ref,update:(ref,v)=>ref.update(v)})};
+    const service=lifecycle(db,provider,()=>t,docs,receipt,month,()=>[t]);
+    let result='ok';
+    try{await service.midnight()}catch(e){if(e.message!=='SYNCING')throw e;result=e.message}
+    return {result,count,suspended:due.filter(v=>v.row.providerStatus==='suspended').length,untouched:due.filter(v=>v.row.nextAt?.toMillis()===t).length};
+  }
+  assert.deepEqual(await run(false),{result:'ok',count:51,suspended:51,untouched:0});
+  assert.deepEqual(await run(true),{result:'SYNCING',count:51,suspended:50,untouched:0});
+});
+
+test('provisioning after a timeout reuses the same external identifier without duplicating a learner',async()=>{
+  const {db,rows}=fixture();rows.set(current,record());
+  const ids=[];let at=clock;
+  const service=makeService(db,{
+    create:async p=>{ids.push(p.externalId);if(ids.length===1)throw new Failure('UNCERTAIN');return {id:7}},
+    enter:async()=>({expiresAt:at+60000})
+  },()=>at);
+  await assert.rejects(service.enter(who,true),/SYNCING/);
+  await assert.rejects(service.enter(who,true),/SYNCING/);
+  assert.equal(ids.length,1);
+  at+=61000;
+  await service.enter(who,true);
+  assert.equal(ids.length,2);assert.ok(ids[0]);assert.equal(ids[0],ids[1]);
+});
+test('uncertain provider cleanup remains traceable, locked and idempotent',async()=>{
+  const {db,rows}=fixture();
+  rows.set('ippoBindings/fixture',{externalId:'a',state:'retry',email:who.email});
+  const service=makeService(db,{},()=>clock);
+  let requests=0;
+  const remove=async()=>{requests++};
+  const result=await service.close(who,remove);
+  assert.equal(result.providerPending,true);
+  const row=rows.get('closureRequests/fixture');
+  assert.ok(row.needsReview);assert.equal(row.externalId,'a');
+  assert.equal(row.email,undefined);
+  await assert.rejects(service.profile(who,{register:true}),/DENIED/);
+  assert.equal((await service.close(who,remove)).requestId,result.requestId);
+  assert.equal(requests,1);
+});
+test('interrupted checkout is recoverable with the original idempotency key',async()=>{
+  const {db,rows}=fixture();const attempts=[];
+  const shop=square(db,{mode:'sandbox',merchant:'shop',location:'L',site:'https://demo.web.app',token:'fixture'},
+    ()=>clock,async(_url,options)=>{
+      attempts.push(JSON.parse(options.body).idempotency_key);
+      if(attempts.length===1)throw new Failure('UNAVAILABLE');
+      return {ok:true,json:async()=>({payment_link:{url:'https://square.link/u/demo',order_id:'O1',id:'link'}})};
+    });
+  await assert.rejects(shop.prepare(who,'2026-12'),/UNAVAILABLE/);
+  assert.equal(await shop.reconcile(who,'2026-12'),'open');
+  await shop.prepare(who,'2026-12');
+  assert.equal(attempts.length,2);assert.equal(attempts[0],attempts[1]);
+  assert.equal(receipt(rows.get(current),clock),null);
+});

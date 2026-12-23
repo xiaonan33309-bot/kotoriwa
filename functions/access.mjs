@@ -27,7 +27,15 @@ function valid(uid) {
   )
     throw new Failure('AUTH');
 }
-export function receipt(r, now) {
+// Synthetic billing must never unlock a production learner.
+export function billingMode(project = process.env.GCLOUD_PROJECT) {
+  if (project === 'kotoriwa-production') return 'production';
+  if (!project || project === 'kotoriwa-staging' || project.startsWith('demo-')) return 'sandbox';
+  return null;
+}
+export function receipt(r, now, project = process.env.GCLOUD_PROJECT) {
+  const mode = billingMode(project);
+  if (!mode || (r?.store === 'square' ? r.mode !== mode : mode === 'production')) return null;
   const [first, end] = bounds(now);
   if (
     !r ||
@@ -54,7 +62,7 @@ export function receipt(r, now) {
     daysInMonth: (end - first) / day,
   };
 }
-export function makeService(db, provider, now = Date.now) {
+export function makeService(db, provider, now = Date.now, removeIdentity) {
   const docs = (uid) => {
     valid(uid);
     return {
@@ -63,7 +71,7 @@ export function makeService(db, provider, now = Date.now) {
       paid: db.doc('memberships/' + uid + '/months/' + month(now())),
     };
   };
-  const { sync, midnight, removePending } = lifecycle(db, provider, now, docs, receipt, month, bounds);
+  const { sync, midnight, removePending } = lifecycle(db, provider, now, docs, receipt, month, bounds, removeIdentity);
   const allowed = (p, r, who) => {
     if (
       !p ||
@@ -103,6 +111,10 @@ export function makeService(db, provider, now = Date.now) {
         profile: { name: record.name, nick: record.nick, email },
         order,
         upcoming,
+        ...(b.data()?.state==='squarePending' ? {pendingPeriod:paid.id} : {}),
+        accessState: order ? 'active' : upcoming ? 'future' :
+          b.data()?.state==='review' ? 'review' :
+          (b.data()?.revoked || b.data()?.state === 'refunded') ? 'revoked' : 'inactive',
         consented: !!record.sharingAt,
         dataConsent: record.dataConsent === true,
         authTime: who.authTime,
@@ -132,7 +144,9 @@ export function makeService(db, provider, now = Date.now) {
         if (who && ticket && millis(current.lastAttempt) + 10000 > now()) throw new Failure('LIMIT');
         if (who && ticket) tx.update(link, attempt);
         return { id: current.learnerId, needsSync: current.providerStatus==='suspended' ||
-          !!current.pending || millis(current.nextAt) <= now() };
+          !!current.pending || millis(current.nextAt) <= now() ||
+          JSON.stringify(current.scope ?? null)!==JSON.stringify(b.data().visibleCourseIds ?? null) ||
+          (current.scope != null && !Array.isArray(current.visible)) };
       }
       const retry = current?.externalId && current.email===p.email &&
         ['syncing','retry'].includes(current.state) && millis(current.claimedAt)+60000<=now();
@@ -140,7 +154,7 @@ export function makeService(db, provider, now = Date.now) {
         throw new Failure(
           current.state === 'conflict'
             ? 'CONFLICT'
-            : current.state === 'syncing'
+            : ['syncing','retry'].includes(current.state)
               ? 'SYNCING'
               : 'REVIEW',
         );
@@ -173,7 +187,7 @@ export function makeService(db, provider, now = Date.now) {
         const old = (await tx.get(link)).data();
         if (old?.claim === claim && old.state === 'syncing') tx.update(link, { state });
       });
-      throw new Failure(state === 'conflict' ? 'CONFLICT' : 'REVIEW');
+      throw new Failure(state === 'conflict' ? 'CONFLICT' : state === 'retry' ? 'SYNCING' : 'REVIEW');
     }
     await db.runTransaction(async (tx) => {
       const old = (await tx.get(link)).data();
@@ -209,6 +223,10 @@ export function makeService(db, provider, now = Date.now) {
       const entry = {
         requestId: id, requestedAt: Timestamp.fromMillis(now()), authPending: true,
         providerPending: b.exists && binding.state !== 'conflict' && binding.providerStatus!=='deleted',
+        ...(b.exists && !binding.learnerId && binding.state !== 'conflict' ? {
+          needsReview:true, reason:'missingLearnerId',
+          ...(binding.externalId ? { externalId:binding.externalId } : {})
+        } : {}),
         ...(binding?.learnerId && binding.providerStatus!=='deleted' ? { learnerId: binding.learnerId } : {}),
       };
       // A non-identifying lock prevents stale tokens and in-flight registrations
@@ -239,19 +257,28 @@ export function makeService(db, provider, now = Date.now) {
     const { id, created, period } = await binding(uid, who, acceptSharing);
     const { profile, paid, link } = docs(uid);
     if (period !== paid.id) throw new Failure('DENIED');
-    async function check() {
+    async function check(final = false) {
       const [a, b, c] = await db.getAll(profile, paid, link);
       allowed(a.data(), b.data(), who);
       if (paid.id !== month(now()) || c.data()?.learnerId !== id || c.data()?.state !== 'enabled' ||
           c.data()?.pending || c.data()?.providerStatus==='suspended')
         throw new Failure('DENIED');
-      return receipt(b.data(), now()).end;
+      const current = receipt(b.data(), now());
+      if (final && a.data().nextPeriod === month(current.end)) {
+        const future = await db.doc('memberships/' + uid + '/months/' + month(current.end)).get();
+        const follow = receipt(future.data(), current.end);
+        // Never extend the viewer across a change in course scope.
+        if (follow && follow.start === current.end &&
+            JSON.stringify(b.data().visibleCourseIds ?? null) === JSON.stringify(future.data()?.visibleCourseIds ?? null))
+          return follow.end;
+      }
+      return current.end;
     }
     // A bound account just passed all three checks in the transaction. Only
     // creation has a network gap before issuance. Always re-check after issuance.
     if (created) await check();
     const ticket = await provider.enter(id,courseId);
-    const until = Math.min(await check(), who.authTime + 30 * day);
+    const until = Math.min(await check(true), who.authTime + 30 * day);
     if (until <= now() || ticket.expiresAt <= now() + 1000) throw new Failure('EXPIRED');
     return { ...ticket, until };
   }
@@ -268,8 +295,25 @@ export function makeService(db, provider, now = Date.now) {
   async function catalog(who, courseId) {
     const { row,scope } = await studyAccess(who);
     const list = await provider.courses();
-    const restricted = row?.visible ?? scope;
-    const courses = restricted ? list.filter(c=>restricted.includes(c.id)) : list;
+    // A pending change must not expose the previous set of courses.
+    const matched = JSON.stringify(row?.scope ?? null) === JSON.stringify(scope);
+    if (row && !matched) throw new Failure('SYNCING');
+    const restricted = scope == null ? null : (row?.visible ?? scope);
+    const allowedIds = restricted && new Set(restricted);
+    if (allowedIds && !row?.visible) {
+      // Before provisioning, infer only ancestors and the descendants of
+      // explicitly selected nodes. An inferred ancestor never grants siblings.
+      const chosen = new Set(scope);
+      const byId = new Map(list.map(c=>[c.id,c]));
+      for (const c of list) {
+        let p = c;
+        for (let level=0; p && level<4; level++,p=byId.get(p.parent)) {
+          if (chosen.has(c.id)) allowedIds.add(p.id);
+          if (chosen.has(p.id)) allowedIds.add(c.id);
+        }
+      }
+    }
+    const courses = allowedIds ? list.filter(c=>allowedIds.has(c.id)) : list;
     if (courseId === undefined) return {courses};
     if (!courses.some(c=>c.id===courseId)) throw new Failure('COURSE');
     const detail=await provider.detail(courseId);

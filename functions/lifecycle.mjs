@@ -7,7 +7,7 @@ const day = 86400000;
 const deferred = e => e instanceof Failure && ['UNCERTAIN','LIMIT','CONFIG'].includes(e.message);
 
 // No client can nominate a learner, change their entitlement, or trigger a batch.
-export function lifecycle(db, provider, now, docs, receipt, month, bounds) {
+export function lifecycle(db, provider, now, docs, receipt, month, bounds, removeIdentity) {
   const links = () => db.collection('ippoBindings');
   const closures = () => db.collection('closureRequests');
   async function removePending(ref, row) {
@@ -36,7 +36,8 @@ export function lifecycle(db, provider, now, docs, receipt, month, bounds) {
       const status = current ? 'active' : 'suspended';
       const next = current ? stamp(current.end) : null;
       const visible = current ? order.visibleCourseIds ?? null : null;
-      const coursesChanged = !!current && JSON.stringify(row.scope ?? null) !== JSON.stringify(visible);
+      const coursesChanged = !!current && (JSON.stringify(row.scope ?? null) !== JSON.stringify(visible) ||
+        (visible !== null && !Array.isArray(row.visible)));
       if (row.pending && row.claimUntil?.toMillis() > t) throw new Failure('SYNCING');
       if (!row.pending && !coursesChanged && (row.providerStatus ?? 'active') === status) {
         if ((row.nextAt?.toMillis() ?? null) !== (next?.toMillis() ?? null))
@@ -129,24 +130,52 @@ export function lifecycle(db, provider, now, docs, receipt, month, bounds) {
       await marker.set({at:stamp(start)});
     }
     let errors = 0;
+    let after;
     for (;;) {
       if (now()-start > 1250000) throw new Failure('SYNCING');
-      const due = await links().where('nextAt','>',stamp(0)).where('nextAt','<=',stamp(start))
-        .orderBy('nextAt').limit(50).get();
+      let query = links().where('nextAt','>',stamp(0)).where('nextAt','<=',stamp(start))
+        .orderBy('nextAt');
+      if (after) query=query.startAfter(after);
+      const due = await query.limit(50).get();
       if (due.empty) break;
       for (const doc of due.docs) {
         const row=doc.data();
-        if (row.state !== 'enabled' || !row.learnerId) {
-          await doc.ref.update({nextAt:null},{lastUpdateTime:doc.updateTime});
-          continue;
-        }
-        try { await sync(doc.id); }
-        catch { errors++; }
+        try {
+          if (row.state !== 'enabled' || !row.learnerId) {
+            await doc.ref.update({nextAt:null},{lastUpdateTime:doc.updateTime});
+            continue;
+          }
+          await sync(doc.id);
+        } catch { errors++; }
       }
-      if (errors) break;
+      // Snapshot cursor includes document ID, so equal timestamps and a
+      // transient failure on any row cannot starve the remaining pages.
+      after=due.docs.at(-1);
+      if (due.docs.length < 50) break;
     }
     for (const doc of (await closures().where('providerPending','==',true).get()).docs) {
-      if (doc.data().learnerId && await removePending(doc.ref,doc.data())) errors++;
+      const r=doc.data();
+      if (r.learnerId) {
+        if (await removePending(doc.ref,r)) errors++;
+      } else if (!r.needsReview) {
+        await doc.ref.update({needsReview:true, reason:'missingLearnerId'});
+      }
+    }
+    // Only the private scheduler may retry identity cleanup. Confirm that the
+    // same deletion request still owns the tombstone before contacting Auth.
+    if (removeIdentity) {
+      for (const doc of (await closures().where('authPending','==',true).get()).docs) {
+        const request=doc.data();
+        const locked=(await docs(doc.id).profile.get()).data();
+        if (!request.requestId || locked?.blocked!==true || locked.closure!==request.requestId) {
+          await doc.ref.update({needsReview:true,reason:'closureMismatch'});
+          continue;
+        }
+        try {
+          await removeIdentity(doc.id);
+          await doc.ref.update({authPending:false,authRemovedAt:stamp(now())});
+        } catch { errors++; }
+      }
     }
     await reconcile(start);
     if (errors) throw new Failure('SYNCING');

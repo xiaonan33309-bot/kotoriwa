@@ -4,14 +4,20 @@
 
 ## 边界
 
-- Firebase Hosting 仅托管 member，使用项目默认 https://PROJECT.web.app 域名。/api 同源重写至东京 kotoriwa。浏览器不连接 Firestore。App 和 H5 共用 Firebase 邮箱链接登录，复制邮件中的验证链接并粘贴到原页面，链接和密码不要发给客服。网页仅在跳转 Square 前暂存短期 ID token，返回时读取并清除，不持久化 refresh token。
+- Firebase Hosting 仅托管 member，使用项目默认 https://PROJECT.web.app 域名。/api 同源重写至东京 kotoriwa。浏览器不连接 Firestore。App 和 H5 共用 Firebase 邮箱链接登录，复制邮件中的验证链接并粘贴到原页面，链接和密码不要发给客服。网页只在当前标签页暂存短期 ID token，刷新页面可继续使用，退出或身份失效时清理。网页不保存 refresh token。
 - npm run build 默认生成学习版联网资源。在测试环境配置 KOTORIWA_PROJECT 和 IPPO_ORIGIN。旧离线预览仍可模拟购买。学习版入口为 scripts/learner.cjs，原生 StoreKit 和客户端支付模块不参与打包。旧实现保存在版本历史，服务器只处理既有苹果交易和通知。
 - App 端无注册、购买、续费或外链导购。仅显示学习入口或访问提示。H5 提供注册、登录、支付、按月查询本人订单及打开 App 的入口。授权 IPPO 共享后进入学习。Web 会员变动沿用已有月份文档触发器及零点对账，不新增常驻服务。
 
 ## 沙盒配置与验收
 
-1. 在独立测试项目的 Secret Manager 配置 SQUARE_ACCESS_TOKEN、SQUARE_SIGNATURE_KEY。参数 SQUARE_MODE=sandbox、SQUARE_LOCATION_ID、SQUARE_MERCHANT_ID 取自同一日本沙盒商户。SQUARE_NOTIFICATION_URL 使用精确完整的 https://asia-northeast1-PROJECT.cloudfunctions.net/kotoriwa/square/webhook，与 Square 登记值逐字一致。保留既有 Firebase 和 IPPO 参数，禁止把凭据提交 Git 或放进前端。生产模式默认禁止在测试项目运行。
-2. Square 配置 payment.created、payment.updated、refund.created、refund.updated。所需能力包括创建 Checkout 链接、读取付款与退款。确认商户无额外服务费、折扣或自动加税。签名通过后查询 Square 最新 Payment，按商户、门店、订单、币种、实付总额和状态核验。回跳页面只读会员资料。缺少签名或上游查询失败不会开通。
+1. 学习版单独运行时不启用 KOTORIWA_ENABLE_SQUARE，不要求 Square 密钥，支付入口和回调关闭。需要接入会员网页时，部署参数和运行环境都要配置 KOTORIWA_ENABLE_SQUARE=true 并重新部署网关。在独立测试项目的 Secret Manager 配置 SQUARE_ACCESS_TOKEN、SQUARE_SIGNATURE_KEY。参数 SQUARE_MODE=sandbox、SQUARE_LOCATION_ID、SQUARE_MERCHANT_ID 取自同一日本沙盒商户。SQUARE_NOTIFICATION_URL 使用精确完整的 https://asia-northeast1-PROJECT.cloudfunctions.net/kotoriwa/square/webhook，与 Square 登记值逐字一致。保留既有 Firebase 和 IPPO 参数，禁止把凭据提交 Git 或放进前端。生产模式默认禁止在测试项目运行。
+2. Square 配置 payment.created、payment.updated、refund.created、refund.updated。所需能力包括创建与关闭 Checkout 链接、查询订单、付款与退款。确认商户无额外服务费、折扣或自动加税。签名通过后查询 Square 最新 Payment，按商户、门店、订单、币种、实付总额和状态核验。回跳或显式刷新时按当前用户和待支付月份补查订单，再向 Square 核对实际付款。缺少签名或上游查询失败不会开通。
 3. 经授权后才部署 Hosting、Functions 并在沙盒走注册、登录、当月购买、下月续费、同月重复点击、取消返回、退款及跨月。检查手机登录和 IPPO 访问。不得将模拟回调测试视为真实支付验收。
-4. 对账检查 squareOrders、squarePayments、memberships/{uid}/months/{period}。待付款链接复用同一幂等键。跨月过期付款、金额异常或部分退款标记 review，人工核实后处理退款。旧链接失效时先核对 Square 订单并作废链接，再解除相应待付款锁。不得直接将 pending 改成 paid。争议、漏通知和手工退款需核对 Square 对账单。
-5. 正式发布前确认商家披露、退款条件、隐私文本与日本区商店适用政策。实际生产项目 ID 未定，启用前需审核 functions/index.mjs 的明确项目限制。
+4. 对账检查 squareOrders、squarePayments、memberships/{uid}/months/{period}。待付款链接复用同一幂等键。跨月过期付款、金额异常或部分退款标记 review，人工核实后处理退款。失败或取消后核对订单状态和其他尝试，仅在确认旧链接已作废后解除该月待付款锁。创建超时须使用原幂等键。终态交易在同月重新下单时归档至 memberships/{uid}/history，订单页面按月合并小批量读取。不得直接将 pending 改成 paid。争议、漏通知和手工退款需核对 Square 对账单。
+5. 正式发布前确认商家披露、退款条件、隐私文本与日本区商店适用政策。实际生产项目 ID 未定，启用前需核对 functions/index.mjs 和 functions/access.mjs 的显式项目限制。沙盒凭据仅用于 demo 项目和 kotoriwa-staging。生产标识仅预留 kotoriwa-production，不能据此推定项目已建成。
+
+## 运维核对
+
+- 仅私有定时任务使用专用服务账号重试身份删除。部署前验证该身份可删除 Firebase Auth 用户，公开网关只允许本人近期登录后操作。删除队列遇到缺失学员号或不匹配的锁，标记人工核查，禁止按邮箱推断学员归属。
+- 服务保持最少实例 0、最多实例 1。每天日本时间零点按 50 条分页处理，失败项按记录延后。关注超时、未处理项及人工复核队列。账单和重复回调只按已验证的支付状态处理。
+- 手机密钥存储、实际邮件、跨应用返回、后台退款和真实商户账单需在专用测试环境验证。安卓长期签名、苹果审核身份、运营者及退款披露需在发布前落实。

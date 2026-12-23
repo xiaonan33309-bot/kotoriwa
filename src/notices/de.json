@@ -5,11 +5,11 @@
   "updated": "Stand",
   "contact": "Kontakt",
   "web": "Im Browser öffnen",
-  "intro": "MBTIX Co., Ltd. betreibt Kotoriwa (ことりわ), eine App zum Japanischlernen für iOS und Android. Diese Erklärung gilt für die Registrierung, die Mitgliedschaft und die Verbindung mit IPPO.",
+  "intro": "MBTIX Co., Ltd. betreibt Kotoriwa (ことりわ), eine App zum Japanischlernen für iOS und Android. Diese Erklärung gilt für die Registrierung, die Mitgliedschaft und die Verbindung mit IPPO. Diese Erklärung gilt auch für die Website zur Registrierung und Kontoverwaltung.",
   "sections": [
     [
       "Konto und Anmeldung",
-      "Zur Identitätsprüfung und Kontoverwaltung verwenden wir deine E-Mail-Adresse, deinen Vornamen, Anzeigenamen und deine Nutzer-ID sowie die Zeitpunkte der Registrierung und Anmeldung und den Nachweis deiner Einwilligung. Anmeldemails erhältst du in der gewählten Sprache. Die Spracheinstellung bleibt auf dem Gerät und die Anmeldedaten im Arbeitsspeicher der App."
+      "Zur Identitätsprüfung und Kontoverwaltung verwenden wir deine E-Mail-Adresse, deinen Vornamen, Anzeigenamen und deine Nutzer-ID sowie die Zeitpunkte der Registrierung und Anmeldung und den Nachweis deiner Einwilligung. Anmeldemails erhältst du in der gewählten Sprache. Die Spracheinstellung bleibt auf dem Gerät. Die App speichert die Daten zur Sitzungsverlängerung und das Ablaufdatum geschützt auf dem Gerät. Sie gelten höchstens 30 Tage und werden bei der Abmeldung gelöscht. Die Mitgliederseite speichert vorübergehend einen Anmeldenachweis im aktuellen Tab."
     ],
     [
       "Mitgliedschaft und Zahlungen",
@@ -43,7 +43,7 @@
     ],
     [
       "IPPO öffnet sich nicht",
-      "Prüfe den gebuchten Monat, das Ablaufdatum und die Einwilligung zur Datenweitergabe an IPPO. Kaufe bei erfolgter Zahlung nicht erneut. Teile uns Zeitpunkt und Fehlermeldung mit."
+      "Melde dich mit deiner registrierten E-Mail-Adresse an und prüfe deinen Zugang auf der Lernseite erneut. Für die Verbindung mit IPPO ist deine Zustimmung erforderlich. Nenne uns bei Problemen bitte die Uhrzeit und die angezeigte Meldung."
     ],
     [
       "Konto löschen oder Einwilligung widerrufen",

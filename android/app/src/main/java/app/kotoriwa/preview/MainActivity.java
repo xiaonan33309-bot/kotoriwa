@@ -24,6 +24,11 @@ import java.util.regex.Pattern;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
+import android.util.Base64;
+import android.security.keystore.KeyProperties;
+import javax.crypto.Cipher;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
 import android.webkit.ValueCallback;
@@ -37,6 +42,67 @@ public final class MainActivity extends Activity {
     private long deadline;
     private ValueCallback<Uri[]> attachment;
     private static final int PICK_ATTACHMENT = 700;
+
+    private WebMessagePort sessionPort;
+    private static final String LOCAL_ORIGIN = "https://kotoriwa.invalid/";
+    private static final String SESSION_ID = "learner-v1";
+
+    // Only the bundled document receives this port. The IPPO WebView is separate.
+    private void attachSession(WebView view, String url) {
+        if (view != client || providerHost == null || !LOCAL_ORIGIN.equals(url)) return;
+        if (sessionPort != null) sessionPort.close();
+        WebMessagePort[] ports = client.createWebMessageChannel();
+        sessionPort = ports[0];
+        sessionPort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            @Override public void onMessage(WebMessagePort port, WebMessage message) {
+                String value = message.getData();
+                if (port != sessionPort || client == null || !LOCAL_ORIGIN.equals(client.getUrl())
+                        || value == null || value.length() > 8192) return;
+                android.content.SharedPreferences prefs = getSharedPreferences("session", MODE_PRIVATE);
+                if (value.isEmpty()) { prefs.edit().remove(SESSION_ID).commit(); return; }
+                try { prefs.edit().putString(SESSION_ID, seal(value)).commit(); }
+                catch (Exception unavailable) { prefs.edit().remove(SESSION_ID).commit(); }
+            }
+        });
+        String payload = "";
+        String saved = getSharedPreferences("session", MODE_PRIVATE).getString(SESSION_ID, null);
+        if (saved != null) {
+            try { payload = unseal(saved); }
+            catch (Exception unavailable) {
+                getSharedPreferences("session", MODE_PRIVATE).edit().remove(SESSION_ID).apply();
+            }
+        }
+        client.postWebMessage(new WebMessage(payload, new WebMessagePort[]{ports[1]}), Uri.parse(LOCAL_ORIGIN));
+    }
+
+    private javax.crypto.SecretKey key(boolean create) throws Exception {
+        java.security.KeyStore vault = java.security.KeyStore.getInstance("AndroidKeyStore");
+        vault.load(null);
+        if (vault.containsAlias(SESSION_ID)) return (javax.crypto.SecretKey) vault.getKey(SESSION_ID, null);
+        if (!create) throw new java.security.KeyStoreException();
+        javax.crypto.KeyGenerator generator = javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore");
+        generator.init(new android.security.keystore.KeyGenParameterSpec.Builder(SESSION_ID,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
+        return generator.generateKey();
+    }
+
+    private String seal(String text) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key(true));
+        return Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP) + "." +
+                Base64.encodeToString(cipher.doFinal(text.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
+    }
+
+    private String unseal(String text) throws Exception {
+        int split = text.indexOf('.');
+        byte[] iv = Base64.decode(text.substring(0,split),Base64.NO_WRAP);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key(false),new javax.crypto.spec.GCMParameterSpec(128,iv));
+        return new String(cipher.doFinal(Base64.decode(text.substring(split+1),Base64.NO_WRAP)),StandardCharsets.UTF_8);
+    }
+
 
     @Override
     @SuppressLint("SetJavaScriptEnabled")
@@ -77,6 +143,7 @@ public final class MainActivity extends Activity {
         settings.setBlockNetworkLoads(providerHost == null);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         client.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) { attachSession(view, url); }
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -226,6 +293,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (viewer != null) viewer.dismiss();
+        if (sessionPort != null) { sessionPort.close(); sessionPort = null; }
         client.destroy();
         client = null;
         super.onDestroy();

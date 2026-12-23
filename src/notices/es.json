@@ -5,11 +5,11 @@
   "updated": "Última actualización",
   "contact": "Contacto",
   "web": "Abrir en el navegador",
-  "intro": "MBTIX Co., Ltd. gestiona Kotoriwa (ことりわ), una aplicación para aprender japonés en iOS y Android. Esta política cubre el registro, la gestión de la membresía y la conexión con IPPO.",
+  "intro": "MBTIX Co., Ltd. gestiona Kotoriwa (ことりわ), una aplicación para aprender japonés en iOS y Android. Esta política cubre el registro, la gestión de la membresía y la conexión con IPPO. Esta política también cubre el sitio de registro y gestión de cuentas.",
   "sections": [
     [
       "Cuenta e inicio de sesión",
-      "Para verificar tu identidad y gestionar tu cuenta usamos tu correo electrónico, nombre de pila, nombre visible, identificador, fechas de registro y acceso, y el registro de tu consentimiento. Usamos tu idioma en los mensajes de acceso. La preferencia de idioma se guarda en tu dispositivo y las credenciales en la memoria de la aplicación."
+      "Para verificar tu identidad y gestionar tu cuenta usamos tu correo electrónico, nombre de pila, nombre visible, identificador, fechas de registro y acceso, y el registro de tu consentimiento. Usamos tu idioma en los mensajes de acceso. El idioma se guarda en el dispositivo. La aplicación guarda de forma segura los datos de renovación y el vencimiento de la sesión. Su validez máxima es de 30 días y se borran al cerrar sesión. El sitio de miembros conserva una credencial temporal en la pestaña actual."
     ],
     [
       "Membresía y pagos",
@@ -43,7 +43,7 @@
     ],
     [
       "No puedo abrir IPPO",
-      "Comprueba el mes, la fecha de vencimiento y el consentimiento para compartir datos con IPPO. Si ya pagaste, evita repetir la compra. Envíanos la hora y el mensaje de error."
+      "Inicia sesión con tu correo registrado y comprueba el acceso en la pantalla de estudio. La conexión con IPPO requiere tu consentimiento. Si el problema persiste, indícanos cuándo ocurrió y qué mensaje viste."
     ],
     [
       "Eliminar la cuenta o retirar el consentimiento",

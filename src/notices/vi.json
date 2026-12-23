@@ -5,11 +5,11 @@
   "updated": "Cập nhật lần cuối",
   "contact": "Liên hệ",
   "web": "Mở trong trình duyệt",
-  "intro": "MBTIX Co., Ltd. vận hành ứng dụng học tiếng Nhật Kotoriwa (ことりわ) trên iOS và Android. Chính sách này áp dụng cho việc đăng ký, quản lý gói thành viên và kết nối với IPPO.",
+  "intro": "MBTIX Co., Ltd. vận hành ứng dụng học tiếng Nhật Kotoriwa (ことりわ) trên iOS và Android. Chính sách này áp dụng cho việc đăng ký, quản lý gói thành viên và kết nối với IPPO. Chính sách cũng áp dụng cho trang web đăng ký và quản lý tài khoản thành viên.",
   "sections": [
     [
       "Tài khoản và đăng nhập",
-      "Chúng tôi dùng email, tên gọi, tên hiển thị, mã người dùng, thời điểm đăng ký và đăng nhập cùng lịch sử đồng ý để xác thực và quản lý tài khoản. Ngôn ngữ được chọn dùng cho email đăng nhập và được lưu trên thiết bị. Ứng dụng giữ thông tin đăng nhập trong bộ nhớ tạm."
+      "Chúng tôi dùng email, tên gọi, tên hiển thị, mã người dùng, thời điểm đăng ký và đăng nhập cùng lịch sử đồng ý để xác thực và quản lý tài khoản. Ngôn ngữ được chọn dùng cho email đăng nhập và được lưu trên thiết bị. Thiết bị lưu ngôn ngữ đã chọn. Ứng dụng bảo vệ thông tin gia hạn phiên và thời hạn trên thiết bị trong tối đa 30 ngày, rồi xóa khi bạn đăng xuất. Trang thành viên tạm lưu thông tin đăng nhập trong thẻ hiện tại."
     ],
     [
       "Gói thành viên và thanh toán",
@@ -43,7 +43,7 @@
     ],
     [
       "Không mở được IPPO",
-      "Kiểm tra tháng, hạn sử dụng và việc đồng ý chia sẻ với IPPO. Nếu đã trả tiền, vui lòng không mua lại. Hãy gửi thời điểm và nội dung lỗi."
+      "Đăng nhập bằng email đã đăng ký và kiểm tra lại quyền học. Bạn cần đồng ý trước khi kết nối với IPPO. Nếu vẫn không mở được, hãy cho chúng tôi biết thời điểm và thông báo trên màn hình."
     ],
     [
       "Xóa tài khoản hoặc rút lại sự đồng ý",

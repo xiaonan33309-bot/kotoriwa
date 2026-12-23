@@ -82,9 +82,9 @@ export function burstFilter(now = Date.now) {
 }
 // Learning clients only need server-verified intervals. Web account responses stay unchanged.
 export function learningView(value) {
-  const {profile,authTime,consented,dataConsent,order,upcoming}=value;
+  const {profile,authTime,consented,dataConsent,order,upcoming,accessState}=value;
   const windows=[order,upcoming].filter(Boolean).map(({start,end})=>({start,end}));
-  return {profile,authTime,consented,dataConsent,windows};
+  return {profile,authTime,consented,dataConsent,windows,...(accessState ? {accessState} : {})};
 }
 export function gateway({ db, auth, identity, service, store, checkout, now = Date.now, burst = burstFilter(now) }) {
   const principal = async (token) => {
@@ -148,7 +148,8 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
     const who = await principal(refreshed?.idToken ?? token);
     burst(action, who.uid, action==='course'?30:6);
     if (action === 'close') {
-      if (data.confirm !== 'DELETE' || Object.keys(data).some(k => !['confirm', 'refreshToken'].includes(k)))
+      if (data.confirm !== 'DELETE' || (data.audience !== undefined && data.audience !== 'learner') ||
+          Object.keys(data).some(k => !['confirm','refreshToken','audience'].includes(k)))
         throw new Failure('ACTION');
       if (now() - who.authTime > 300000 || who.authTime > now() + 30000) throw new Failure('AUTH');
       return service.close(who, () => identity.remove(refreshed?.idToken ?? token));
@@ -156,18 +157,26 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
     if(action==='orders'){
       const profile=(await db.doc('profiles/'+who.uid).get()).data();
       if(!profile||profile.blocked||profile.closure||profile.email!==who.email)throw new Failure('DENIED');
-      if(data.before!==undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(data.before))throw new Failure('ACTION');
-      // Only the authenticated owner's monthly ledger. Never return a checkout URL or an intent.
-      let q=db.collection('memberships/'+who.uid+'/months').orderBy('__name__','desc');
-      if(data.before)q=q.startAfter(data.before);
+      if(data.before!==undefined && !/^\d{4}-(0[1-9]|1[0-2])(?:\.\d{13}\.[A-Za-z0-9_-]{1,128})?$/.test(data.before))throw new Failure('ACTION');
+      const prefix='memberships/'+who.uid+'/';
+      let q=db.collection(prefix+'months').orderBy('__name__','desc');
+      if(data.before)q=q.startAfter(data.before.slice(0,7));
       const rows=await q.limit(13).get();
-      const items=rows.docs.slice(0,12).map(doc=>{
+      const all=rows.docs.map(doc=>({doc,key:doc.id+'~'}));
+      if(profile.hasOrderHistory){
+        let past=db.collection(prefix+'history').orderBy('__name__','desc');
+        if(data.before)past=past.startAfter(data.before.includes('.')?data.before:data.before+'~');
+        const archived=await past.limit(13).get();
+        all.push(...archived.docs.map(doc=>({doc,key:doc.id})));
+        all.sort((a,b)=>a.key>b.key?-1:a.key<b.key?1:0);
+      }
+      const items=all.slice(0,12).map(({doc})=>{
         const row=doc.data();
-        return {period:doc.id,ref:row.orderId??row.squareOrder??'',state:row.state,
+        return {period:doc.id.slice(0,7),ref:row.orderId??row.squareOrder??'',state:row.state,
           yen:row.amountJPY??(row.state==='squarePending'?1000:null),
           timestamp:row.paidAt?.toMillis()??row.startedAt?.toMillis()??null};
       });
-      return {items,before:rows.size>12?items.at(-1).period:null};
+      return {items,before:all.length>12?all[11].doc.id:null};
     }
     if(action==='squareCheckout'){
       if(!checkout || data.accept!==true) throw new Failure('ACTION');
@@ -184,7 +193,12 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
     let result;
     switch(action) {
       case 'profile':
-        result=await service.profile(who);
+        {
+          const state = data.audience!=='learner' && data.reconcile && checkout
+            ? await checkout().reconcile(who,data.reconcile) : null;
+          result=await service.profile(who);
+          if (state) result.checkoutState=state;
+        }
         if(data.audience==='learner') result=learningView(result);
         break;
       case 'courses': result=await service.catalog(who); break;

@@ -73,6 +73,12 @@ export function ippo({ origin, token, request = fetch, now = Date.now }) {
     } catch {
       throw new Failure('UNCERTAIN');
     }
+    if (res.status === 404 && path.startsWith('/api/courses/')) { cache.clear(); throw new Failure('COURSE'); }
+    if (res.status === 400 && path === '/api/sso/tickets' && body?.course_id) {
+      cache.clear();
+      throw new Failure('COURSE');
+    }
+    if (res.status === 409 && path.endsWith('/status')) throw new Failure('REVIEW');
     if (res.status !== 200)
       throw new Failure(
         {

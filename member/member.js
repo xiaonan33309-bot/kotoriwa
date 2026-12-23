@@ -1,4 +1,4 @@
-import { languages,portal } from './labels.js';
+import { languages,portal,appHint } from './labels.js';
 const tax={ja:'税込',zh:'含税',en:'Tax included',ko:'세금 포함',vi:'Đã gồm thuế',bn:'করসহ',th:'รวมภาษี',es:'Impuestos incluidos',de:'inkl. MwSt.'};
 const $=id=>document.getElementById(id);
 const form=$('panel'), status=$('status'), picker=$('lang');
@@ -9,8 +9,15 @@ let orders, links;
 let t, busy=false, user, details, chosen, screen='login';
 let token=sessionStorage.getItem('session')||'';
 const returning=new URLSearchParams(location.search).has('return');
-const expected=sessionStorage.getItem('period');
-sessionStorage.removeItem('period');
+let expected=sessionStorage.getItem('period');
+let openCheck;
+$('open').addEventListener('click',()=>{
+  clearTimeout(openCheck);
+  openCheck=setTimeout(()=>{if(!document.hidden)$('app-hint').textContent=appHint[locale]},1600);
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){clearTimeout(openCheck);$('app-hint').textContent=''}
+});
 history.replaceState(null,'','/');
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 picker.add(new Option('Auto',''));
@@ -19,10 +26,15 @@ picker.value=pref===locale?locale:'';
 picker.onchange=()=>{
   localStorage.setItem('lang',picker.value);
   locale=picker.value||auto;
+  const keep=['email','name','nick'].map(k=>[k,form.elements.namedItem(k)?.value]);
   render(screen);
+  for(const [key,value] of keep)if(value!==undefined && form.elements.namedItem(key))form.elements.namedItem(key).value=value;
+  // A translated agreement is deliberately left unchecked.
+  $('app-hint').textContent='';
 };
 function reset(){
-  token=''; user=details=chosen=orders=undefined;
+  token=''; user=details=chosen=orders=expected=undefined;
+  sessionStorage.removeItem('period');
   sessionStorage.removeItem('session');
   render('login');
 }
@@ -48,7 +60,7 @@ function readCode(raw){
   } catch { /* malformed or incomplete email URL */ }
   throw Error('LINK');
 }
-const field=(name,label,type='text',autocomplete='off')=>'<label>'+t[label]+'<input required maxlength="'+(type==='url'?8192:type==='email'?254:40)+'" name="'+name+'" type="'+type+'" autocomplete="'+autocomplete+'"></label>';
+const field=(name,label,type='text',autocomplete='off')=>'<label>'+t[label]+'<input required maxlength="'+(type==='password'?8192:type==='email'?254:40)+'" name="'+name+'" type="'+type+'" autocomplete="'+autocomplete+'"></label>';
 const button=(id,action)=>'<button type="button" data-action="'+action+'">'+t[id]+'</button>';
 const submit=id=>'<button type="submit">'+t[id]+'</button>';
 const agree=id=>'<label><input name="consent" required type="checkbox">'+t[id]+'</label>';
@@ -58,14 +70,14 @@ function months(){
     const y=d.getUTCFullYear(),m=d.getUTCMonth()+i;
     const day=(month,n)=>new Date(Date.UTC(y,month,n)).toISOString().slice(0,10);
     const period=day(m,1).slice(0,7);
-    const paid=[user.order,user.upcoming].find(x=>x?.period===period);
+    const paid=[user?.order,user?.upcoming].find(x=>x?.period===period);
     const start=paid?new Date(paid.start+32400000).toISOString().slice(0,10):day(m,i?1:d.getUTCDate());
-    return {period,yen:paid?.yen,paid:!!paid,dates:start+' – '+day(m+1,0)+' JST',i};
+    return {period,pending:!paid&&expected===period,yen:paid?.yen,paid:!!paid,dates:start+' – '+day(m+1,0)+' JST',i};
   });
 }
 function card(m,review=false){
   return '<section class="'+(m.paid?'active':'')+'"><div class="between"><b>'+t[14+m.i]+'</b><b>¥'+(m.yen===2000?'2,000':'1,000')+' <small>'+tax[locale]+'</small></b></div><p>'+m.dates+'</p>'+
-   (m.paid?'<b>'+t[16]+'</b>':review?'':button(m.i&&user.order?25:18,'select'+m.i))+'</section>';
+   (m.paid?'<b>'+t[16]+'</b>':m.pending?'<b role="status">'+links[5]+'</b>':review?'':button(m.i&&user.order?25:18,'select'+m.i))+'</section>';
 }
 function render(view){
   links=portal[locale].split('|');
@@ -78,15 +90,16 @@ function render(view){
   $('privacy').textContent=t[11];
   $('privacy').href='https://xiaonan33309-bot.github.io/kotoriwa/privacy/'+(locale==='ja'?'':locale+'/');
   screen=view;
-  status.textContent='';
+  form.dataset.screen=view;
+  status.textContent=view==='account'&&expected?t[21]:'';
   const head=i=>'<div class="tag">'+t[1]+'</div><h1>'+t[i]+'</h1>';
   const register=view==='register';
   if(view==='login'||register)
     form.innerHTML=head(register?3:2)+field('email',4,'email','email')+
-      (register?field('name',5,'text','name')+field('nick',6,'text','nickname')+agree(12):'')+
+      (register?field('name',5,'text','given-name')+field('nick',6,'text','nickname')+agree(12):'')+
       submit(7)+button(register?2:3,register?'login':'register');
   if(view==='verify')
-    form.innerHTML=head(9)+'<p>'+esc(details.email)+'</p>'+field('link',8,'url')+submit(9)+button(10,details.register?'register':'login');
+    form.innerHTML=head(9)+'<p>'+esc(details.email)+'</p>'+field('link',8,'password')+submit(9)+button(10,details.register?'register':'login');
   if(view==='orders'){
     const states={paid:t[16],refunded:links[4],pending:links[3],squarePending:links[3],cancelled:links[9]};
     form.innerHTML='<h1>'+links[0]+'</h1>'+(orders.items.map(row=>{
@@ -103,9 +116,17 @@ function render(view){
     form.innerHTML=head(18)+'<p>'+esc(user.profile.email)+'</p>'+card(chosen,true)+'<p>'+t[17]+'</p>'+
       '<p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">特定商取引法に基づく表記</a>'+agree(23)+submit(19)+button(10,'account');
 }
-async function refresh(){
-  user=await api('profile');
+async function refresh(manual=false){
+  const probe=expected||user?.pendingPeriod;
+  const period=months().some(m=>m.period===probe)?probe:undefined;
+  user=await api('profile',period?{reconcile:period}:{});
+  const active=!!period && months().some(m=>m.period===period&&m.paid);
+  if(probe && (active||!period||(manual&&user.checkoutState==='open')||user.checkoutState==='cancelled'||user.checkoutState==='empty')){
+    expected=undefined;sessionStorage.removeItem('period');
+  }
+  if(!probe && user.pendingPeriod)expected=user.pendingPeriod;
   render('account');
+  if(probe)status.textContent=active?t[16]:user.checkoutState==='cancelled'?links[9]:!expected?'':t[21];
 }
 async function run(fn){
   if(busy)return;
@@ -123,14 +144,14 @@ form.onclick=e=>{
   if(!a)return;
   run(async()=>{
     if(a==='logout')return reset();
-    if(a==='refresh')return refresh();
+    if(a==='refresh')return refresh(true);
     if(a==='orders'||a==='more'){
       orders=await api('orders',a==='more'?{before:orders.before}:{});
       return render('orders');
     }
     if(a.startsWith('select')){
       chosen=months()[Number(a.at(-1))];
-      if(!chosen.paid)render('review');
+      if(!chosen.paid&&!chosen.pending)render('review');
       return;
     }
     render(a);
@@ -148,7 +169,10 @@ form.onsubmit=e=>{
     }else if(screen==='verify'){
       const result=await api('verify',{...details,code:readCode(values.link)});
       token=result.idToken;
-      user={profile:result.profile,order:result.order,upcoming:result.upcoming};
+      sessionStorage.setItem('session',token);
+      user={profile:result.profile,order:result.order,upcoming:result.upcoming,pendingPeriod:result.pendingPeriod};
+      expected=result.pendingPeriod;
+      sessionStorage.removeItem('period');
       details=undefined;
       render('account');
     }else if(screen==='review'){
@@ -157,7 +181,8 @@ form.onsubmit=e=>{
       const u=new URL(result.url);
       if(u.protocol!=='https:'||u.port||u.username||u.password||
          !['square.link','sandbox.square.link','checkout.square.site','checkout.squareupsandbox.com'].includes(u.hostname))throw Error();
-      sessionStorage.setItem('period',chosen.period);
+      expected=chosen.period;
+      sessionStorage.setItem('period',expected);
       sessionStorage.setItem('session',token);
       location.assign(u.href);
     }
@@ -165,5 +190,5 @@ form.onsubmit=e=>{
 };
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 render('login');
-sessionStorage.removeItem('session');
-if(token)run(async()=>{await refresh();if(returning)status.textContent=months().some(m=>m.period===expected && m.paid)?t[16]:t[21]});
+if(token)run(async()=>{try{await refresh()}catch(e){reset();throw e}});
+else if(returning)status.textContent=t[21];

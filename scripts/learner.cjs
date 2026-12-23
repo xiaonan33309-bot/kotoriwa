@@ -4,7 +4,7 @@ const {brandLogo,ic}=require("./graphics");
 const {directory}=require("./ui/directory");
 const {privacyText}=require("./ui/privacy");
 const {escapeText:esc}=require("./safe-text");
-const {accessMessage,missingAccount}=require("./access-copy");
+const {accessMessage,missingAccount,accessHints}=require("./access-copy");
 const {supportEmail}=require("./notices/index");
 const cfg=document.querySelector('meta[name="kotoriwa-cloud"]');
 const project=cfg.dataset.project, origin=cfg.content;
@@ -13,6 +13,52 @@ const host=document.getElementById('app'),lang=new Language(),T=lang.t;
 const fresh=()=>({shared:false,consent:false,status:'ready',courses:[],details:new Map(),results:null});
 let live=fresh(), email='', profile, token='', refresh='', renewAt=0, until=0, deadline=0, timer, cacheUntil=0;
 let current={page:'A01'},history=[],busy=false,epoch=0;
+let port, queuedSave, accessState='inactive', activationAt=0;
+const vault=window.webkit?.messageHandlers?.kotoriwaSession;
+function remember(){
+  const value=refresh&&deadline>Date.now()?JSON.stringify({project,refresh,deadline}):'';
+  try{
+    if(vault)Promise.resolve(vault.postMessage(value)).catch(()=>{});
+    else if(port)port.postMessage(value);
+    else queuedSave=value;
+  }catch{/* A locked device can still run the current in-memory session. */}
+}
+async function restore(value){
+  if(!value||token||busy||current.page!=='A01')return;
+  let saved;
+  try{saved=JSON.parse(value)}catch{return remember()}
+  if(saved?.project!==project||typeof saved.refresh!=='string'||!saved.refresh||saved.refresh.length>4096||
+      !Number.isFinite(saved.deadline)||saved.deadline<=Date.now())return remember();
+  busy=true;host.setAttribute('aria-busy','true');
+  refresh=saved.refresh;deadline=saved.deadline;renewAt=0;
+  try{
+    const response=await api('profile');
+    snapshot(response);
+  }catch(e){
+    token=refresh='';deadline=0;
+    if(['AUTH','REGISTER','DENIED'].includes(e.message))remember();
+    else message(T('unavailable'));
+  }finally{busy=false;host.removeAttribute('aria-busy')}
+}
+function connectVault(){
+  if(vault){
+    Promise.resolve(vault.postMessage('read')).then(restore).catch(()=>{});
+    return;
+  }
+  window.addEventListener('message',e=>{
+    if(!e.isTrusted||e.source||port||e.ports.length!==1||typeof e.data!=='string')return;
+    port=e.ports[0];
+    if(queuedSave!==undefined){port.postMessage(queuedSave);queuedSave=undefined}
+    else void restore(e.data);
+  });
+}
+async function checkActivation(){
+  if(busy||!activationAt||Date.now()<activationAt)return;
+  activationAt=0;busy=true;
+  try{snapshot(await api('profile'))}
+  catch(e){if(e.message==='AUTH')clear('S02');else message(T('retrylater'))}
+  finally{busy=false}
+}
 const active=()=>!!token && Date.now()<until && Date.now()<deadline;
 const home=()=>!token?'A01':active()?'H01':'H02';
 const act=(label,key,cls='primary',icon='')=>'<button type="button" data-go="'+key+'" class="'+cls+'">'+T(label)+(icon?ic(icon,18):'')+'</button>';
@@ -22,7 +68,7 @@ const panel=(...a)=>'<div class="panel">'+a.join('')+'</div>';
 const head=(a,b)=>'<div class="head"><h1>'+T(a)+'</h1>'+(b?'<p class="sub">'+T(b)+'</p>':'')+'</div>';
 const note=k=>'<div class="note">'+ic('info',18)+'<span>'+T(k)+'</span></div>';
 const item=(a,k,i)=>'<button class="item" data-go="'+k+'">'+ic(i,20)+'<b class="fill">'+T(a)+'</b>'+ic('right',17)+'</button>';
-const input=(a,k,type,value='')=>'<label class="field">'+T(a)+'<input autocomplete="off" autocapitalize="none" spellcheck="false" name="'+k+'" maxlength="'+(type==='email'?254:4096)+'" type="'+type+'" value="'+esc(value)+'"></label>';
+const input=(a,k,type,value='')=>'<label class="field">'+T(a)+'<input enterkeyhint="go" autocomplete="off" autocapitalize="none" spellcheck="false" name="'+k+'" maxlength="'+(type==='email'?254:4096)+'" type="'+type+'" value="'+esc(value)+'"></label>';
 const count=n=>lang.number(n);
 function page(id){
   switch(id){
@@ -37,7 +83,8 @@ function page(id){
       '<div class="gap"></div>'+item('shortcourse','liveCatalog','book')+item('stats','liveStats','clock');
     case 'H02':{
       const [title,hint,retry]=accessMessage[lang.current];
-      return head(title,hint)+actions(act(retry,'recheck'),act('contact','U11','alt'),act('logout','D01','bare'));
+      const reason=accessHints[lang.current][({future:0,revoked:1,denied:2,review:3})[accessState]??4];
+      return head(title)+'<p class="access-hint">'+esc(reason)+'</p>'+actions(act(retry,'recheck'),act('contact','U11','alt'),act('logout','D01','bare'));
     }
     case 'U01':return head('me')+panel(pair('name',esc(profile.name)),pair('nick',esc(profile.nick)),pair('email',esc(profile.email)))+
       item('lang','A06','lang')+item('contact','U11','mail')+item('privacy','U12','shield')+act('logout','D01','bare red');
@@ -64,8 +111,9 @@ function render(){
   if(dialog){
     const [title,body,yes,go]=current.page==='D05'?['shareTitle','share','agreeip','accept']:
       current.page==='D01'?['logout','logouthelp','logout','logout']:['askDelete','closeImpact','deleteAction','closeAccount'];
-    modal='<div class="veil"><div class="dialog" role="dialog" aria-modal="true" tabindex="-1">'+head(title,body)+
-      (current.page==='D02'?note('freshAuth'):'')+actions(act(yes,go,current.page==='D02'?'primary danger':'primary'),act('cancel','back','alt'))+'</div></div>';
+    modal='<div class="veil"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-heading" tabindex="-1"><div class="modal-copy">'+
+      head(title,body).replace('<h1>','<h1 id="dialog-heading">')+
+      (current.page==='D02'?note('freshAuth'):'')+'</div>'+actions(act(yes,go,current.page==='D02'?'primary danger':'primary'),act('cancel','back','alt'))+'</div></div>';
   }
   document.documentElement.lang=lang.code;document.title=lang.appName;
   const bg=dialog?'<div inert style="display:contents">':'';
@@ -78,7 +126,7 @@ function render(){
 function message(label){
   host.querySelector('[role=alert]')?.remove();
   const el=document.createElement('p');el.setAttribute('role','alert');el.className='error';el.textContent=label;
-  (host.querySelector('.dialog')||host.querySelector('.view')).append(el);
+  (host.querySelector('.modal-copy')||host.querySelector('.view')).append(el);
   el.scrollIntoView({block:'nearest'});
 }
 function go(page,extra={},reset=false){
@@ -88,13 +136,16 @@ function go(page,extra={},reset=false){
 }
 function clear(id='A01'){
   epoch++;clearTimeout(timer);token=refresh=email='';profile=undefined;
-  live=fresh();deadline=until=cacheUntil=0;go(id,{},true);
+  live=fresh();deadline=until=cacheUntil=activationAt=0;accessState='inactive';remember();go(id,{},true);
 }
 function guard(){
   if(!token)return false;
   if(Date.now()>=deadline){clear('S02');return true}
   if(until&&Date.now()>=until){until=0;live=fresh();cacheUntil=0;go('H02',{},true);return true}
-  clearTimeout(timer);timer=setTimeout(guard,Math.min(2000000000,Math.max(1,deadline-Date.now())));
+  if(activationAt && Date.now()>=activationAt && !busy){void checkActivation();return true}
+  clearTimeout(timer);
+  const checkpoint=activationAt && activationAt>Date.now()?Math.min(activationAt,deadline):deadline;
+  timer=setTimeout(guard,Math.min(2000000000,Math.max(1,checkpoint-Date.now())));
   return false;
 }
 function back(){
@@ -108,15 +159,15 @@ function tokens(r){
 }
 async function api(action,data={},auth=true){
   const stamp=epoch,renew=auth&&Date.now()>=renewAt;
-  if(auth&&(!token||Date.now()>=deadline))throw Error('AUTH');
+  if(auth&&(!(renew?refresh:token)||Date.now()>=deadline))throw Error('AUTH');
   const response=await fetch(endpoint,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
     headers:{'Content-Type':'application/json',...(auth&&!renew?{Authorization:'Bearer '+token}:{})},
-    signal:AbortSignal.timeout(24000),body:JSON.stringify({action,data:{...data,audience:'learner',...(renew?{refreshToken:refresh}:{})}})});
+    signal:AbortSignal.timeout(24000),body:JSON.stringify({action,data:{...data,...(action==='close'?{}:{audience:'learner'}),...(renew?{refreshToken:refresh}:{})}})});
   const result=await response.json();
   if(stamp!==epoch)throw Error('STALE');
   if(!response.ok)throw Error(result.code||'ERROR');
   if(auth&&Date.now()>=deadline)throw Error('AUTH');
-  if(renew)tokens(result.refreshed);
+  if(renew){tokens(result.refreshed);remember()}
   return result;
 }
 function snapshot(r){
@@ -126,11 +177,15 @@ function snapshot(r){
   const now=Date.now();
   // Legacy test gateway compatibility. Only consume start/end, never cache the response.
   const windows=r.windows??[r.order,r.upcoming];
-  until=0;
+  until=activationAt=0;accessState=r.accessState||'inactive';
   for(const w of windows){
+    if(w?.start>now&&w.end>w.start&&(!activationAt||w.start<activationAt))activationAt=w.start;
     if(Number.isFinite(w?.start)&&Number.isFinite(w.end)&&w.start<=(until||now)&&w.end>now)until=Math.max(until,w.end);
   }
+  if(until)activationAt=0;
+  if(activationAt)accessState='future';
   deadline=Math.min(r.authTime+30*86400000,until||now+86400000);
+  remember();
   if(!guard())go(home(),{},true);
 }
 function code(raw){
@@ -235,14 +290,27 @@ host.addEventListener('click',async e=>{
     if(e.message==='AUTH'&&current.page==='A04')return message(T('pasteLink'));
     if(e.message==='AUTH')return clear('S02');
     if(e.message==='REGISTER'){clear();return message(missingAccount[lang.current])}
-    if(['DISABLED','DENIED','UNBOUND','CONFLICT'].includes(e.message)&&token){
+    if(e.message==='COURSE'){
+      cacheUntil=0;live.details.clear();live.courses=[];
+      go('H01',{},true);return message(accessHints[lang.current][5]);
+    }
+    if(e.message==='SYNCING')return message(T('retrylater'));
+    if(['DISABLED','DENIED','UNBOUND','CONFLICT','REVIEW'].includes(e.message)&&token){
+      accessState=['CONFLICT','REVIEW','UNBOUND'].includes(e.message)?'review':'denied';
       live=fresh();until=cacheUntil=0;return go('H02',{},true);
     }
     message(T(e.message==='LIMIT'?'retrylater':e.message==='EXPIRED'?'again':'unavailable'));
   }finally{busy=false;host.removeAttribute('aria-busy')}
+});
+host.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.isComposing||e.repeat||busy)return;
+  const key=e.target.name==='email'?'send':e.target.name==='authLink'?'verified':null;
+  if(!key)return;
+  e.preventDefault();host.querySelector('[data-go="'+key+'"]')?.click();
 });
 window.kotoriwaBack=back;
 window.kotoriwaResume=guard;
 window.kotoriwaPause=()=>{};
 window.kotoriwaMailUnavailable=()=>message(T('noMail'));
 render();
+connectVault();

@@ -1,0 +1,122 @@
+name: Learner access, payments and screen regression
+on:
+  push:
+    branches: ['fix/learner-access-orders-1223']
+    paths: ['.github/workflows/learner-regression.yml']
+permissions:
+  contents: read
+env:
+  KOTORIWA_PROJECT: demo-kotoriwa
+  IPPO_ORIGIN: https://provider.invalid
+  CI: true
+jobs:
+  check:
+    name: ${{ matrix.area }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - area: android
+            os: ubuntu-24.04
+          - area: chromium
+            os: ubuntu-24.04
+          - area: webkit
+            os: ubuntu-24.04
+          - area: mobile
+            os: ubuntu-24.04
+          - area: backend
+            os: ubuntu-24.04
+          - area: iphone-small
+            os: macos-15-intel
+          - area: iphone-large
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check isolated test setup
+        run: |
+          mkdir -p evidence
+          node --check qa/accept.cjs
+          node --check qa/screens.cjs
+          node --check qa/review.cjs
+          python3 -m py_compile qa/phone.py qa/iphone.py
+          bash -n qa/iphone.sh
+          bash -n qa/android.sh
+      - name: Bundle the learning client for synthetic data
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
+      - name: Install offline function test dependencies
+        if: matrix.area == 'backend' || matrix.area == 'mobile'
+        run: npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+      - name: Type and privacy static generation checks
+        if: matrix.area == 'backend'
+        run: |
+          npm run check
+          npm run build:pages
+      - name: Android test APK offline with resized display and soft keyboard
+        if: matrix.area == 'android'
+        run: bash qa/android.sh
+      - name: iPhone simulators and UI tests without developer credentials
+        if: startsWith(matrix.area, 'iphone-')
+        env:
+          PHONE_SIZE: ${{ matrix.area }}
+        run: bash qa/iphone.sh
+      - name: Install browser and glyphs
+        if: matrix.area == 'chromium' || matrix.area == 'webkit' || matrix.area == 'mobile'
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
+          if [[ "${{ matrix.area }}" == "webkit" ]]; then
+            ./node_modules/.bin/playwright install --with-deps webkit
+          fi
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
+      - name: Inspect visible controls on small and large phone screens
+        if: matrix.area == 'chromium' || matrix.area == 'webkit'
+        run: node qa/screens.cjs ${{ matrix.area }}
+      - name: App and portal contract observations
+        if: matrix.area == 'mobile'
+        run: node qa/accept.cjs
+      - name: Existing portal and reader regression
+        if: always() && matrix.area == 'mobile'
+        run: node test/web-membership.cjs
+      - name: Offline function tests
+        if: matrix.area == 'backend'
+        run: npm --prefix functions test
+      - name: Existing preview regression
+        if: always() && matrix.area == 'backend'
+        run: npm test
+      - name: Firebase local emulators on runner
+        if: always() && matrix.area == 'backend'
+        env:
+          FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          npx --yes firebase-tools@15.1.0 emulators:exec --project demo-kotoriwa --only auth,firestore 'node functions/test/emulators.mjs' > "$RUNNER_TEMP/emulators.log" 2>&1 || {
+            grep -E 'Error:|^error|AssertionError|not ok|^npm error code' "$RUNNER_TEMP/emulators.log" | tail -8 | cut -c1-150 || true
+            exit 1
+          }
+          grep -E ' OK\.|^✔  Script exited' "$RUNNER_TEMP/emulators.log" | cut -c1-200 | tail -12 || true
+      - name: Prepare a screenshot index
+        if: always()
+        run: |
+          if compgen -G "evidence/*.png" >/dev/null;then
+            npm install --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sharp@0.34.5
+            node qa/review.cjs ${{ matrix.area }}
+          fi
+      - name: Preserve screenshots and measurements only
+        if: always() && matrix.area != 'backend'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: regression-${{ matrix.area }}
+          path: evidence/
+          retention-days: 4
+          if-no-files-found: warn
+

@@ -1,5 +1,6 @@
 import UIKit
 import WebKit
+import Security
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -24,6 +25,61 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
+
+@MainActor
+private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
+    // This flag contains no credentials. Ignore Keychain data surviving an uninstall.
+    private let savedHere = "learner-session-in-this-install"
+    private let query: [String:Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "Kotoriwa") + ".session",
+        kSecAttrAccount as String: "learner-v1"
+    ]
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame,
+              let url = message.frameInfo.request.url, url.isFileURL,
+              let file = Bundle.main.url(forResource: "client", withExtension: "html"),
+              url.standardizedFileURL.path == file.standardizedFileURL.path,
+              let command = message.body as? String, command.utf8.count <= 8192 else {
+            replyHandler(nil, "Unavailable")
+            return
+        }
+        if command == "read" {
+            guard UserDefaults.standard.bool(forKey: savedHere) else {
+                replyHandler("", nil)
+                return
+            }
+            var request = query
+            request[kSecReturnData as String] = true
+            request[kSecMatchLimit as String] = kSecMatchLimitOne
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(request as CFDictionary, &item)
+            let text = (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
+            replyHandler(status == errSecSuccess ? (text ?? "") : "", nil)
+            return
+        }
+        UserDefaults.standard.removeObject(forKey: savedHere)
+        if command.isEmpty {
+            let status = SecItemDelete(query as CFDictionary)
+            replyHandler(status == errSecSuccess || status == errSecItemNotFound, nil)
+            return
+        }
+        let changes: [String:Any] = [
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecValueData as String: Data(command.utf8)
+        ]
+        var status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query.merging(changes) { _, new in new } as CFDictionary, nil)
+        }
+        if status == errSecSuccess { UserDefaults.standard.set(true, forKey: savedHere) }
+        replyHandler(status == errSecSuccess, nil)
+    }
+}
+
 final class LearnerController: UIViewController, WKNavigationDelegate {
     private let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     private var providerHost: String?
@@ -33,6 +89,8 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         super.viewDidLoad()
         view.backgroundColor = .white
         let guide = view.safeAreaLayoutGuide
+        webView.configuration.userContentController.addScriptMessageHandler(
+            DeviceSession(), contentWorld: .page, name: "kotoriwaSession")
         webView.navigationDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never

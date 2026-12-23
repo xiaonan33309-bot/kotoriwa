@@ -44,6 +44,33 @@ let paid;
 try {
   await purchaseCases(db,service,clock,t=>{at=t});
   await lifecycleCases(db);
+  // Same timestamp on three pages. Only the failed items may be retried.
+  {
+    let t=Date.parse('2027-04-01T00:00:00+09:00');
+    const ids=Array.from({length:101},(_,i)=>i+1);
+    const fail=new Set([1,50,51,101]), completed=[], attempts=[];
+    const batch=db.batch();
+    for(const id of ids)batch.set(db.doc('ippoBindings/fixture-'+String(id).padStart(3,'0')),{
+      state:'enabled',learnerId:id,providerStatus:'active',nextAt:Timestamp.fromMillis(t)
+    });
+    await batch.commit();
+    const s=makeService(db,{
+      changes:async()=>({learners:[],cursor:null}),
+      setStatus:async(id,ev)=>{
+        attempts.push(id);
+        if(fail.delete(id))throw new Failure('LIMIT');
+        completed.push(id);
+        return {result:'applied',status:ev.status};
+      }
+    },()=>t);
+    await assert.rejects(s.midnight(),/SYNCING/);
+    assert.equal(attempts.length,101);
+    assert.equal(new Set(completed).size,97);
+    t+=90000;await s.midnight();
+    assert.equal(completed.length,101);assert.equal(new Set(completed).size,101);
+    assert.deepEqual(attempts.slice(101),[1,50,51,101]);
+    console.log('JST expiry across three Firestore pages, 101 processed and exactly 4 retried OK.');
+  }
   await fn({ action: 'send', data: { email }, ip: '127.0.0.1' });
   await assert.rejects(fn({ action: 'send', data: { email }, ip: '127.0.0.1' }), /LIMIT/);
   const codes = await (
@@ -82,6 +109,11 @@ try {
     'profiles/' + uid,
     'profiles/other',
     'authLimits/limit',
+    'memberships/' + uid + '/history/previous',
+    'squareOrders/fixture',
+    'squarePayments/fixture',
+    'closureRequests/' + uid,
+    'ippoJobs/bootstrap',
   ]) {
     for (const loggedIn of [true, false]) {
       for (const method of ['GET', 'PATCH']) {
@@ -98,7 +130,7 @@ try {
     }
   }
   console.log(
-    'Firebase email link login OK. All 20 direct REST reads and writes denied, including authenticated users.',
+    'Firebase email link login OK. All 40 direct REST reads and writes denied, including authenticated users.',
   );
   await paid.set(record);
   await assert.rejects(call('study'), /DENIED/);
@@ -146,8 +178,11 @@ try {
     await db.doc('memberships/' + user.uid + '/months/' + month(now)).set(record);
     const count = created.length;
     for (let i = 0; i < 2; i++)
-      await assert.rejects(service.enter(user, true), name === 'Conflict' ? /CONFLICT/ : /REVIEW/);
+      await assert.rejects(service.enter(user, true), name === 'Conflict' ? /CONFLICT/ : /SYNCING/);
     assert.equal(created.length, count + 1);
+    const state=(await db.doc('ippoBindings/'+user.uid).get()).data();
+    assert.equal(state.state,name==='Conflict'?'conflict':'retry');
+    assert.ok(state.externalId);
   }
   const race = { ...who, uid: randomUUID() };
   await service.profile(race, { name: 'Race', nick: 'Test', register: true });
