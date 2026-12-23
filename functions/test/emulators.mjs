@@ -8,6 +8,7 @@ import { gateway, identity } from '../gateway.mjs';
 import { Failure } from '../ippo.mjs';
 import { randomUUID } from 'node:crypto';
 import { purchaseCases } from './purchase-cases.mjs';
+import { lifecycleCases } from './lifecycle-cases.mjs';
 const project = 'demo-kotoriwa';
 const { FIRESTORE_EMULATOR_HOST: fire, FIREBASE_AUTH_EMULATOR_HOST: authHost } = process.env;
 assert.equal(fire, '127.0.0.1:8387');
@@ -42,6 +43,7 @@ const email = 'mobile-' + randomUUID().slice(0, 10) + '@example.com';
 let paid;
 try {
   await purchaseCases(db,service,clock,t=>{at=t});
+  await lifecycleCases(db);
   await fn({ action: 'send', data: { email }, ip: '127.0.0.1' });
   await assert.rejects(fn({ action: 'send', data: { email }, ip: '127.0.0.1' }), /LIMIT/);
   const codes = await (

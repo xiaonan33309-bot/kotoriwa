@@ -17,11 +17,11 @@
     ],
     [
       "Kết nối với IPPO",
-      "Sau khi xác nhận gói còn hiệu lực và được bạn đồng ý, chúng tôi gửi email, tên gọi và tên hiển thị cho GLOBAL ASTRA, Inc., đơn vị vận hành IPPO, để tạo tài khoản học tập. Chúng tôi lưu trạng thái liên kết và mã học viên để xin vé đăng nhập tạm thời. Nếu không đồng ý, bạn không thể học trên IPPO."
+      "Sau khi xác nhận gói còn hiệu lực và được bạn đồng ý, chúng tôi gửi email, tên gọi và tên hiển thị cho GLOBAL ASTRA, Inc., đơn vị vận hành IPPO, để tạo tài khoản học tập. Chúng tôi lưu trạng thái liên kết và mã học viên để xin vé đăng nhập tạm thời. Nếu không đồng ý, bạn không thể học trên IPPO. Chúng tôi cũng gửi mã liên kết ngẫu nhiên, ngôn ngữ email đăng ký và đồng bộ việc tạm dừng hoặc kích hoạt lại tài khoản."
     ],
     [
       "Dữ liệu học tập",
-      "Thiết bị kết nối trực tiếp với IPPO. IPPO xử lý nhật ký truy cập, cookie, câu trả lời, điểm số, thời gian học, tiến độ và nội dung bạn nhập. Bảng xếp hạng có thể hiển thị tên hiển thị và tỷ lệ đạt. Khi liên kết với tổ chức, quản trị viên có thể xem ước tính trình độ tiếng Nhật, tổng thời gian học và số ngày học liên tiếp theo nội dung bạn đồng ý trên IPPO. Hãy kiểm tra bên nhận và dữ liệu trước khi đồng ý."
+      "Thiết bị kết nối trực tiếp với IPPO. IPPO xử lý nhật ký truy cập, cookie, câu trả lời, điểm số, thời gian học, tiến độ và nội dung bạn nhập. Bảng xếp hạng có thể hiển thị tên hiển thị và tỷ lệ đạt. Khi liên kết với tổ chức, quản trị viên có thể xem ước tính trình độ tiếng Nhật, tổng thời gian học và số ngày học liên tiếp theo nội dung bạn đồng ý trên IPPO. Hãy kiểm tra bên nhận và dữ liệu trước khi đồng ý. Nếu bạn đồng ý, IPPO sẽ chia sẻ tổng thời gian học, cấp độ mục tiêu và dự đoán đỗ JLPT (tổng thể và từng phần) với MBTIX株式会社 chỉ để hiển thị cho bạn trong ứng dụng. Bạn có thể rút lại mà không ảnh hưởng đến việc học."
     ],
     [
       "Dịch vụ và bảo mật",
@@ -33,7 +33,7 @@
     ],
     [
       "Quyền của bạn",
-      "Liên hệ bên dưới để yêu cầu truy cập, sửa, ngừng sử dụng hoặc chia sẻ dữ liệu, rút lại sự đồng ý hoặc xóa tài khoản. Chúng tôi xác minh danh tính và xử lý theo luật. Ngắt liên kết sẽ chặn truy cập IPPO qua Kotoriwa. Hãy nêu rõ nếu muốn xóa cả lịch sử học. IPPO có thể cần thủ tục riêng. Thay đổi chính sách và ngày cập nhật sẽ được đăng tại đây."
+      "Trong mục tài khoản và quyền riêng tư, bạn có thể rút lại đồng ý chia sẻ dữ liệu học tập hoặc xóa tài khoản. Khi xóa, chúng tôi cũng yêu cầu IPPO xóa tài khoản học tập đã liên kết. Lịch sử học tập không thể khôi phục. Tài khoản cá nhân có đăng ký IPPO riêng sẽ được giữ lại. Để xem, sửa hoặc hạn chế sử dụng dữ liệu, vui lòng liên hệ bằng email đã đăng ký. Chúng tôi sẽ xác minh danh tính và xử lý theo pháp luật."
     ]
   ],
   "help": [
@@ -47,7 +47,7 @@
     ],
     [
       "Xóa tài khoản hoặc rút lại sự đồng ý",
-      "Dùng email đã đăng ký, ghi tiêu đề “Kotoriwa – Xóa tài khoản” hoặc “Kotoriwa – Rút lại sự đồng ý”. Nêu rõ nếu muốn xóa cả lịch sử học trên IPPO. Sau khi xác minh, chúng tôi xóa thông tin tài khoản và liên kết theo yêu cầu, chỉ giữ hồ sơ cần thiết theo luật, để hoàn tiền hoặc ngăn lạm dụng. Chúng tôi sẽ hướng dẫn nếu IPPO yêu cầu thủ tục riêng."
+      "Trong mục tài khoản và quyền riêng tư, bạn có thể rút lại đồng ý chia sẻ dữ liệu học tập hoặc xóa tài khoản. Khi xóa, chúng tôi cũng yêu cầu IPPO xóa tài khoản học tập đã liên kết. Lịch sử học tập không thể khôi phục. Tài khoản cá nhân có đăng ký IPPO riêng sẽ được giữ lại. Nếu không đăng nhập được, hãy dùng email đã đăng ký để nêu rõ nội dung muốn xóa hoặc rút lại. Sau khi xác minh, chúng tôi chỉ giữ hồ sơ cần thiết theo luật, để hoàn tiền và ngăn chặn lạm dụng."
     ]
   ],
   "warning": "Không gửi liên kết đăng nhập, mã xác minh, mật khẩu hoặc thông tin thẻ."

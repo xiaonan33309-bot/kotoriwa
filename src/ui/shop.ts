@@ -11,10 +11,10 @@ export function home(u: UI, id: string) {
     case 'H01':
       if(u.s.studyPreview) return actions(act('enter','hostedStudy','primary','go')) +
         gap + note('simulation') + hub(u,true);
-      // The real integration offers one signed IPPO entry, not category-specific deep links.
       if (u.s.connected) return (
         head('materials5', 'content') +
-        actions(act('enter','L05','primary','go')) + gap +
+        actions(act('openLearning','hostedStudy','primary','go')) + gap +
+        u.item('shortcourse','liveCatalog','book')+u.item('stats','liveStats','clock','','',1)+ gap +
         ticket() + itemForMember(u)
       );
       return hub(u, true);

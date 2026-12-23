@@ -1,0 +1,155 @@
+import { randomUUID } from 'node:crypto';
+import { Timestamp } from 'firebase-admin/firestore';
+import { Failure } from './ippo.mjs';
+
+const stamp = t => Timestamp.fromMillis(t);
+const day = 86400000;
+const deferred = e => e instanceof Failure && ['UNCERTAIN','LIMIT','CONFIG'].includes(e.message);
+
+// No client can nominate a learner, change their entitlement, or trigger a batch.
+export function lifecycle(db, provider, now, docs, receipt, month, bounds) {
+  const links = () => db.collection('ippoBindings');
+  const closures = () => db.collection('closureRequests');
+  async function removePending(ref, row) {
+    if (!row?.providerPending || !row.learnerId) return !!row?.providerPending;
+    try {
+      await provider.remove(row.learnerId);
+      await ref.update({ providerPending: false, learnerId: null, providerRemovedAt: stamp(now()) });
+      return false;
+    } catch {
+      // Authentication deletion must proceed even when IPPO is unavailable.
+      return true;
+    }
+  }
+
+  // Claim and persist an event *before* sending. A retry uses the same event ID and time.
+  async function sync(uid, changedAt = now()) {
+    const { profile, paid, link } = docs(uid);
+    const work = await db.runTransaction(async tx => {
+      const [p, r, b] = await tx.getAll(profile, paid, link);
+      const row = b.data(), user = p.data(), order = r.data();
+      if (!row?.learnerId || row.state !== 'enabled') return;
+      const t = now();
+      if (month(t) !== paid.id) throw new Failure('SYNCING');
+      const current = user?.sharingAt && !user.blocked && !user.closure &&
+        user.email === row.email && receipt(order, t);
+      const status = current ? 'active' : 'suspended';
+      const next = current ? stamp(current.end) : null;
+      const visible = current ? order.visibleCourseIds ?? null : null;
+      const coursesChanged = !!current && JSON.stringify(row.scope ?? null) !== JSON.stringify(visible);
+      if (row.pending && row.claimUntil?.toMillis() > t) throw new Failure('SYNCING');
+      if (!row.pending && !coursesChanged && (row.providerStatus ?? 'active') === status) {
+        if ((row.nextAt?.toMillis() ?? null) !== (next?.toMillis() ?? null))
+          tx.update(link, { nextAt: next, entitledUntil:next });
+        return;
+      }
+      const change = current ? Math.max(bounds(t)[0], order.paidAt.toMillis()) :
+        (row.entitledUntil?.toMillis() <= t ? row.entitledUntil.toMillis() : changedAt);
+      const pending = row.pending ?? { status, eventId: randomUUID(), occurredAt: Math.min(t, change),
+        changeStatus: (row.providerStatus ?? 'active') !== status, coursesChanged, visible };
+      const claim = randomUUID();
+      tx.update(link, { pending, syncClaim: claim, claimUntil: stamp(t+35000), nextAt: stamp(t+36000) });
+      return { pending, claim, id: row.learnerId, stale: pending.status !== status ||
+        (pending.coursesChanged && JSON.stringify(pending.visible) !== JSON.stringify(visible)), next };
+    });
+    if (!work) return;
+    const { pending, id, claim, next } = work;
+    let result, visible;
+    try {
+      if (pending.coursesChanged && !work.stale)
+        visible = await provider.setCourses(id, pending.visible);
+      if (pending.changeStatus) result = await provider.setStatus(id, pending);
+    } catch (e) {
+      await db.runTransaction(async tx => {
+        const row = (await tx.get(link)).data();
+        if (row?.syncClaim === claim) tx.update(link, {
+          claimUntil: null, nextAt: stamp(now()+60000), ...(deferred(e) ? {} : { state:'review' }),
+        });
+      });
+      throw e;
+    }
+    const mismatch = result && result.status !== pending.status;
+    await db.runTransaction(async tx => {
+      const row = (await tx.get(link)).data();
+      if (row?.syncClaim !== claim) throw new Failure('REVIEW');
+      tx.update(link, { providerStatus: result?.status ?? pending.status,
+        ...(result ? { lastEvent: pending.eventId } : {}),
+        ...(visible ? { scope: pending.visible, visible: pending.visible ? visible : null } : {}),
+        pending:null, claimUntil:null, syncClaim:null, entitledUntil:next,
+        state: mismatch ? 'review' : 'enabled',
+        nextAt: mismatch ? null : work.stale ? stamp(now()) : next });
+    });
+    if (mismatch) throw new Failure('REVIEW');
+    if (work.stale) return sync(uid);
+    // A refund or renewal may have arrived while IPPO was processing the request.
+    const latest = docs(uid);
+    const purchase = receipt((await latest.paid.get()).data(), now());
+    if (!!purchase !== (pending.status === 'active') || latest.paid.id !== paid.id) return sync(uid);
+  }
+
+  async function reconcile(start) {
+    const marker = db.doc('ippoJobs/audit');
+    const last = (await marker.get()).data()?.checkedAt?.toMillis();
+    const since = (last ?? start - day) - 300000;
+    let cursor;
+    do {
+      const page = await provider.changes(since, cursor, 500);
+      for (let i=0; i<page.learners.length; i+=30) {
+        const batch = page.learners.slice(i, i+30);
+        const matches = await links().where('learnerId','in',batch.map(v=>v.id)).get();
+        for (const doc of matches.docs) {
+          const row = doc.data(), change = batch.find(v=>v.id===row.learnerId);
+          if (row.state !== 'enabled' || row.pending || !change) continue;
+          if (row.externalId && row.externalId !== change.externalId) {
+            await doc.ref.update({state:'review', nextAt:null}, {lastUpdateTime:doc.updateTime});
+            continue;
+          }
+          if ((row.providerStatus ?? 'active') === change.status) continue;
+          // A suspension in the provider console must not be undone by the app.
+          const manualHold = change.status !== 'active';
+          await doc.ref.update({state:manualHold?'review':'enabled', providerStatus:change.status,
+            nextAt:manualHold?null:stamp(now())}, {lastUpdateTime:doc.updateTime});
+          if (!manualHold) await sync(doc.id, start);
+        }
+      }
+      if (cursor && page.cursor === cursor) throw new Failure('UNCERTAIN');
+      cursor = page.cursor;
+    } while (cursor);
+    await marker.set({checkedAt:stamp(start)});
+  }
+  async function midnight() {
+    const start = now();
+    // Bootstrap pre-v2 bindings once. Subsequent days only touch due accounts and changes.
+    const marker = db.doc('ippoJobs/bootstrap');
+    if (!(await marker.get()).exists) {
+      for (const entry of (await links().where('state','==','enabled').get()).docs) {
+        if (!Object.hasOwn(entry.data(),'nextAt'))
+          await entry.ref.update({nextAt:stamp(start)}, {lastUpdateTime:entry.updateTime});
+      }
+      await marker.set({at:stamp(start)});
+    }
+    let errors = 0;
+    for (;;) {
+      if (now()-start > 1250000) throw new Failure('SYNCING');
+      const due = await links().where('nextAt','>',stamp(0)).where('nextAt','<=',stamp(start))
+        .orderBy('nextAt').limit(50).get();
+      if (due.empty) break;
+      for (const doc of due.docs) {
+        const row=doc.data();
+        if (row.state !== 'enabled' || !row.learnerId) {
+          await doc.ref.update({nextAt:null},{lastUpdateTime:doc.updateTime});
+          continue;
+        }
+        try { await sync(doc.id); }
+        catch { errors++; }
+      }
+      if (errors) break;
+    }
+    for (const doc of (await closures().where('providerPending','==',true).get()).docs) {
+      if (doc.data().learnerId && await removePending(doc.ref,doc.data())) errors++;
+    }
+    await reconcile(start);
+    if (errors) throw new Failure('SYNCING');
+  }
+  return { sync, midnight, removePending };
+}

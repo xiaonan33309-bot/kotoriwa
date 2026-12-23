@@ -38,7 +38,7 @@ try {
   if (($variant -eq 'offline') -eq $xml.Contains('android.permission.INTERNET')) {
     throw 'The selected manifest does not match the bundled client.'
   }
-  $header = '<manifest package="app.kotoriwa.preview.' + $variant + '" android:versionName="1.0" android:versionCode="2" xmlns:'
+  $header = '<manifest package="app.kotoriwa.preview.' + $variant + '" android:versionName="1.0" android:versionCode="3" xmlns:'
   $xml.Replace('<manifest xmlns:', $header).Replace('<application android:', '<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:debuggable="true" android:') | Set-Content -LiteralPath 'AndroidManifest.xml' -Encoding utf8
   Copy-Item -LiteralPath (Join-Path $main 'res') -Destination (Join-Path $stage 'res') -Recurse
   $suffix = @{qa='QA';connected='Test';offline='Demo'}[$variant]

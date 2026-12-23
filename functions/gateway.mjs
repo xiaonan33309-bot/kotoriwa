@@ -111,7 +111,8 @@ export function gateway({ db, auth, identity, service, store, now = Date.now, bu
     });
   }
   return async ({ action, data = {}, token, ip }) => {
-    if (!['send', 'verify', 'profile', 'study', 'close', 'applePrepare', 'appleVerify'].includes(action)) throw new Failure('ACTION');
+    if (!['send', 'verify', 'profile', 'study', 'close', 'applePrepare', 'appleVerify',
+      'courses', 'course', 'dataConsent', 'results'].includes(action)) throw new Failure('ACTION');
     if (action === 'send') {
       const email = mailbox(data.email);
       burst('send', ip, 20);
@@ -137,7 +138,7 @@ export function gateway({ db, auth, identity, service, store, now = Date.now, bu
       refreshed = await identity.renew(data.refreshToken);
     }
     const who = await principal(refreshed?.idToken ?? token);
-    burst(action, who.uid, 6);
+    burst(action, who.uid, action==='course'?30:6);
     if (action === 'close') {
       if (data.confirm !== 'DELETE' || Object.keys(data).some(k => !['confirm', 'refreshToken'].includes(k)))
         throw new Failure('ACTION');
@@ -152,9 +153,17 @@ export function gateway({ db, auth, identity, service, store, now = Date.now, bu
       return { payment, ...(action === 'appleVerify' ? await service.profile(who) : {}),
         ...(refreshed ? {refreshed} : {}) };
     }
-    const result = action === 'profile'
-      ? await service.profile(who)
-      : await service.enter(who, data.acceptSharing === true);
+    let result;
+    switch(action) {
+      case 'profile': result=await service.profile(who); break;
+      case 'courses': result=await service.catalog(who); break;
+      case 'course':
+        if (!Number.isSafeInteger(data.courseId) || data.courseId<1) throw new Failure('ACTION');
+        result=await service.catalog(who,data.courseId); break;
+      case 'dataConsent': result=await service.dataConsent(who,data.value,data.acceptSharing===true); break;
+      case 'results': result=await service.results(who); break;
+      case 'study': result=await service.enter(who,data.acceptSharing===true,data.courseId); break;
+    }
     return refreshed ? { ...result, refreshed } : result;
   };
 }

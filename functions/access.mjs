@@ -1,4 +1,5 @@
-import { Failure, mailbox, cleanName } from './ippo.mjs';
+import { Failure, mailbox, cleanName, mailLanguage } from './ippo.mjs';
+import { lifecycle } from './lifecycle.mjs';
 import { Timestamp } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 
@@ -62,6 +63,7 @@ export function makeService(db, provider, now = Date.now) {
       paid: db.doc('memberships/' + uid + '/months/' + month(now())),
     };
   };
+  const { sync, midnight, removePending } = lifecycle(db, provider, now, docs, receipt, month, bounds);
   const allowed = (p, r, who) => {
     if (
       !p ||
@@ -92,6 +94,7 @@ export function makeService(db, provider, now = Date.now) {
         email,
         name: cleanName(data.name),
         nick: cleanName(data.nick),
+        locale: mailLanguage(data.locale),
         registeredAt: Timestamp.fromMillis(now()),
       };
       if (!old) tx.create(profile, record);
@@ -101,13 +104,13 @@ export function makeService(db, provider, now = Date.now) {
         order,
         upcoming,
         consented: !!record.sharingAt,
+        dataConsent: record.dataConsent === true,
         authTime: who.authTime,
       };
     });
   }
-  // Only the holder of the transaction's claim can call create. A timeout or competing
-  // email needs reconciliation, even on a later trigger delivery. Never guess the ID.
-  async function binding(uid, who, acceptSharing = false) {
+  // The external ID survives timeouts. Never attach a provider identity by email.
+  async function binding(uid, who, acceptSharing = false, ticket = true) {
     const { profile, link, paid } = docs(uid);
     const claim = randomUUID();
     const plan = await db.runTransaction(async (tx) => {
@@ -124,13 +127,16 @@ export function makeService(db, provider, now = Date.now) {
       const current = c.data();
       // Claim a short issuance window inside the existing payment check. Event
       // deliveries never issue tickets or consume a learner's window.
-      const attempt = who ? { lastAttempt: Timestamp.fromMillis(now()) } : {};
+      const attempt = who && ticket ? { lastAttempt: Timestamp.fromMillis(now()) } : {};
       if (current?.state === 'enabled' && current.email === p.email) {
-        if (who && millis(current.lastAttempt) + 10000 > now()) throw new Failure('LIMIT');
-        if (who) tx.update(link, attempt);
-        return { id: current.learnerId };
+        if (who && ticket && millis(current.lastAttempt) + 10000 > now()) throw new Failure('LIMIT');
+        if (who && ticket) tx.update(link, attempt);
+        return { id: current.learnerId, needsSync: current.providerStatus==='suspended' ||
+          !!current.pending || millis(current.nextAt) <= now() };
       }
-      if (current)
+      const retry = current?.externalId && current.email===p.email &&
+        ['syncing','retry'].includes(current.state) && millis(current.claimedAt)+60000<=now();
+      if (current && !retry)
         throw new Failure(
           current.state === 'conflict'
             ? 'CONFLICT'
@@ -138,21 +144,31 @@ export function makeService(db, provider, now = Date.now) {
               ? 'SYNCING'
               : 'REVIEW',
         );
-      tx.create(link, {
+      const externalId = current?.externalId ?? randomUUID();
+      const scope = b.data().visibleCourseIds ?? null;
+      tx.set(link, {
         ...attempt,
+        externalId,
+        scope,
         claim,
         state: 'syncing',
         email: p.email,
         claimedAt: Timestamp.fromMillis(now()),
       });
-      return { profile: p };
+      return { profile: { ...p, externalId, visibleIds: scope }, end:receipt(b.data(),now()).end };
     });
-    if (plan.id) return { id: plan.id, created: false, period: paid.id };
-    let id;
+    if (plan.id) {
+      if (plan.needsSync) await sync(uid);
+      return { id: plan.id, created: plan.needsSync, period: paid.id };
+    }
+    let id, status;
     try {
-      id = await provider.create(plan.profile);
+      const response = await provider.create(plan.profile);
+      id = response.id ?? response;
+      status = response.status ?? 'active';
     } catch (e) {
-      const state = e instanceof Failure && e.message === 'CONFLICT' ? 'conflict' : 'review';
+      const state = e instanceof Failure && e.message === 'CONFLICT' ? 'conflict' :
+        ['UNCERTAIN','LIMIT'].includes(e.message) ? 'retry' : 'review';
       await db.runTransaction(async (tx) => {
         const old = (await tx.get(link)).data();
         if (old?.claim === claim && old.state === 'syncing') tx.update(link, { state });
@@ -162,12 +178,20 @@ export function makeService(db, provider, now = Date.now) {
     await db.runTransaction(async (tx) => {
       const old = (await tx.get(link)).data();
       if (old?.claim !== claim || old.state !== 'syncing') throw new Failure('REVIEW');
-      tx.update(link, { learnerId: id, state: 'enabled' });
+      const end=Timestamp.fromMillis(plan.end);
+      tx.update(link, { learnerId: id, state: 'enabled', providerStatus:status, nextAt:end, entitledUntil:end });
     });
+    await sync(uid);
     return { id, created: true, period: paid.id };
   }
   async function provision(uid) {
     return (await binding(uid)).id;
+  }
+  async function changed(uid, eventTime) {
+    const { paid, link } = docs(uid);
+    const b = (await link.get()).data();
+    if (b?.learnerId) return sync(uid,eventTime);
+    if (receipt((await paid.get()).data(),now())) await provision(uid);
   }
   async function close(who, removeAuth) {
     const { profile, link } = docs(who.uid);
@@ -179,12 +203,13 @@ export function makeService(db, provider, now = Date.now) {
       if (r.exists && account?.closure === r.data().requestId) return r.data();
       if (!account || account.email !== who.email || r.exists) throw new Failure('DENIED');
       // Do not race a provider call that may still return a new learner ID.
-      if (binding?.state === 'syncing' && millis(binding.claimedAt) + 60000 > now())
+      if ((binding?.state === 'syncing' && millis(binding.claimedAt) + 60000 > now()) ||
+        millis(binding?.claimUntil) > now())
         throw new Failure('SYNCING');
       const entry = {
         requestId: id, requestedAt: Timestamp.fromMillis(now()), authPending: true,
-        providerPending: b.exists,
-        ...(binding?.learnerId ? { learnerId: binding.learnerId } : {}),
+        providerPending: b.exists && binding.state !== 'conflict' && binding.providerStatus!=='deleted',
+        ...(binding?.learnerId && binding.providerStatus!=='deleted' ? { learnerId: binding.learnerId } : {}),
       };
       // A non-identifying lock prevents stale tokens and in-flight registrations
       // from re-creating a profile. No learner name, email or ticket is retained here.
@@ -193,6 +218,7 @@ export function makeService(db, provider, now = Date.now) {
       tx.create(request, entry);
       return entry;
     });
+    const providerPending = await removePending(request,result);
     let authPending = result.authPending;
     if (authPending) {
       try {
@@ -204,9 +230,11 @@ export function makeService(db, provider, now = Date.now) {
         // Do not leak a provider error or let the old credentials regain access.
       }
     }
-    return { requestId: result.requestId, providerPending: result.providerPending, authPending };
+    return { requestId: result.requestId, providerPending, authPending };
   }
-  async function enter(who, acceptSharing = false) {
+  async function enter(who, acceptSharing = false, courseId) {
+    if (courseId !== undefined && (!Number.isSafeInteger(courseId) || courseId < 1))
+      throw new Failure('ACTION');
     const uid = who.uid;
     const { id, created, period } = await binding(uid, who, acceptSharing);
     const { profile, paid, link } = docs(uid);
@@ -214,17 +242,57 @@ export function makeService(db, provider, now = Date.now) {
     async function check() {
       const [a, b, c] = await db.getAll(profile, paid, link);
       allowed(a.data(), b.data(), who);
-      if (paid.id !== month(now()) || c.data()?.learnerId !== id || c.data()?.state !== 'enabled')
+      if (paid.id !== month(now()) || c.data()?.learnerId !== id || c.data()?.state !== 'enabled' ||
+          c.data()?.pending || c.data()?.providerStatus==='suspended')
         throw new Failure('DENIED');
       return receipt(b.data(), now()).end;
     }
     // A bound account just passed all three checks in the transaction. Only
     // creation has a network gap before issuance. Always re-check after issuance.
     if (created) await check();
-    const ticket = await provider.enter(id);
+    const ticket = await provider.enter(id,courseId);
     const until = Math.min(await check(), who.authTime + 30 * day);
     if (until <= now() || ticket.expiresAt <= now() + 1000) throw new Failure('EXPIRED');
     return { ...ticket, until };
   }
-  return { profile, provision, enter, close };
+  async function studyAccess(who, allowRevocation=false) {
+    const {profile, paid, link} = docs(who.uid);
+    const [p,r,b] = await db.getAll(profile, paid, link);
+    const user=p.data(), row=b.data();
+    if (!user || user.blocked || user.closure || user.email!==who.email ||
+      (!allowRevocation && (!receipt(r.data(),now()) || paid.id!==month(now()) ||
+        (row && (row.state!=='enabled'||row.pending||row.providerStatus==='suspended')))))
+      throw new Failure('DENIED');
+    return {user, row, scope:r.data()?.visibleCourseIds ?? null};
+  }
+  async function catalog(who, courseId) {
+    const { row,scope } = await studyAccess(who);
+    const list = await provider.courses();
+    const restricted = row?.visible ?? scope;
+    const courses = restricted ? list.filter(c=>restricted.includes(c.id)) : list;
+    if (courseId === undefined) return {courses};
+    if (!courses.some(c=>c.id===courseId)) throw new Failure('COURSE');
+    const detail=await provider.detail(courseId);
+    return {course:{...detail, children:detail.children.filter(i=>courses.some(c=>c.id===i))}};
+  }
+  async function dataConsent(who,value,acceptSharing=false) {
+    if (typeof value!=='boolean') throw new Failure('ACTION');
+    if (value) await binding(who.uid,who,acceptSharing,false);
+    const {row}=await studyAccess(who,!value);
+    if(!row?.learnerId) throw new Failure('UNBOUND');
+    const result=await provider.consent(row.learnerId,value);
+    const {profile,link}=docs(who.uid);
+    await db.runTransaction(async tx=>{
+      const [p,b]=await tx.getAll(profile,link);
+      if(p.data()?.email!==who.email || b.data()?.learnerId!==row.learnerId) throw new Failure('DENIED');
+      tx.update(profile,{dataConsent:value, dataConsentAt:Timestamp.fromMillis(now())});
+    });
+    return result;
+  }
+  async function results(who) {
+    const {row,user}=await studyAccess(who);
+    if(!row?.learnerId || !user.dataConsent) throw new Failure('CONSENT');
+    return {results:await provider.results(row.learnerId)};
+  }
+  return { profile, provision, enter, close, catalog, dataConsent, results, changed, midnight };
 }

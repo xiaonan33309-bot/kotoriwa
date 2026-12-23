@@ -5,6 +5,7 @@ import { auth, account } from './account';
 import { home, purchase, policies } from './shop';
 import { learning, courses, toolsView } from './study';
 import { protectedStudy } from '../domain';
+import { directory } from './directory';
 
 function overlay(u: UI, id: string) {
   const { T, act, actions, note, pair, field, stamp, item, s, date } = u;
@@ -103,7 +104,8 @@ export function renderPage(s: ViewState) {
     id = s.screen,
     tab = base.charAt(0);
   const root = tab === 'H' || ['A01', 'M01', 'M02', 'M10', 'U01'].includes(base);
-  const external = protectedStudy(base);
+  const live = s.live && !s.studyPreview && ['C01','C09','L06'].includes(base);
+  const external = protectedStudy(base) && !live;
   const cap = external
     ? `<button class="vendor" data-go="L03">IPPO ${ic('down', 14)}</button>`
     : base === 'M04'
@@ -129,7 +131,7 @@ export function renderPage(s: ViewState) {
   const content =
     id === 'D14'
       ? `<div class="wait5" style="height:168px;background:var(--soft)"></div><div class="piece" style="height:170px"></div><div role="status" class="mid">${ic('retry')} ${T('entering')}</div>`
-      : sections[tab]!(u, id === 'D10' ? id : base);
+      : live ? directory(u,base) : sections[tab]!(u, id === 'D10' ? id : base);
   const dialog = overlay(u, id);
   const inert = dialog.includes('role="dialog"') ? ' inert' : '';
   const start = root

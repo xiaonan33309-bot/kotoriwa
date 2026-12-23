@@ -70,6 +70,7 @@ const mapOrder = (o: Order): Screen =>
 class MobileApp {
   private readonly cloud?: CloudServices;
   private confirmingStudy = false;
+  private courseToLaunch: number | undefined;
   state: AppState;
   private timer = 0;
   private toastTimer = 0;
@@ -191,7 +192,7 @@ class MobileApp {
   private draw() {
     const s = this.state;
     if (this.cloud) {
-      const page = connectedScreen(s.screen, s.user, Date.now(), s.studyPreview);
+      const page = connectedScreen(s.screen, s.user, Date.now(), s.studyPreview, !!s.live);
       if (page !== s.screen) {
         if (page === 'S02') this.cloud.clear();
         s.history = [];
@@ -257,7 +258,7 @@ class MobileApp {
     if (page === 'F08' && s.catalog.certificate) page = 'F09';
     const before = { ...s.target, scroll: this.screenScroll() };
     if (mode === 'reset') s.history = [];
-    else if (mode === 'push' && prev !== page) s.history.push(before);
+    else if (mode === 'push' && (prev !== page || (page==='C09' && patch.courseId !== before.courseId))) s.history.push(before);
     if (page === 'U08' && prev === 'U07') s.fields.display = s.user.profile.nick;
     if (page === 'M01') patch.future = false;
     if (page === 'M02' || page === 'M11') patch.future = true;
@@ -475,10 +476,11 @@ class MobileApp {
         this.go('L01', dialogs(s.screen) || s.screen === 'L02' ? 'replace' : 'push');
       const gen = this.generation;
       const result = await (this.cloud
-        ? this.cloud.ippo.open(id, acceptSharing)
+        ? this.cloud.ippo.open(id, acceptSharing, this.courseToLaunch)
         : s.api.ippo.open(id));
       if (gen !== this.generation) return;
       if (result.kind === 'hosted') {
+        this.courseToLaunch=undefined;
         this.home();
         // The native viewer strips the local expiry fragment before opening IPPO.
         window.location.assign(result.href + '#' + result.until);
@@ -664,6 +666,49 @@ class MobileApp {
       t = s.target,
       T = s.lang.t;
     const id = s.screen;
+    const cloud=this.cloud;
+    if(cloud && k==='withdrawStats' && (id==='L06' || id==='U12')) {
+      if(!cloud.live.consent) return;
+      try {
+        await cloud.setDataConsent(false);
+        cloud.live.status='ready';
+        this.repaint();
+        this.toast(T('statsStopped'));
+      } catch(e) {
+        if(e instanceof Error && e.message==='AUTH') throw e;
+        this.toast(T('deny'));
+      }
+      return;
+    }
+    if(cloud && !s.studyPreview && (['liveCatalog','liveStats','liveRetry','allowStats'].includes(k) || /^node-\d+$/.test(k))){
+      if(s.member.state!=='active') return this.home();
+      const data=cloud.live;
+      if(k==='allowStats' && (id!=='L06'||data.consent)) return;
+      if(k==='liveRetry' && !['C01','C09','L06'].includes(id)) return;
+      const courseId=k.startsWith('node-') ? Number(k.slice(5)) : undefined;
+      if(courseId!==undefined && !data.courses.some(row=>row.id===courseId)) return;
+      data.status='loading';
+      if(k==='liveCatalog') this.go('C01');
+      else if(k==='liveStats') this.go('L06');
+      else if(courseId!==undefined) this.go('C09','push',{courseId});
+      else this.repaint();
+      try {
+        if(k==='allowStats') await cloud.setDataConsent(true);
+        if(s.screen==='L06') await cloud.loadResults();
+        else if(s.screen==='C09'||s.screen==='C01')
+          await cloud.directory(s.screen==='C09'?s.target.courseId:undefined);
+        data.status='ready';
+      } catch(e) {
+        data.status='error';
+        if(e instanceof Error && e.message==='AUTH') throw e;
+        if(e instanceof Error && e.message==='DENIED'){
+          cloud.user.blocked=true;
+          return this.go('S03','reset');
+        }
+      }
+      this.repaint();
+      return;
+    }
     if (this.cloud && k==='saveNick')
       return this.toast(T('unavailable'));
     if (k.startsWith('set-')) {
@@ -756,8 +801,14 @@ class MobileApp {
         return;
       }
       case 'hostedStudy':
+        this.courseToLaunch=undefined;
         s.studyActive=false;
         return this.openStudy('L05',false,true);
+      case 'launchCourse':
+        if(!this.cloud || id!=='C09'||!t.courseId||!this.cloud.live.details.has(t.courseId))return;
+        this.courseToLaunch=t.courseId;
+        s.studyActive=false;
+        return this.openStudy('C09',false,true);
       case 'launch':
       case 'retryEntry':
         s.studyActive = false;

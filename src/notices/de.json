@@ -17,11 +17,11 @@
     ],
     [
       "Verbindung mit IPPO",
-      "Bei aktiver Mitgliedschaft und mit deiner Einwilligung übermitteln wir deine E-Mail-Adresse, deinen Vornamen und Anzeigenamen an GLOBAL ASTRA, Inc., den Betreiber von IPPO. Damit wird dein Lernkonto angelegt. Wir speichern den Verknüpfungsstatus und deine Lernenden-ID, mit der wir einen temporären Anmeldezugang anfordern. Ohne Einwilligung kannst du IPPO nicht zum Lernen nutzen."
+      "Bei aktiver Mitgliedschaft und mit deiner Einwilligung übermitteln wir deine E-Mail-Adresse, deinen Vornamen und Anzeigenamen an GLOBAL ASTRA, Inc., den Betreiber von IPPO. Damit wird dein Lernkonto angelegt. Wir speichern den Verknüpfungsstatus und deine Lernenden-ID, mit der wir einen temporären Anmeldezugang anfordern. Ohne Einwilligung kannst du IPPO nicht zum Lernen nutzen. Wir übermitteln auch eine zufällige Verknüpfungs-ID und die Sprache der Registrierungs-E-Mail. Sperrungen und Reaktivierungen werden abgeglichen."
     ],
     [
       "Lerndaten",
-      "Dein Gerät verbindet sich direkt mit IPPO. IPPO verarbeitet Zugriffsprotokolle, Cookies, Antworten, Ergebnisse, Lernzeit, Fortschritt und deine Eingaben. Ranglisten können deinen Anzeigenamen und die Bestehensquote zeigen. Bei einer Verknüpfung mit einer Organisation kann deren Verwaltung gemäß der Einwilligung in IPPO dein geschätztes Sprachniveau, die gesamte Lernzeit und aufeinanderfolgende Lerntage sehen. Prüfe vor der Zustimmung die Empfänger und Daten."
+      "Dein Gerät verbindet sich direkt mit IPPO. IPPO verarbeitet Zugriffsprotokolle, Cookies, Antworten, Ergebnisse, Lernzeit, Fortschritt und deine Eingaben. Ranglisten können deinen Anzeigenamen und die Bestehensquote zeigen. Bei einer Verknüpfung mit einer Organisation kann deren Verwaltung gemäß der Einwilligung in IPPO dein geschätztes Sprachniveau, die gesamte Lernzeit und aufeinanderfolgende Lerntage sehen. Prüfe vor der Zustimmung die Empfänger und Daten. Mit deiner Einwilligung übermittelt IPPO deine Lernzeit, dein Zielniveau und die JLPT-Prognose (gesamt und je Bereich) an MBTIX株式会社. Die Daten werden nur dir in dieser App angezeigt. Du kannst jederzeit widerrufen und weiterlernen."
     ],
     [
       "Dienstleister und Sicherheit",
@@ -33,7 +33,7 @@
     ],
     [
       "Deine Rechte",
-      "Kontaktiere uns für Auskunft, Berichtigung, Einschränkung der Nutzung oder Weitergabe, Widerruf oder Kontolöschung. Nach Identitätsprüfung bearbeiten wir Anfragen nach geltendem Recht. Nach einer Trennung ist IPPO über Kotoriwa nicht mehr erreichbar. Gib an, ob du auch den Lernverlauf löschen möchtest. IPPO kann einen eigenen Antrag verlangen. Änderungen mit Datum veröffentlichen wir hier."
+      "Unter Konto und Datenschutz kannst du die Einwilligung zur Weitergabe von Lerndaten widerrufen oder dein Konto löschen. Bei Löschung beantragen wir auch die Löschung des verknüpften IPPO-Lernkontos. Gelöschte Lernverläufe sind nicht wiederherstellbar. Ein privates IPPO-Konto mit separatem Abo bleibt bestehen. Für Auskunft, Berichtigung oder Einschränkung der Verarbeitung kontaktiere uns über deine registrierte E-Mail-Adresse. Nach der Identitätsprüfung bearbeiten wir deine Anfrage gemäß geltendem Recht."
     ]
   ],
   "help": [
@@ -47,7 +47,7 @@
     ],
     [
       "Konto löschen oder Einwilligung widerrufen",
-      "Schreibe uns von deiner registrierten Adresse mit dem Betreff „Kotoriwa – Konto löschen“ oder „Kotoriwa – Einwilligung widerrufen“. Teile uns mit, ob auch der IPPO-Lernverlauf gelöscht werden soll. Nach Prüfung deiner Identität löschen wir die betreffenden Profil- und Verknüpfungsdaten. Wir behalten nur erforderliche Nachweise für gesetzliche Pflichten, Erstattungen und Missbrauchsschutz. Über zusätzliche Schritte bei IPPO informieren wir dich."
+      "Unter Konto und Datenschutz kannst du die Einwilligung zur Weitergabe von Lerndaten widerrufen oder dein Konto löschen. Bei Löschung beantragen wir auch die Löschung des verknüpften IPPO-Lernkontos. Gelöschte Lernverläufe sind nicht wiederherstellbar. Ein privates IPPO-Konto mit separatem Abo bleibt bestehen. Falls du dich nicht anmelden kannst, teile uns von deiner registrierten E-Mail-Adresse aus mit, was du löschen oder widerrufen möchtest. Nach der Prüfung behalten wir nur Daten, die für gesetzliche Pflichten, Erstattungen und Missbrauchsschutz erforderlich sind."
     ]
   ],
   "warning": "Sende keine Anmeldelinks, Bestätigungscodes, Passwörter oder Kartendaten."

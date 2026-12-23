@@ -1,4 +1,27 @@
 /* Mobile host. Native containers provide system status and navigation bars. */
+.screen .course-row, .screen .lesson-list li {
+  width:100%; min-height:62px; padding:15px 0; display:flex; align-items:center; gap:12px;
+  border:0; border-bottom:1px solid var(--line); text-align:left; line-height:1.55;
+  font-size:16px; font-weight:600; color:var(--ink); background:none; overflow-wrap:anywhere;
+}
+.course-row small, .lesson-list span, .screen .study-updated {font-size:13px;color:var(--muted);font-weight:400}
+.course-row small {max-width:32%}
+.screen .course-row:active {background:var(--soft)}
+.lesson-list {margin:0;padding:0;list-style:none}
+.lesson-list span {font-variant-numeric:tabular-nums;min-width:26px}
+.lesson-list b {font-weight:500}
+.screen .course-title {margin:8px 0 14px;overflow-wrap:anywhere;font-size:25px;line-height:1.4}
+.screen .course-intro, .screen .stat-agreement {white-space:pre-line;line-height:1.8;margin:10px 0 18px;overflow-wrap:anywhere}
+.screen .course-intro {color:var(--muted);font-size:14px}
+.screen .study-duration {background:var(--soft);border-radius:18px;padding:18px 20px}
+.study-duration b {font-size:32px;letter-spacing:-1px;font-variant-numeric:tabular-nums;margin-right:4px}
+.screen .stat-title {font-size:19px;line-height:1.4;margin:24px 0 10px;overflow-wrap:anywhere}
+.score-line {padding:10px 0 6px}
+.score-line progress {display:block;width:100%;height:6px;margin-top:6px;border:none;accent-color:#c54c21}
+.score-line progress::-webkit-progress-bar {background:#e2e0db;border-radius:9px}
+.score-line progress::-webkit-progress-value {background:#c54c21;border-radius:9px}
+.screen .study-updated {margin:12px 0 22px}
+.screen:is([data-p="C09"],[data-p="L06"]) .actions button {white-space:normal;height:auto;min-height:50px;overflow-wrap:anywhere}
 html,
 body,
 #app {

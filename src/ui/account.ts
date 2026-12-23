@@ -220,6 +220,7 @@ export function account(u: UI, id: string) {
       return (
         head('privacy') +
         note('share') +
+          (s.live?.consent ? item('statsOff','withdrawStats','shield') : '') +
         item('session', 'S01', 'clock', '', '', 1) +
         item('terms', 'P01', 'shield') +
         item('sales', 'P02', 'order', '', '', 3) +

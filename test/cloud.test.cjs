@@ -15,6 +15,50 @@ const cfg = {
 };
 const email = 'learner@example.com';
 const action = 'https://' + cfg.authHost + '/__/auth/action?mode=signIn&oobCode=demo';
+test('v2 real directory, course handoff, opt-in stats and withdrawal remain account-scoped',async()=>{
+  const calls=[],now=Date.now();
+  const course={id:31,name:'A <b>topic</b>',nameJa:null,description:'<script>danger</script>',parent:null,depth:1,count:1};
+  const adapter=new CloudServices(cfg,async(url,opts)=>{
+    const req=JSON.parse(opts.body);calls.push(req.action);
+    switch(req.action){
+      case 'verify':return Response.json({profile:{email,name:'A',nick:'A'},idToken:randomUUID(),
+        refreshToken:randomUUID(),authTime:now,order:{...mockOffer(now,0),id:'1'},consented:false});
+      case 'courses':return Response.json({courses:[course]});
+      case 'course':return Response.json({course:{...course,children:[],lessons:[{id:22,title:'Unit 1',titleJa:null,position:1}]}});
+      case 'study':
+        assert.equal(req.data.courseId,31);assert(!('learnerId' in req.data));
+        return Response.json({href:cfg.host+'/sso/login?ticket=test',expiresAt:now+59000,until:now+3600000});
+      case 'dataConsent':return Response.json({consent:req.data.value});
+      case 'results':return Response.json({results:{minutes:0,prediction:null,calculatedAt:now}});
+      default:assert.fail('unexpected request');
+    }
+  });
+  await assert.rejects(adapter.directory(),/AUTH/);
+  await adapter.account.verify(email,action);
+  await adapter.directory();await adapter.directory(31);await adapter.directory(31);
+  await adapter.loadResults();
+  assert.deepEqual(calls,['verify','courses','course']);
+  const state=new AppState('C09',adapter);
+  state.target.courseId=31;
+  assert(!renderPage(state).includes('<script>danger'));
+  assert(renderPage(state).includes('Unit 1'));
+  assert.equal((await adapter.ippo.open('C09',true,31)).kind,'hosted');
+  await adapter.setDataConsent(true);await adapter.loadResults();
+  assert.equal(adapter.live.results.minutes,0);
+  assert.equal(adapter.live.results.prediction,null);
+  state.target.page='L06';
+  for (const locale of locales) {
+    state.lang.preference=locale;
+    assert(!renderPage(state).includes('needPractice'));
+    assert(renderPage(state).includes('withdrawStats'));
+  }
+  await adapter.setDataConsent(false);await adapter.loadResults();
+  assert.equal(adapter.live.results,null);
+  assert.equal(calls.filter(a=>a==='results').length,1);
+  await adapter.account.signOut();
+  assert.equal(adapter.live.details.size,0);
+  assert.equal(adapter.live.courses.length,0);
+});
 test('privacy notice is public, localized, and never triggers an API call', () => {
   const adapter = new CloudServices(cfg, () => assert.fail('unexpected request'));
   const state = new AppState('P01', adapter);

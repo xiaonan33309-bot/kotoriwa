@@ -1,4 +1,5 @@
 import { locales, resolveLocale, type Locale } from './policies';
+import { courseText } from './v2copy';
 import zh from './locales/zh.json';
 import ja from './locales/ja.json';
 import vi from './locales/vi.json';
@@ -43,6 +44,7 @@ export const codes: Record<Locale, string> = {
 };
 const dictionaries: Record<Locale, typeof zh> = { zh, ja, vi, en, ko, bn, th, es, de };
 const extra: Record<string, string[]> = {
+  ...courseText,
   restore: [
     "恢复购买",
     "購入を復元",
@@ -165,15 +167,15 @@ const extra: Record<string, string[]> = {
     "Löschantrag nicht bestätigt. Bitte später erneut versuchen.",
   ],
   closeImpact: [
-    "确认后将立即停止账号访问并删除个人资料。IPPO 学习记录需另行处理，删除账号不会自动退款。",
-    "確定すると利用を停止し、プロフィールを削除します。IPPOの学習履歴は別途処理します。自動返金はありません。",
-    "Quyền truy cập sẽ bị khóa và hồ sơ bị xóa ngay. Lịch sử IPPO được xử lý riêng. Không tự động hoàn tiền.",
-    "Access will stop and your profile will be deleted. IPPO records need separate processing. Deletion does not issue a refund.",
-    "즉시 이용이 중지되고 프로필이 삭제됩니다. IPPO 학습 기록은 별도로 처리하며 자동 환불되지 않습니다.",
-    "অ্যাক্সেস বন্ধ হবে এবং প্রোফাইল মুছে যাবে। IPPO-এর ইতিহাস আলাদাভাবে প্রক্রিয়া করা হয়। স্বয়ংক্রিয়ভাবে টাকা ফেরত দেওয়া হয় না।",
-    "ระบบจะระงับสิทธิ์และลบโปรไฟล์ทันที ประวัติ IPPO จะดำเนินการแยกต่างหาก ไม่มีการคืนเงินอัตโนมัติ",
-    "Se cerrará el acceso y se borrará el perfil. Los datos de IPPO se tramitan por separado. No hay reembolso automático.",
-    "Der Zugang endet und dein Profil wird gelöscht. IPPO-Daten werden separat bearbeitet. Keine automatische Erstattung.",
+    "删除账号会停止访问，并请求删除关联的 IPPO 学员账号和学习记录，无法撤销。独立订阅的 IPPO 个人账号会保留。不会自动退款。",
+    "利用を停止し、連携先のIPPO学習アカウントと学習履歴の削除も依頼します。元には戻せません。別途個人で契約中のIPPOアカウントは残ります。自動返金はありません。",
+    "Quyền truy cập sẽ bị khóa và IPPO được yêu cầu xóa tài khoản học tập cùng lịch sử đã liên kết. Không thể hoàn tác. Tài khoản IPPO có đăng ký riêng vẫn được giữ. Không tự động hoàn tiền.",
+    "Access ends and we request deletion of the linked IPPO learner account and history. This cannot be undone. A separately subscribed IPPO account remains. There is no automatic refund.",
+    "이용이 중지되고 연결된 IPPO 학습 계정 및 기록 삭제가 요청됩니다. 되돌릴 수 없습니다. 별도 구독 중인 IPPO 개인 계정은 유지됩니다. 자동 환불되지 않습니다.",
+    "প্রবেশ বন্ধ হবে এবং সংযুক্ত IPPO শিক্ষার্থী অ্যাকাউন্ট ও ইতিহাস মুছতে বলা হবে। এটি আর ফেরানো যাবে না। আলাদা IPPO সাবস্ক্রিপশনের অ্যাকাউন্ট থাকবে। স্বয়ংক্রিয়ভাবে টাকা ফেরত দেওয়া হবে না।",
+    "ระบบจะหยุดการเข้าถึงและขอลบบัญชีผู้เรียน IPPO ที่เชื่อมไว้พร้อมประวัติ ย้อนกลับไม่ได้ บัญชี IPPO ส่วนตัวที่สมัครแยกไว้ยังคงอยู่ ไม่มีการคืนเงินอัตโนมัติ",
+    "Se cerrará el acceso y se solicitará eliminar la cuenta de estudiante vinculada en IPPO y su historial. Es irreversible. Se conserva tu cuenta personal con suscripción independiente a IPPO. No hay reembolso automático.",
+    "Der Zugriff endet. Wir beantragen auch die Löschung des verknüpften IPPO-Lernkontos samt Verlauf. Das lässt sich nicht rückgängig machen. Ein privates IPPO-Konto mit eigenem Abo bleibt bestehen. Es erfolgt keine automatische Erstattung.",
   ],
   freshAuth: [
     "为保障安全，登录超过 5 分钟需重新登录后再申请。",

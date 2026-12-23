@@ -258,6 +258,7 @@ final class StudyController: UIViewController, WKNavigationDelegate {
     init(login: URL, end: Date) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.allowsInlineMediaPlayback = true
         browser = WKWebView(frame: .zero, configuration: config)
         entry = login
         host = login.host
@@ -272,6 +273,7 @@ final class StudyController: UIViewController, WKNavigationDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "IPPO"
+        browser.allowsBackForwardNavigationGestures = true
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
         browser.navigationDelegate = self
         if let login = entry, end > Date() {
@@ -292,10 +294,17 @@ final class StudyController: UIViewController, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard Date() < end, let url = action.request.url, url.scheme == "https",
-              let target = action.targetFrame, !target.isMainFrame ||
-                (url.host == host && url.port == nil && url.user == nil && url.password == nil)
-        else { decisionHandler(.cancel); return }
-        decisionHandler(.allow)
+        guard Date() < end, let url = action.request.url, url.scheme == "https" else {
+            decisionHandler(.cancel)
+            return
+        }
+        let sameSite = url.host == host && (url.port == nil || url.port == 443)
+            && url.user == nil && url.password == nil
+        guard let target = action.targetFrame else {
+            decisionHandler(.cancel)
+            if sameSite && action.navigationType == .linkActivated { webView.load(action.request) }
+            return
+        }
+        decisionHandler(!target.isMainFrame || sameSite ? .allow : .cancel)
     }
 }

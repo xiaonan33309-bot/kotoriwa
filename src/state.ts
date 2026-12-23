@@ -4,6 +4,7 @@ import { homeFor, membership, backgrounds } from './domain';
 import type { Screen } from './screens';
 import type { MobileAdapter } from './contracts';
 export type Target = {
+  courseId?:number;
   page: Screen;
   scroll: number;
   topic: string;
@@ -30,6 +31,7 @@ export function initialTarget(page: Screen): Target {
   };
 }
 export interface ViewState {
+  readonly live: MobileAdapter['live'];
   readonly connected: boolean;
   readonly studyPreview: boolean;
   lang: Language;
@@ -64,6 +66,7 @@ export class AppState implements ViewState {
   overlayBase: Screen | undefined;
   readonly api: Gateways;
   private adapter: MobileAdapter;
+  get live(){ return this.adapter.live; }
   get connected() {
     return this.adapter.connected === true;
   }

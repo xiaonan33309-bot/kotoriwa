@@ -17,11 +17,11 @@
     ],
     [
       "Connecting to IPPO",
-      "After checking your active membership and consent, we share your email address, given name and display name with GLOBAL ASTRA, Inc., the operator of IPPO, to create your learning account. We store the link status and learner ID and use that ID to request a temporary sign-in ticket. Without consent, you cannot start learning through IPPO."
+      "After checking your active membership and consent, we share your email address, given name and display name with GLOBAL ASTRA, Inc., the operator of IPPO, to create your learning account. We store the link status and learner ID and use that ID to request a temporary sign-in ticket. Without consent, you cannot start learning through IPPO. We also send a randomly assigned linking ID and the registration email language, and synchronize suspensions and reactivations."
     ],
     [
       "Learning activity",
-      "Your device connects directly to IPPO. IPPO handles access logs, cookies, answers, scores, study time, progress and input to features you use. Rankings may show your display name and pass rate. If you link an organization, its administrator may receive your estimated Japanese level, total study time and consecutive study days as described on IPPO’s consent screen. Check the recipient and data before agreeing."
+      "Your device connects directly to IPPO. IPPO handles access logs, cookies, answers, scores, study time, progress and input to features you use. Rankings may show your display name and pass rate. If you link an organization, its administrator may receive your estimated Japanese level, total study time and consecutive study days as described on IPPO’s consent screen. Check the recipient and data before agreeing. With your permission, IPPO shares your total study time, target level and JLPT pass estimates (overall and by section) with MBTIX株式会社 solely to show them to you in this app. Withdraw at any time without losing access to learning."
     ],
     [
       "Service providers and security",
@@ -33,7 +33,7 @@
     ],
     [
       "Your rights and choices",
-      "Contact us below to request access, correction, restrictions on use or sharing, withdrawal of consent or account deletion. We verify your identity and handle requests under applicable law. Disconnecting removes access to IPPO through Kotoriwa. Specify if you also want your IPPO learning records deleted. IPPO may require a separate request. We publish policy changes here with the updated date."
+      "In Account and privacy, you can withdraw learning data consent or delete your account. Deletion also requests removal of the linked IPPO learner account. Deleted learning records cannot be recovered. A separate personal IPPO subscription keeps its own account. For access, corrections or restrictions, contact us below using your registered email. We verify your identity and handle requests under applicable law."
     ]
   ],
   "help": [
@@ -47,7 +47,7 @@
     ],
     [
       "Delete my account or withdraw consent",
-      "Email us from your registered address with the subject “Kotoriwa account deletion” or “Kotoriwa withdraw consent”. Specify whether to include IPPO learning records. After verifying your identity we delete the applicable profile and link data. We keep records only as necessary for legal obligations, refunds or abuse prevention. We will explain any separate steps IPPO requires."
+      "In Account and privacy, you can withdraw learning data consent or delete your account. Deletion also requests removal of the linked IPPO learner account. Deleted learning records cannot be recovered. A separate personal IPPO subscription keeps its own account. If you cannot sign in, email us from your registered address and specify what to delete or withdraw. After verification, we keep only records needed for legal obligations, refunds and abuse prevention."
     ]
   ],
   "warning": "Never send sign-in links, verification codes, passwords or payment card details."

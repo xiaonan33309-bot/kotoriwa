@@ -25,6 +25,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
 import android.widget.FrameLayout;
 
 public final class MainActivity extends Activity {
@@ -33,6 +35,8 @@ public final class MainActivity extends Activity {
     private String providerHost;
     private Dialog viewer;
     private long deadline;
+    private ValueCallback<Uri[]> attachment;
+    private static final int PICK_ATTACHMENT = 700;
 
     @Override
     @SuppressLint("SetJavaScriptEnabled")
@@ -136,6 +140,22 @@ public final class MainActivity extends Activity {
         study.getSettings().setAllowFileAccess(false);
         study.getSettings().setAllowContentAccess(false);
         study.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        study.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> answer, FileChooserParams chooser) {
+                if (viewer != sheet || attachment != null || System.currentTimeMillis() >= end
+                        || view.getUrl() == null || !permitted(Uri.parse(view.getUrl()))) return false;
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                String[] types = chooser.getAcceptTypes();
+                if (types != null && types.length > 0 && types[0].contains("/"))
+                    picker.putExtra(Intent.EXTRA_MIME_TYPES, types);
+                attachment = answer;
+                try { startActivityForResult(picker, PICK_ATTACHMENT); }
+                catch (ActivityNotFoundException ex) { attachment = null; answer.onReceiveValue(null); }
+                return true;
+            }
+        });
         study.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, WebResourceRequest req) {
@@ -145,6 +165,7 @@ public final class MainActivity extends Activity {
         Runnable expire = sheet::dismiss;
         sheet.setContentView(area);
         sheet.setOnDismissListener(d -> {
+            if (attachment != null) { attachment.onReceiveValue(null); attachment = null; }
             client.removeCallbacks(expire);
             study.stopLoading();
             area.removeView(study);
@@ -160,6 +181,18 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().removeAllCookies(ignored -> {
             if (viewer == sheet && System.currentTimeMillis() < end) study.loadUrl(uri.toString());
         });
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_ATTACHMENT || attachment == null) return;
+        ValueCallback<Uri[]> answer = attachment;
+        attachment = null;
+        Uri uri = data == null ? null : data.getData();
+        boolean ok = result == RESULT_OK && viewer != null && System.currentTimeMillis() < deadline
+                && uri != null && "content".equals(uri.getScheme());
+        answer.onReceiveValue(ok ? new Uri[]{ uri } : null);
     }
 
     @Override

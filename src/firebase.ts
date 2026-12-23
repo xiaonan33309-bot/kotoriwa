@@ -1,5 +1,6 @@
 import type { AccountPort, Learner, MobileAdapter, Offer, Profile, ProviderEntry, StudyCatalog } from './contracts';
 import type { Screen } from './screens';
+import type {LearningData,CourseSummary,CourseDetail,StudyResults} from './contracts';
 import { membership, mockOffer, refreshDeadline, DAY } from './domain';
 import {appleStore,type Delivery,type Prepared} from './apple';
 import { fixtures } from './mock/catalog';
@@ -45,6 +46,7 @@ type AuthResult = {
   upcoming?: (Offer & { id: string }) | null;
   authTime: number;
   consented: boolean;
+  dataConsent?: boolean;
   idToken: string;
   refreshToken: string;
 };
@@ -54,7 +56,10 @@ export class CloudServices implements MobileAdapter {
   private refresh = '';
   private renewAt = 0;
   private pending: Profile | undefined;
-  private audience = false;
+  readonly live: LearningData = {
+    shared:false, consent:false, courses:[], details:new Map(), results:null, status:'ready'
+  };
+  private coursesUntil=0;
   private retryPurchase?: Prepared | undefined;
   private inFlight: Promise<ProviderEntry> | undefined;
   user: Learner;
@@ -114,7 +119,12 @@ export class CloudServices implements MobileAdapter {
     this.idToken = this.refresh = '';
     this.pending = undefined;
     this.retryPurchase = undefined;
-    this.audience = false;
+    this.live.shared=this.live.consent=false;
+    this.live.courses=[];
+    this.live.details.clear();
+    this.live.status='ready';
+    this.live.results=null;
+    this.coursesUntil=0;
     this.user.signedIn = false;
     this.user.authTime = this.user.sessionUntil = 0;
     this.user.blocked = false;
@@ -125,7 +135,9 @@ export class CloudServices implements MobileAdapter {
   }
   private snapshot(value: Omit<AuthResult, 'idToken' | 'refreshToken'>) {
     const u = this.user;
-    this.audience = value.consented;
+    this.live.shared = value.consented;
+    this.live.consent = value.dataConsent===true;
+    if(!this.live.consent) this.live.results=null;
     u.profile = value.profile;
     u.signedIn = true;
     u.authTime = value.authTime;
@@ -186,7 +198,48 @@ export class CloudServices implements MobileAdapter {
     return changed;
   }
   get needsConsent() {
-    return !this.audience;
+    return !this.live.shared;
+  }
+  private requireMember(){
+    if(!this.user.signedIn || this.user.sessionUntil<=Date.now()) throw new Reject('AUTH');
+    if(membership(this.user).state!=='active') throw new Reject('DENIED');
+  }
+  async directory(id?:number) {
+    this.requireMember();
+    if(Date.now()>=this.coursesUntil) {
+      const reply=await this.post<{courses:CourseSummary[]}>('courses',{},true);
+      if(!Array.isArray(reply.courses)) throw new Reject('UNAVAILABLE');
+      this.live.courses=reply.courses;
+      this.live.details.clear();
+      this.coursesUntil=Date.now()+900000;
+    }
+    if(id===undefined || this.live.details.has(id)) return;
+    if(!this.live.courses.some(c=>c.id===id)) throw new Reject('COURSE');
+    const {course}=await this.post<{course:CourseDetail}>('course',{courseId:id},true);
+    if(course?.id!==id || !Array.isArray(course.lessons)) throw new Reject('UNAVAILABLE');
+    this.live.details.set(id,course);
+  }
+  async setDataConsent(value:boolean) {
+    if(value) this.requireMember();
+    const r=await this.post<{consent:boolean}>('dataConsent',
+      {value,...(value && this.needsConsent ? {acceptSharing:true} : {})},true);
+    if(r.consent!==value) throw new Reject('UNAVAILABLE');
+    if(value) this.live.shared=true;
+    this.live.consent=value;
+    this.live.results=null;
+  }
+  async loadResults(){
+    this.requireMember();
+    this.live.results=null;
+    if(!this.live.consent) return;
+    try {
+      const {results}=await this.post<{results:StudyResults}>('results',{},true);
+      if(!results || !Number.isSafeInteger(results.minutes))throw new Reject('UNAVAILABLE');
+      this.live.results=results;
+    } catch(e){
+      if(!(e instanceof Reject) || e.message!=='CONSENT') throw e;
+      this.live.consent=false;
+    }
   }
   account: AccountPort = {
     requestLink: async (p, registration) => {
@@ -213,6 +266,7 @@ export class CloudServices implements MobileAdapter {
           register: !!this.pending,
           name: this.pending?.name,
           nick: this.pending?.nick,
+          locale: typeof document==='undefined'?'en':document.documentElement.lang.split('-')[0],
         });
         this.tokens(result);
         this.pending = undefined;
@@ -253,14 +307,14 @@ export class CloudServices implements MobileAdapter {
     cancel: this.unavailable,
     recheck: this.unavailable,
   };
-  private async launch(acceptSharing: boolean): Promise<ProviderEntry> {
+  private async launch(acceptSharing: boolean, courseId?:number): Promise<ProviderEntry> {
     if (!this.user.signedIn || this.user.sessionUntil <= Date.now()) return { kind: 'reauth' };
-    if (membership(this.user).state !== 'active' || (!this.audience && !acceptSharing))
+    if (membership(this.user).state !== 'active' || (!this.live.shared && !acceptSharing))
       return { kind: 'denied' };
     try {
       const grant = await this.post<{ href: string; expiresAt: number; until: number }>(
         'study',
-        acceptSharing ? { acceptSharing: true } : {},
+        { ...(acceptSharing ? { acceptSharing: true } : {}), courseId },
         true,
       );
       const dest = new URL(grant.href);
@@ -276,7 +330,7 @@ export class CloudServices implements MobileAdapter {
         return { kind: 'error' };
       if (!Number.isFinite(grant.expiresAt) || !Number.isFinite(grant.until) ||
         !(grant.expiresAt > Date.now()) || !(grant.until > Date.now())) return { kind: 'expired' };
-      this.audience = true;
+      this.live.shared = true;
       return { kind: 'hosted', href: dest.href, until: Math.min(grant.until, this.user.sessionUntil) };
     } catch (e) {
       if (e instanceof Reject) {
@@ -293,8 +347,8 @@ export class CloudServices implements MobileAdapter {
     }
   }
   ippo = {
-    open: (_destination: Screen, acceptSharing = false) =>
-      (this.inFlight ??= this.launch(acceptSharing).finally(() => {
+    open: (_destination: Screen, acceptSharing = false, courseId?:number) =>
+      (this.inFlight ??= this.launch(acceptSharing,courseId).finally(() => {
         this.inFlight = undefined;
       })),
     accept: this.unavailable,

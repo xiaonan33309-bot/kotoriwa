@@ -3,6 +3,8 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { setTimeout as wait } from 'node:timers/promises';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { Failure, ippo } from './ippo.mjs';
 import { makeService, month } from './access.mjs';
@@ -25,8 +27,9 @@ const common = {
   timeoutSeconds: 45,
   memory: '256MiB',
 };
+let service;
 function api() {
-  return makeService(db, ippo({ origin: origin.value(), token: access.value() }));
+  return service ??= makeService(db, ippo({ origin: origin.value(), token: access.value() }));
 }
 const burst = burstFilter();
 let payments;
@@ -92,6 +95,8 @@ export const kotoriwa = onRequest(
           REGISTER: 403,
           AUTH: 401,
           DENIED: 403,
+          CONSENT: 403,
+          COURSE: 404,
           DISABLED: 403,
           UNBOUND: 403,
           CONFLICT: 409,
@@ -108,8 +113,7 @@ export const kotoriwa = onRequest(
     }
   },
 );
-// Billing creates this private receipt only after settlement. A scheduled month is
-// provisioned on first entry. The transaction in provision also protects redelivery.
+// Use the live receipt, not the payload of a delayed or replayed event.
 export const syncIppo = onDocumentWritten(
   {
     ...common,
@@ -119,14 +123,26 @@ export const syncIppo = onDocumentWritten(
     secrets: [access],
   },
   async (event) => {
-    if (event.params.period !== month(Date.now()) || event.data?.after.data()?.state !== 'paid')
-      return;
-    try {
-      await api().provision(event.params.uid);
-    } catch (e) {
-      if (e instanceof Failure && ['CONFLICT', 'DENIED', 'REVIEW', 'SYNCING'].includes(e.message))
+    if (event.params.period !== month(Date.now())) return;
+    if (![event.data?.before.data(),event.data?.after.data()].some(r=>r?.state==='paid')) return;
+    // Bound costs. One short retry here, deferred work is drained by the daily job.
+    for(let attempt=0;attempt<2;attempt++){
+      try {
+        await api().changed(event.params.uid, Date.parse(event.time));
         return;
-      throw Error('Provisioning failed. Inspect private binding state before retrying.');
+      } catch (e) {
+        if (e instanceof Failure && ['CONFLICT','DENIED','REVIEW','UNBOUND','PROFILE'].includes(e.message)) return;
+        if(attempt || !(e instanceof Failure && ['UNCERTAIN','SYNCING','LIMIT'].includes(e.message)))
+          throw Error('Membership synchronization pending.');
+        await wait(1200);
+      }
     }
   },
 );
+export const midnightIppo = onSchedule({
+  ...common, serviceAccount:syncAccount, secrets:[access], timeoutSeconds:1500,
+  schedule:'0 0 * * *', timeZone:'Asia/Tokyo', retryCount:3, minBackoffSeconds:90,
+},async () => {
+  try { await api().midnight(); }
+  catch { throw Error('IPPO reconciliation pending.'); }
+});
