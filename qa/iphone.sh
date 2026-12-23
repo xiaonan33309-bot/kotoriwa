@@ -22,6 +22,16 @@ target=Path(sys.argv[1])
 app=target.read_text()
 line='window.makeKeyAndVisible()'
 assert app.count(line)==1
+for point,stage in [('let window = UIWindow(windowScene: scene)','scene'),('webView.loadFileURL(page, allowingReadAccessTo: page)','request')]:
+    assert app.count(point)==1
+    app=app.replace(point,'PhoneDimensions.mark("'+stage+'")\n        '+point)
+needle='    private weak var study: StudyController?'
+assert app.count(needle)==1
+app=app.replace(needle,needle+'''
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        PhoneDimensions.mark("navigation-complete")
+    }
+''')
 target.write_text(app.replace(line,line+'\n        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { PhoneDimensions.begin(window) }')+Path('qa/PhoneDimensions.swift').read_text())
 PY
 xcodebuild -project "$RUNNER_TEMP/qa-host"/Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Release \

@@ -10,7 +10,16 @@ private final class PhoneDimensions: NSObject {
     private var timer: Timer?
     private var keyboard = CGRect.zero
     private let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+    // The test runner reads timestamps only. Never persist URLs, inputs or web data.
+    static func mark(_ event: String) {
+        let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("diag-" + event)
+        if !FileManager.default.fileExists(atPath:file.path) {
+            try? String(Date().timeIntervalSince1970).write(to:file,atomically:true,encoding:.utf8)
+        }
+    }
     static func begin(_ window: UIWindow) {
+        mark("window")
         guard let web = findIn(window) else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { begin(window) }
             return
@@ -18,6 +27,7 @@ private final class PhoneDimensions: NSObject {
         let runner = PhoneDimensions()
         trial = runner
         runner.view = web
+        mark("observer")
         runner.observe()
     }
     private static func findIn(_ v: UIView) -> WKWebView? {
@@ -37,13 +47,17 @@ private final class PhoneDimensions: NSObject {
     @objc private func check() {
         guard let web=view, let scene=web.window?.windowScene,
               let cmd=try? String(contentsOf: folder.appendingPathComponent("kw-action"),encoding:.utf8),cmd != last else {return}
+        PhoneDimensions.mark("read-" + cmd)
         last=cmd
         switch cmd {
         case "2-Login":
             web.evaluateJavaScript("document.querySelector('[data-go=A02]')?.click()")
         case "3-Keyboard","6-LandscapeKey":
             web.evaluateJavaScript("document.querySelector('input[name=email]')?.focus()")
-        case "4-Scroll":
+        case "4-Hide":
+            web.evaluateJavaScript("document.activeElement?.blur()")
+            web.endEditing(true)
+        case "4-Scroll","6-Scroll":
             web.evaluateJavaScript("document.querySelector('[data-go=send]')?.scrollIntoView({block:'center'})")
         case "5-Rotate","7-Back":
             web.endEditing(true)
@@ -52,15 +66,33 @@ private final class PhoneDimensions: NSObject {
         }
         DispatchQueue.main.asyncAfter(deadline:.now() + 2.1) { [weak self] in
             guard let runner=self,let w=runner.view else {return}
+            PhoneDimensions.mark("observe-" + cmd)
+            if w.isLoading { PhoneDimensions.mark("loading") }
+            if w.estimatedProgress >= 1 { PhoneDimensions.mark("progress-complete") }
             let js = """
-            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2))]};return {page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,field:bounds("input"),send:bounds("[data-go=send]")}})()
+            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2))]};return {page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
             """
             w.evaluateJavaScript(js) { value,error in
+                PhoneDimensions.mark("response-" + cmd)
+                if error != nil { PhoneDimensions.mark("js-error-" + cmd) }
                 var rec = value as? [String:Any] ?? [:]
                 let page = rec["page"] as? String
-                if (cmd == "1-Start" && page != "A01" && runner.attempts < 20) ||
-                   (cmd == "2-Login" && page != "A02" && runner.attempts < 6) ||
-                   (cmd == "3-Keyboard" && runner.keyboard.height == 0 && runner.attempts < 6) {
+                let width = rec["w"] as? Int ?? 0
+                let height = rec["h"] as? Int ?? 0
+                let needsTime: Bool
+                switch cmd {
+                case "1-Start":
+                    needsTime = page != "A01" || !(rec["login"] is [Any])
+                    if !needsTime { PhoneDimensions.mark("login-visible") }
+                case "2-Login": needsTime = page != "A02"
+                case "3-Keyboard","6-LandscapeKey": needsTime = runner.keyboard.height == 0
+                case "4-Hide": needsTime = runner.keyboard.height > 0
+                case "5-Rotate": needsTime = width <= height
+                case "7-Back": needsTime = width >= height
+                default: needsTime = false
+                }
+                let limit = cmd == "1-Start" ? 58 : 14
+                if needsTime && runner.attempts < limit {
                     runner.attempts += 1
                     runner.last = ""
                     return
@@ -68,6 +100,8 @@ private final class PhoneDimensions: NSObject {
                 runner.attempts = 0
                 rec["step"]=cmd
                 rec["ime"]=Int(runner.keyboard.height)
+                rec["windowWidth"]=Int(w.window?.bounds.width ?? 0)
+                rec["windowHeight"]=Int(w.window?.bounds.height ?? 0)
                 rec["webHeight"]=Int(w.frame.height)
                 if let data=try? JSONSerialization.data(withJSONObject:rec) {
                     try? data.write(to:runner.folder.appendingPathComponent("kw-"+cmd+".json"),options:.atomic)
