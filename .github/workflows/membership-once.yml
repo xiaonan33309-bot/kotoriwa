@@ -1,0 +1,43 @@
+name: Membership web verification
+on:
+  push:
+    branches: [feature/web-membership-square]
+    paths: [.github/workflows/membership-once.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned dependencies and typecheck
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+      - name: Mobile regression
+        if: always()
+        run: npm test
+      - name: Square contract and backend regression
+        if: always()
+        run: |
+          cd functions
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --check index.mjs
+          npm test
+      - name: Build connected assets and test H5 with intercepted requests
+        if: always()
+        env:
+          KOTORIWA_PROJECT: demo-kotoriwa
+          IPPO_ORIGIN: https://provider.invalid
+        run: |
+          npm run build
+          cmp android/app/src/main/assets/client.html ios/Kotoriwa/Resources/client.html
+          grep -q kotoriwa-reader ios/Kotoriwa/Resources/client.html
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
+          node test/web-membership.cjs
