@@ -6,12 +6,24 @@ const stamp = t => Timestamp.fromMillis(t);
 const day = 86400000;
 const deferred = e => e instanceof Failure && ['UNCERTAIN','LIMIT','CONFIG'].includes(e.message);
 
+// IDs are only meaningful within one IPPO tenant. Legacy records without
+// site metadata require an explicit migration mapping. Never infer their
+// ownership from the current API destination.
+export function sameProvider(provider,row,profile) {
+  const origin = provider.origin ?? null;
+  const seat = profile?.seat?.origin;
+  if (seat && seat !== origin) return false;
+  const recorded = row?.providerOrigin ?? seat ?? process.env.IPPO_LEGACY_ORIGIN ?? null;
+  return recorded === origin;
+}
+
 // No client can nominate a learner, change their entitlement, or trigger a batch.
 export function lifecycle(db, provider, now, docs, access, month, bounds, removeIdentity) {
   const links = () => db.collection('ippoBindings');
   const closures = () => db.collection('closureRequests');
   async function removePending(ref, row) {
     if (!row?.providerPending || !row.learnerId) return !!row?.providerPending;
+    if (!sameProvider(provider,row)) return true;
     try {
       await provider.remove(row.learnerId);
       await ref.update({ providerPending: false, learnerId: null, providerRemovedAt: stamp(now()) });
@@ -29,6 +41,7 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
       const [p, r, b] = await tx.getAll(profile, paid, link);
       const row = b.data(), user = p.data(), order = r.data();
       if (!row?.learnerId || row.state !== 'enabled') return;
+      if (!sameProvider(provider,row,user)) throw new Failure('REVIEW');
       const t = now();
       if (month(t) !== paid.id) throw new Failure('SYNCING');
       const current = user?.sharingAt && !user.blocked && !user.closure &&
@@ -46,10 +59,14 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
       }
       const change = current ? (user.seat ? current.start : Math.max(bounds(t)[0], order.paidAt.toMillis())) :
         (row.entitledUntil?.toMillis() <= t ? row.entitledUntil.toMillis() : changedAt);
-      const pending = row.pending ?? { status, eventId: randomUUID(), occurredAt: Math.min(t, change),
+      // If a timed-out activation lost its entitlement, reconcile to a
+      // suspension without replaying the stale grant first.
+      const override = row.pending?.status === 'active' && status === 'suspended';
+      const pending = override ? {status,eventId:randomUUID(),occurredAt:Math.min(t,Math.max(change,row.pending.occurredAt+1)),
+        changeStatus:true,coursesChanged:false,visible:null} : row.pending ?? { status, eventId: randomUUID(), occurredAt: Math.min(t, change),
         changeStatus: (row.providerStatus ?? 'active') !== status, coursesChanged, visible };
       const claim = randomUUID();
-      tx.update(link, { pending, syncClaim: claim, claimUntil: stamp(t+35000), nextAt: stamp(t+36000) });
+      tx.update(link, { ...(provider.origin ? {providerOrigin:provider.origin} : {}), pending, syncClaim: claim, claimUntil: stamp(t+35000), nextAt: stamp(t+36000) });
       return { pending, claim, assigned:!!user?.seat, email:row.email, id: row.learnerId, stale: pending.status !== status ||
         (pending.coursesChanged && JSON.stringify(pending.visible) !== JSON.stringify(visible)), next };
     });
@@ -92,7 +109,7 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
   }
 
   async function reconcile(start) {
-    const marker = db.doc('ippoJobs/audit');
+    const marker = db.doc('ippoJobs/audit'+(provider.origin ? '-'+new URL(provider.origin).hostname : ''));
     const last = (await marker.get()).data()?.checkedAt?.toMillis();
     const since = (last ?? start - day) - 300000;
     let cursor;
@@ -103,7 +120,7 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
         const matches = await links().where('learnerId','in',batch.map(v=>v.id)).get();
         for (const doc of matches.docs) {
           const row = doc.data(), change = batch.find(v=>v.id===row.learnerId);
-          if (row.state !== 'enabled' || row.pending || !change) continue;
+          if (row.state !== 'enabled' || row.pending || !change || !sameProvider(provider,row)) continue;
           if (row.externalId && row.externalId !== change.externalId) {
             await doc.ref.update({state:'review', nextAt:null}, {lastUpdateTime:doc.updateTime});
             continue;
@@ -148,6 +165,10 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
             await doc.ref.update({nextAt:null},{lastUpdateTime:doc.updateTime});
             continue;
           }
+          if (!sameProvider(provider,row)) {
+            // A legacy assigned seat has its trusted origin in the profile.
+            if (row.providerOrigin || !sameProvider(provider,row,(await docs(doc.id).profile.get()).data())) continue;
+          }
           await sync(doc.id);
         } catch { errors++; }
       }
@@ -158,6 +179,7 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
     }
     for (const doc of (await closures().where('providerPending','==',true).get()).docs) {
       const r=doc.data();
+      if (!sameProvider(provider,r)) continue;
       if (r.learnerId) {
         if (await removePending(doc.ref,r)) errors++;
       } else if (!r.needsReview) {

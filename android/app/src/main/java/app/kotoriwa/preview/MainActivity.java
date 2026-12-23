@@ -196,7 +196,11 @@ public final class MainActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     private void showStudy(Uri uri, long end) {
         deadline = end;
-        Dialog sheet = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
+        WebView study = new WebView(this);
+        Dialog sheet = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar) {
+            @Override @SuppressWarnings("deprecation")
+            public void onBackPressed() { studyBack(this, study, end); }
+        };
         viewer = sheet;
         LinearLayout area = new LinearLayout(this);
         area.setOrientation(LinearLayout.VERTICAL);
@@ -205,7 +209,6 @@ public final class MainActivity extends Activity {
         close.setContentDescription(getString(android.R.string.cancel));
         close.setOnClickListener(v -> sheet.dismiss());
         area.addView(close);
-        WebView study = new WebView(this);
         area.addView(study, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         study.getSettings().setJavaScriptEnabled(true);
         study.getSettings().setDomStorageEnabled(true);
@@ -229,6 +232,20 @@ public final class MainActivity extends Activity {
             }
         });
         study.setWebViewClient(new WebViewClient() {
+            private void failure(WebResourceRequest req) {
+                if (viewer != sheet || !req.isForMainFrame()) return;
+                sheet.dismiss();
+                if (client != null && System.currentTimeMillis() < end)
+                    client.evaluateJavascript("window.kotoriwaStudyUnavailable?.()", null);
+            }
+            @Override
+            public void onReceivedError(WebView webView, WebResourceRequest request, android.webkit.WebResourceError error) {
+                failure(request);
+            }
+            @Override
+            public void onReceivedHttpError(WebView webView, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                failure(request);
+            }
             @Override
             public boolean shouldOverrideUrlLoading(WebView webView, WebResourceRequest req) {
                 return System.currentTimeMillis() >= end || (req.isForMainFrame() && !permitted(req.getUrl()));
@@ -250,10 +267,30 @@ public final class MainActivity extends Activity {
             providerHost = null;
         });
         sheet.show();
+        if (Build.VERSION.SDK_INT >= 33) {
+            sheet.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, () -> studyBack(sheet, study, end));
+        }
         client.postDelayed(expire, Math.max(1L, end - System.currentTimeMillis()));
         CookieManager.getInstance().removeAllCookies(ignored -> {
             if (viewer == sheet && System.currentTimeMillis() < end) study.loadUrl(uri.toString());
         });
+    }
+
+    private void studyBack(Dialog sheet, WebView study, long end) {
+        if (viewer != sheet) return;
+        if (System.currentTimeMillis() < end && study.canGoBack()) {
+            android.webkit.WebBackForwardList list = study.copyBackForwardList();
+            int prev = list.getCurrentIndex() - 1;
+            if (prev >= 0) {
+                Uri target = Uri.parse(list.getItemAtIndex(prev).getUrl());
+                if (permitted(target) && !"/sso/login".equals(target.getPath())) {
+                    study.goBack();
+                    return;
+                }
+            }
+        }
+        sheet.dismiss();
     }
 
     @Override

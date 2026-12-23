@@ -58,6 +58,8 @@ export function directory(u:DirectoryView, page:string){
   // IPPO accepts a course ID. Lesson titles are a read-only outline.
   const intro=course.description?'<p class="course-intro">'+esc(course.description)+'</p>':'';
   const outline=list?'<h2 class="stat-title">'+T('lessoninfo')+'</h2><ol class="lesson-list">'+list+'</ol>':'';
+  // A category is navigation only. IPPO selects a lesson after entry.
+  if(!list) return heading+intro+(children.length?children.map(row).join(''):note('noCourses'));
   return heading+intro+
     '<div class="course-entry"><p id="course-hint">'+T('pickOnIppo')+'</p>'+
     act('courseLaunch','launchCourse','primary','go').replace('<button ','<button aria-describedby="course-hint" ')+'</div>'+

@@ -7,7 +7,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { setTimeout as wait } from 'node:timers/promises';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { Failure, ippo } from './ippo.mjs';
-import { makeService, month } from './access.mjs';
+import { makeService, month, billingMode } from './access.mjs';
 import { burstFilter, gateway, identity } from './gateway.mjs';
 import { authenticated, square } from './square.mjs';
 import { appleBilling } from './apple.mjs';
@@ -40,7 +40,7 @@ const notification=squareEnabled?defineString('SQUARE_NOTIFICATION_URL',{default
 const site=()=> 'https://'+process.env.GCLOUD_PROJECT+'.web.app';
 function checkout(){
   if (!squareEnabled || !notification.value() ||
-      (mode.value()==='production') !== (process.env.GCLOUD_PROJECT==='kotoriwa-production'))
+      mode.value() !== billingMode())
     throw new Failure('CONFIG');
   return square(db,{mode:mode.value(),merchant:merchant.value(),location:location.value(),
     token:squareToken.value(),site:site()});
@@ -51,7 +51,10 @@ function api() {
 }
 const burst = burstFilter();
 let payments;
-const store = () => payments ??= appleBilling(db, process.env.GCLOUD_PROJECT);
+const store = () => {
+  if (billingMode() !== 'sandbox') throw new Failure('CONFIG');
+  return payments ??= appleBilling(db, process.env.GCLOUD_PROJECT);
+};
 export const kotoriwa = onRequest(
   {
     ...common,

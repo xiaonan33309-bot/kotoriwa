@@ -123,9 +123,9 @@ async function client(browser,mode){
     enter:async(who,accept,id)=>{shared=shared||accept;return {href:'https://provider.invalid/sso/login?ticket=fixture',expiresAt:Date.now()+(mode==='full'?-5000:60000),until:start+7200000}}
   };
   const gate=gateway({auth:{verifyIdToken:async()=>user},service,identity:{renew:async()=>({idToken:'fixture',refreshToken:'fixture'}),verify:async()=>({idToken:'fixture',refreshToken:'fixture'})},now});
-  if(mode==='restart'||mode==='moved')await p.addInitScript(()=>{
+  if(mode==='restart'||mode==='moved'||mode==='handoff')await p.addInitScript(()=>{
     const simulated={postMessage:async value=>{
-      if(value.startsWith('study:'))return value==='study:learn.invalid';
+      if(value.startsWith('study:'))return value==='study:learn.invalid'||value==='study:provider.invalid';
       if(value==='read')return sessionStorage.getItem('mock-vault');
       if(value)sessionStorage.setItem('mock-vault',value);else sessionStorage.removeItem('mock-vault');
       return true;

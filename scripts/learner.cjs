@@ -12,10 +12,10 @@ const host=document.getElementById('app'),lang=new Language(),T=lang.t;
 const fresh=()=>({shared:false,consent:false,status:'ready',courses:[],details:new Map(),results:null});
 let live=fresh(), email='', profile, token='', refresh='', renewAt=0, until=0, deadline=0, timer, cacheUntil=0;
 let current={page:'A01'},history=[],busy=false,epoch=0;
-let port, queuedSave, accessState='inactive', activationAt=0;
+let assignedLogin=false, port, queuedSave, accessState='inactive', activationAt=0;
 const vault=window.webkit?.messageHandlers?.kotoriwaSession;
 function remember(){
-  const value=refresh&&deadline>Date.now()?JSON.stringify({project,refresh,deadline}):'';
+  const value=refresh&&deadline>Date.now()?JSON.stringify({project,refresh,deadline,assignedLogin}):'';
   try{
     if(vault)Promise.resolve(vault.postMessage(value)).catch(()=>{});
     else if(port)port.postMessage(value);
@@ -29,12 +29,12 @@ async function restore(value){
   if(saved?.project!==project||typeof saved.refresh!=='string'||!saved.refresh||saved.refresh.length>4096||
       !Number.isFinite(saved.deadline)||saved.deadline<=Date.now())return remember();
   busy=true;host.setAttribute('aria-busy','true');
-  refresh=saved.refresh;deadline=saved.deadline;renewAt=0;
+  refresh=saved.refresh;deadline=saved.deadline;renewAt=0;assignedLogin=saved.assignedLogin===true;
   try{
     const response=await api('profile');
     snapshot(response);
   }catch(e){
-    token=refresh='';deadline=0;
+    token=refresh='';deadline=0;assignedLogin=false;
     if(['AUTH','REGISTER','DENIED'].includes(e.message))remember();
     else message(T('unavailable'));
   }finally{busy=false;host.removeAttribute('aria-busy')}
@@ -138,7 +138,9 @@ function go(page,extra={},reset=false){
 }
 function clear(id='A01'){
   epoch++;clearTimeout(timer);token=refresh=email='';profile=undefined;
-  live=fresh();deadline=until=cacheUntil=activationAt=0;accessState='inactive';remember();go(id,{},true);
+  live=fresh();deadline=until=cacheUntil=activationAt=0;accessState='inactive';
+  const assigned=assignedLogin;assignedLogin=false;
+  remember();go(id,id==='S02'?{assigned}:{},true);
 }
 function guard(){
   if(!token)return false;
@@ -153,7 +155,8 @@ function back(){
   if(busy||guard())return true;
   if(!history.length)return false;
   current=history.pop();
-  if(live.status==='error'&&current.page==='C01'&&live.courses.length)live.status='ready';
+  if(live.status==='error'&&((current.page==='C01'&&live.courses.length)||
+     (current.page==='C09'&&live.details.has(current.courseId))))live.status='ready';
   render();return true;
 }
 function tokens(r){
@@ -245,7 +248,7 @@ async function authorizeStudy(site){
       const timer=setTimeout(()=>{stop();reject(Error('EXPIRED'))},3000);
       port.addEventListener('message',listener);port.start();port.postMessage(command);
     });
-  }
+  }else throw Error('EXPIRED');
 }
 async function openStudy(courseId,acceptSharing=false){
   if(!active())return go(home(),{},true);
@@ -260,7 +263,11 @@ async function openStudy(courseId,acceptSharing=false){
   await authorizeStudy(site);
   if(!active()||Date.now()>=Math.min(grant.until,grant.expiresAt))throw Error('EXPIRED');
   live.shared=true;
-  go('H01',{},true);
+  // Native viewers intercept the login. Keep the underlying course and scroll position.
+  if(current.page==='D05'){
+    current=history.pop()||{page:'H01'};
+    render();
+  }
   location.assign(dest.href+'#'+Math.min(until,deadline,grant.until));
 }
 async function action(k){
@@ -271,7 +278,13 @@ async function action(k){
     if(!result.requestId)throw Error();
     clear();return go('D03',{pending:result.providerPending||result.authPending,reference:result.requestId},true);
   }
-  if(k==='A02'){if(current.page!=='A01')go('A01',{},true);return go('A02')}
+  if(k==='A02'){
+    const assigned=current.page==='S02'&&current.assigned;
+    if(current.page!=='A01')go('A01',{},true);
+    go('A02');
+    if(assigned)go('A07');
+    return;
+  }
   if(k==='A07'&&current.page==='A02'){
     email=host.querySelector('[name=email]').value.trim();
     return go('A07');
@@ -294,7 +307,7 @@ async function action(k){
     const password=field.value;
     field.value='';
     const r=await api('password',{email:address,password},false);
-    tokens(r);return snapshot(r);
+    tokens(r);assignedLogin=true;return snapshot(r);
   }
   if(k==='verified'){
     let value;
@@ -315,7 +328,7 @@ async function action(k){
   if(!active())return;
   if(k==='hostedStudy')return openStudy();
   if(k==='accept'&&current.page==='D05')return openStudy(current.courseId,true);
-  if(k==='launchCourse'&&live.details.has(current.courseId))return openStudy(current.courseId);
+  if(k==='launchCourse'&&live.details.get(current.courseId)?.lessons.length)return openStudy(current.courseId);
   if(k==='liveRetry')return loadStudy();
   if(k==='liveCatalog'||k==='liveStats'){go(k==='liveCatalog'?'C01':'L06');return loadStudy()}
   if(/^node-\d+$/.test(k)){go('C09',{courseId:Number(k.slice(5))});return loadStudy()}
@@ -341,7 +354,8 @@ host.addEventListener('click',async e=>{
     if(e.message==='SYNCING')return message(T('syncWait'));
     if(['DISABLED','DENIED','UNBOUND','CONFLICT','REVIEW'].includes(e.message)&&token){
       accessState=['CONFLICT','REVIEW','UNBOUND'].includes(e.message)?'review':'denied';
-      live=fresh();until=cacheUntil=0;return go('H02',{},true);
+      live={...fresh(),consent:live.consent,shared:live.shared};until=cacheUntil=0;
+      return go('H02',{},true);
     }
     message(T(e.message==='LIMIT'?'retrylater':e.message==='EXPIRED'?'again':'unavailable'));
   }finally{busy=false;host.removeAttribute('aria-busy')}
@@ -376,6 +390,9 @@ window.addEventListener('resize',()=>requestAnimationFrame(fitVerification));
 host.addEventListener('focusin',()=>requestAnimationFrame(fitVerification));
 window.kotoriwaBack=back;
 window.kotoriwaResume=guard;
+window.kotoriwaStudyUnavailable=()=>{
+  if(active()&&!guard())message(T('unavailable'));
+};
 window.kotoriwaMailUnavailable=()=>message(T('noMail'));
 render();
 connectVault();

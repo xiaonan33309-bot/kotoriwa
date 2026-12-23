@@ -292,3 +292,56 @@ test('bad password attempts are limited before the identity service is called',a
   for(let i=0;i<5;i++)await assert.rejects(sign(),/AUTH/);
   await assert.rejects(sign(),/LIMIT/);assert.equal(tries,5);
 });
+
+test('same project cutover accepts only verified receipts for the selected mode',()=>{
+  const before=process.env.KOTORIWA_BILLING_MODE;
+  try {
+    const project='kotoriwa-staging';
+    process.env.KOTORIWA_BILLING_MODE='production';
+    assert.equal(receipt(record(),clock,project),null);
+    assert.ok(receipt({...record(),mode:'production'},clock,project));
+    assert.equal(receipt({...record(),store:'apple',amountJPY:2000},clock,project),null);
+    process.env.KOTORIWA_BILLING_MODE='typo';
+    assert.equal(receipt(record(),clock,project),null);
+    assert.equal(receipt({...record(),mode:'production'},clock,project),null);
+  } finally {
+    if(before===undefined)delete process.env.KOTORIWA_BILLING_MODE;
+    else process.env.KOTORIWA_BILLING_MODE=before;
+  }
+});
+
+test('two IPPO sites with the same learner number stay isolated, including revocation and closure',async()=>{
+  const {db,rows}=fixture();
+  rows.set(current,record());
+  const a='https://first.invalid',b='https://second.invalid',key='ippoBindings/fixture';
+  const first=makeService(db,{origin:a,create:async()=>({id:36}),enter:async()=>({expiresAt:clock+60000})},()=>clock);
+  await first.enter(who,true);
+  assert.equal(rows.get(key).providerOrigin,a);
+  let touches=0;
+  const forbidden=async()=>{touches++;throw Error('wrong site')};
+  const alternate={origin:b,enter:forbidden,remove:forbidden,consent:forbidden,courses:forbidden,
+    setStatus:forbidden,setCourses:forbidden,results:forbidden};
+  const second=makeService(db,alternate,()=>clock+12000);
+  for(const op of [()=>second.enter(who,true),()=>second.catalog(who),()=>second.results(who),
+      ()=>second.dataConsent(who,false),()=>second.close(who,forbidden),()=>second.changed(who.uid,clock)])
+    await assert.rejects(op(),/REVIEW/);
+  assert.equal(rows.has('closureRequests/fixture'),false);
+  const jobs=lifecycle(db,alternate,()=>clock);
+  assert.equal(await jobs.removePending({update:forbidden},{providerOrigin:a,providerPending:true,learnerId:36}),true);
+  assert.equal(await jobs.removePending({update:forbidden},{providerPending:true,learnerId:36}),true);
+  const profile=rows.get('profiles/fixture');
+  delete rows.get(key).providerOrigin;
+  profile.seat={origin:a,start:Timestamp.fromMillis(clock),end:Timestamp.fromMillis(clock+60000)};
+  await assert.rejects(second.changed(who.uid,clock),/REVIEW/);
+  assert.equal(touches,0);
+});
+
+test('a failed activation is not replayed once a refund is known',async()=>{
+  const {db,rows}=fixture(),sent=[];
+  rows.set(current,{...record(),revoked:true});
+  rows.set('ippoBindings/fixture',{state:'enabled',learnerId:17,email:who.email,providerStatus:'suspended',
+    pending:{eventId:'expired-activation',status:'active',changeStatus:true,occurredAt:clock-3000}});
+  const service=makeService(db,{setStatus:async(id,event)=>{sent.push(event.status);return {status:event.status}}},()=>clock);
+  await service.changed(who.uid,clock-1000);
+  assert.deepEqual(sent,['suspended']);
+});

@@ -171,6 +171,9 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             guard end > Date(), let login = target.url else { return }
             deviceSession.providerHost = nil
             let vc = StudyController(login: login, end: end)
+            vc.onFailure = { [weak self] in
+                self?.webView.evaluateJavaScript("window.kotoriwaStudyUnavailable?.()", completionHandler: nil)
+            }
             let nav = UINavigationController(rootViewController: vc)
             nav.modalPresentationStyle = .fullScreen
             study = vc
@@ -202,6 +205,8 @@ final class StudyController: UIViewController, WKNavigationDelegate {
     private let host: String?
     private let end: Date
     private var expiration: Timer?
+    var onFailure: (() -> Void)?
+    private var closing = false
 
     init(login: URL, end: Date) {
         let config = WKWebViewConfiguration()
@@ -253,7 +258,7 @@ final class StudyController: UIViewController, WKNavigationDelegate {
         ) { [weak self] rules, _ in
             guard let self = self else { return }
             guard let rules = rules, let login = self.entry, self.end > Date() else {
-                self.close()
+                self.failed()
                 return
             }
             self.entry = nil
@@ -266,11 +271,40 @@ final class StudyController: UIViewController, WKNavigationDelegate {
 
     func checkDeadline() { if Date() >= end { close() } }
 
-    @objc private func close() {
+    @objc private func close() { finish(failed: false) }
+
+    private func failed() { finish(failed: true) }
+
+    private func finish(failed: Bool) {
+        guard !closing else { return }
+        closing = true
         expiration?.invalidate()
         entry = nil
+        browser.navigationDelegate = nil
         browser.stopLoading()
-        dismiss(animated: true)
+        let callback = failed && Date() < end ? onFailure : nil
+        onFailure = nil
+        dismiss(animated: true, completion: callback)
+    }
+
+    // A login ticket is single use. Return to the course instead of reloading it.
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { failed() }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { failed() }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed() }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if response.isForMainFrame, let http = response.response as? HTTPURLResponse, http.statusCode >= 400 {
+            decisionHandler(.cancel)
+            failed()
+        } else { decisionHandler(.allow) }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,

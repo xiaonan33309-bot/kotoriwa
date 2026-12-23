@@ -1,5 +1,5 @@
 import { Failure, mailbox, cleanName, mailLanguage } from './ippo.mjs';
-import { lifecycle } from './lifecycle.mjs';
+import { lifecycle, sameProvider } from './lifecycle.mjs';
 import { Timestamp } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 
@@ -29,6 +29,12 @@ function valid(uid) {
 }
 // Synthetic billing must never unlock a production learner.
 export function billingMode(project = process.env.GCLOUD_PROJECT) {
+  // The same Firebase project can be retained after a deliberate server-side cutover.
+  // Fail closed on a misspelled mode instead of accepting test receipts.
+  if (project === 'kotoriwa-staging' && process.env.KOTORIWA_BILLING_MODE) {
+    const mode=process.env.KOTORIWA_BILLING_MODE;
+    return ['production','sandbox'].includes(mode) ? mode : null;
+  }
   if (project === 'kotoriwa-production') return 'production';
   if (!project || project === 'kotoriwa-staging' || project.startsWith('demo-')) return 'sandbox';
   return null;
@@ -169,6 +175,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       if (paid.id !== month(now())) throw new Failure('DENIED');
       if (consent) tx.update(profile, { sharingAt: p.sharingAt });
       const current = c.data();
+      if (current && !sameProvider(provider,current,stored)) throw new Failure('REVIEW');
       // Claim a short issuance window inside the existing payment check. Event
       // deliveries never issue tickets or consume a learner's window.
       const attempt = who && ticket ? { lastAttempt: Timestamp.fromMillis(now()) } : {};
@@ -194,6 +201,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       const scope = b.data()?.visibleCourseIds ?? null;
       tx.set(link, {
         ...attempt,
+        ...(provider.origin ? {providerOrigin:provider.origin} : {}),
         externalId,
         scope,
         claim,
@@ -248,11 +256,13 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       const account = p.data(), binding = b.data();
       if (r.exists && account?.closure === r.data().requestId) return r.data();
       if (!account || !matches(account,who) || account.email !== who.email || r.exists) throw new Failure('DENIED');
+      if (binding && !sameProvider(provider,binding,account)) throw new Failure('REVIEW');
       // Do not race a provider call that may still return a new learner ID.
       if ((binding?.state === 'syncing' && millis(binding.claimedAt) + 60000 > now()) ||
         millis(binding?.claimUntil) > now())
         throw new Failure('SYNCING');
       const entry = {
+        ...(provider.origin ? {providerOrigin:provider.origin} : {}),
         requestId: id, requestedAt: Timestamp.fromMillis(now()), authPending: true,
         providerPending: b.exists && binding.state !== 'conflict' && binding.providerStatus!=='deleted',
         ...(b.exists && !binding.learnerId && binding.state !== 'conflict' ? {
@@ -292,7 +302,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     async function check(final = false) {
       const [a, b, c] = await db.getAll(profile, paid, link);
       allowed(a.data(), b.data(), who);
-      if (paid.id !== month(now()) || c.data()?.learnerId !== id || c.data()?.state !== 'enabled' ||
+      if (paid.id !== month(now()) || !sameProvider(provider,c.data(),a.data()) || c.data()?.learnerId !== id || c.data()?.state !== 'enabled' ||
           c.data()?.pending || c.data()?.providerStatus==='suspended')
         throw new Failure('DENIED');
       const current = access(a.data(), b.data(), now());
@@ -318,6 +328,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     const {profile, paid, link} = docs(who.uid);
     const [p,r,b] = await db.getAll(profile, paid, link);
     const user=p.data(), row=b.data();
+    if (row && !sameProvider(provider,row,user)) throw new Failure('REVIEW');
     if (!user || user.blocked || user.closure || user.email!==who.email || !matches(user,who) ||
       (!allowRevocation && (!access(user,r.data(),now()) || paid.id!==month(now()) ||
         (row && (row.state!=='enabled'||row.pending||row.providerStatus==='suspended')))))
@@ -360,7 +371,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     const {profile,link}=docs(who.uid);
     await db.runTransaction(async tx=>{
       const [p,b]=await tx.getAll(profile,link);
-      if(p.data()?.email!==who.email || b.data()?.learnerId!==row.learnerId) throw new Failure('DENIED');
+      if(!sameProvider(provider,b.data(),p.data()) || p.data()?.email!==who.email || b.data()?.learnerId!==row.learnerId) throw new Failure('DENIED');
       tx.update(profile,{dataConsent:value, dataConsentAt:Timestamp.fromMillis(now())});
     });
     return result;
