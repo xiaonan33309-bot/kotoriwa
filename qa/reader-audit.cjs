@@ -1,0 +1,220 @@
+// Synthetic fixtures only. Never use this helper to sign in to a real service.
+const {chromium,webkit}=require('playwright'),fs=require('node:fs'),assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const html=fs.readFileSync('ios/Kotoriwa/Resources/client.html','utf8');
+assert.ok(html.includes('data-project="demo-kotoriwa"')&&html.includes('https://provider.invalid'));
+const engine=process.argv[2]||'chromium',before=process.argv.includes('--baseline');
+const device={viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2,locale:'zh-CN',timezoneId:'Asia/Tokyo',serviceWorkers:'block'};
+const address='demo@example.invalid';
+let last='initial',count=0,checks=0;
+const misses=[];
+const go=(p,k)=>p.locator('[data-go="'+k+'"]').first().click();
+const wait=(p,s)=>p.waitForSelector(s,{state:'attached'});
+const field=(p,k,v)=>p.fill('[name='+k+']',v);
+const submit=p=>p.locator('[type=submit]').click();
+function check(ok,what){
+  ++checks;
+  if(!ok){misses.push(what);console.log('PROBE FAIL',what)}
+}
+async function picture(p,k){
+  last=k;
+  if(before||engine!=='chromium')return;
+  await p.evaluate(()=>document.fonts.ready);
+  const data=await p.screenshot({type:'jpeg',quality:91,animations:'disabled',timeout:8500});
+  const b=data.toString('base64');
+  for(let j=0;j<b.length;j+=2000)console.log('KWT'+k+'_'+j+'='+b.slice(j,j+2000));
+  ++count;
+}
+async function app(browser){
+ const p=await browser.newPage(device);p.setDefaultTimeout(5000);
+ const calls=[], blocked=[];
+ await p.route('**/*',async r=>{
+   const u=r.request().url();
+   if(u==='https://kotoriwa.invalid/client.html')return r.fulfill({contentType:'text/html',body:html});
+   blocked.push('blocked');return r.abort();
+ });
+ const now=Date.now(), start=now-2000;
+ const courses=[
+ {id:1,name:'日语基础',nameJa:'日本語の基礎',parent:null,count:0},
+ {id:2,name:'日常会话',nameJa:'日常会話',parent:1,count:8},
+ {id:3,name:'平假名与片假名',nameJa:'ひらがな・カタカナ',parent:1,count:4},
+ {id:4,name:'考试准备',nameJa:'試験対策',parent:null,count:18},
+ {id:5,name:'生活与工作',nameJa:'生活と仕事',parent:null,count:26},
+ {id:6,name:'专项练习',nameJa:'分野別練習',parent:null,count:6},
+ {id:7,name:'听力训练',nameJa:'聴解トレーニング',parent:null,count:16},
+ {id:8,name:'空目录',nameJa:'空のコース',parent:null,count:0}];
+ const titles=['初次见面','介绍自己','学校与工作','问路','购物与结账','乘坐地铁','预约时间','表达感谢'];
+ let shared=false,granted=false,mode='inactive',nextError='',empty=false,pending=false,noData=false,defer=null;
+ await p.exposeFunction('offline',async ({action,data})=>{
+   calls.push(action);
+   const ok=value=>({value,status:200});
+   if(defer){const waiting=defer;defer=null;await waiting}
+   if(nextError){const code=nextError;nextError='';return {status:400,value:{code}}}
+   if(action==='send')return ok({ok:true});
+   if(['profile','verify','password'].includes(action))return ok({
+     profile:{email:address,name:'小羽',nick:'Kotori'},idToken:'fixture',refreshToken:'fixture',authTime:start,
+     consented:shared,dataConsent:granted,accessState:mode,
+     windows:mode==='active'?[{start,end:now+3600000}]:mode==='future'?[{start:now+600000,end:now+3600000}]:[]
+   });
+   if(action==='courses')return ok({courses:empty?[]:courses});
+   if(action==='course'){
+     const id=data.courseId,node=courses.find(c=>c.id===id);
+     return ok({course:{...node,description:id===2?'练习在日常生活中介绍自己、提问和表达感谢。':null,
+       children:courses.filter(c=>c.parent===id).map(c=>c.id),
+       lessons:titles.slice(0,node.count).map((title,i)=>({position:i+1,id:100+i,title}))}});
+   }
+   if(action==='results')return ok({results:{minutes:noData?0:422,calculatedAt:now,prediction:noData?null:{level:'N3',overall:62,vocabulary:78,reading:54,listening:48}}});
+   if(action==='dataConsent'){if(data.value&&data.acceptSharing)shared=true;granted=data.value;return ok({consent:granted})}
+   if(action==='close')return ok({requestId:'DEMO-0001',providerPending:pending,authPending:false});
+   if(action==='study')return ok({href:'https://provider.invalid/sso/login?ticket=fixture',studyOrigin:'https://provider.invalid',expiresAt:now-1,until:now+60000});
+   throw Error('unexpected fixture');
+ });
+ await p.addInitScript(()=>{
+   window.fetch=async (url,opt)=>{
+     const r=await window.offline(JSON.parse(opt.body));return Response.json(r.value,{status:r.status});
+   };
+ });
+ const ready=()=>p.waitForFunction(()=>!!document.querySelector('.screen')&&!document.querySelector('[aria-busy=true]'));
+ const key=async k=>{last=k;await go(p,k);await ready()};
+ const state=async (id,k=id)=>{
+   last=k; await ready();await wait(p,'.screen[data-p="'+id+'"]');
+   const issues=await p.evaluate(()=>{
+    const m=document.querySelector('.dialog'),r=m||document;
+    const nodes=[...r.querySelectorAll('button,a,input')].filter(n=>n.getClientRects().length);
+    const clipped=nodes.filter(n=>n.getBoundingClientRect().left< -1||n.getBoundingClientRect().right>innerWidth+1||(n.tagName==='BUTTON'&&n.scrollWidth>n.clientWidth+2));
+    return [document.documentElement.scrollWidth>innerWidth+2,clipped.length,m?!!document.querySelector('.screen>[inert]'):true];
+   });
+   check(!issues[0]&&!issues[1]&&issues[2],k+' geometry and modal background');
+   await picture(p,k);
+ };
+ const screen=()=>p.getAttribute('.screen','data-p');
+ const back=async()=>{await p.evaluate(()=>window.kotoriwaBack());await ready()};
+ const login=async()=>{await key('A02');await key('A07');await field(p,'email',address);await field(p,'password',randomUUID());await key('passwordSignIn')};
+ const exists=async k=>await p.locator('[data-go='+k+']').count()>0;
+ const assertAlert=async id=>{await wait(p,'[role=alert]');await state(await screen(),id)};
+ const logout=async()=>{await key('U01');await key('D01');await key('logout');check(await screen()==='A01','logout')};
+ try{
+   await p.goto('https://kotoriwa.invalid/client.html');await state('A01');
+   await key('A06');await state('A06');await key('set-ja');await state('A01','JA01');
+   await key('A02');await state('A02','JA02');await key('A07');await state('A07','JA07');await back();await back();
+   await key('A06');await key('set-zh');await key('P01');await state('P01');
+   await p.evaluate(()=>{const v=document.querySelector('.view');v.scrollTop=v.scrollHeight});await state('P01','P01-end');
+   await back();await key('A02');await state('A02');
+   await key('send');await assertAlert('E-email');check(!calls.length,'invalid address stays local');
+   await field(p,'email',address);await key('A06');await key('set-zh');
+   check(await p.inputValue('[name=email]')===address,'email retained across language change');
+   await key('send');await state('A04');
+   await key('resend');await assertAlert('E-resend');nextError='LIMIT';await key('resend');await assertAlert('E-limit');
+   await field(p,'authLink','invalid');await key('verified');await assertAlert('E-link');
+   check(!calls.includes('verify'),'bad link stays local');
+   await key('A02');await field(p,'email',address);await key('send');
+   const link='https://demo-kotoriwa.firebaseapp.com/__/auth/action?mode=signIn&oobCode=example';
+   await field(p,'authLink',link);nextError='REGISTER';await key('verified');await assertAlert('E-register');
+   await key('A02');await field(p,'email',address);await key('send');
+   await field(p,'authLink',link);await key('verified');await state('H02');
+   for(const status of ['future','revoked','review','active']){
+     mode=status;await key('recheck');if(status!=='active')await state('H02','H02-'+status);
+   }
+   await state('H01');const first=calls.length;
+   await p.evaluate(()=>{for(let i=0;i<100;i++)window.kotoriwaResume()});
+   check(calls.length===first,'100 wakes offline');
+   await key('hostedStudy');await state('D05','D05-home');await back();check(!calls.includes('study'),'cancel sends no ticket');
+   let release;defer=new Promise(r=>release=r);
+   await go(p,'liveCatalog');await wait(p,'[role=status]');await picture(p,'C-loading');
+   await p.evaluate(()=>window.kotoriwaBack());check(await screen()==='C01','back locked while loading');
+   release();await ready();await state('C01');
+   await key('node-1');await state('C09','C-parent');
+   check(!await exists('launchCourse')&&await exists('node-2'),'no launch on category');
+   nextError='UNAVAILABLE';await key('node-2');await state('C09','C-error');
+   await back();check(await exists('node-2'),'restore parent after nested error');
+   if(!await exists('node-2'))await key('liveRetry');
+   await state('C09','C-return');await key('node-2');await state('C09');
+   check(await p.locator('.lesson-list li').count()===8&&!await p.locator('.lesson-list a,.lesson-list button').count(),'course only no fake lesson targets');
+   await p.evaluate(()=>{const v=document.querySelector('.view');v.scrollTop=v.scrollHeight});await state('C09','C-end');
+   await key('launchCourse');await state('D05');await key('accept');await assertAlert('E-ticket');await back();
+   check(await screen()==='C09','cancel from detail');
+   await p.evaluate(()=>window.kotoriwaStudyUnavailable?.());
+   check(!!await p.locator('[role=alert]').count(),'native network failure reaches user');
+   if(!before)await assertAlert('E-native');
+   await back();await back();await key('node-8');await state('C09','C-empty');check(!await exists('launchCourse'),'no launch empty leaf');
+   await back();await back();await key('liveCatalog');await key('node-1');await key('node-2');
+   check(calls.filter(c=>c==='courses').length===1&&calls.filter(c=>c==='course').length===4,'cache nested course after retry');
+   await key('launchCourse');nextError='COURSE';await key('accept');await assertAlert('E-course');
+   await key('liveStats');await state('L06');
+   await key('allowStats');await state('L06','L-results');
+   check(granted&&shared&&await p.locator('progress').count()===4,'optional statistics');
+   noData=true;await key('liveRetry');await state('L06','L-nodata');check(!await p.locator('progress').count(),'no stale prediction');
+   nextError='UNAVAILABLE';await key('liveRetry');await state('L06','L-error');
+   await key('liveRetry');await key('withdrawStats');await state('L06','L-off');
+   check(!granted&&!await p.locator('progress').count(),'withdraw clears chart');
+   await key('allowStats');await back();await key('U01');await state('U01');
+   await key('U11');await state('U11');await p.evaluate(()=>window.kotoriwaMailUnavailable());await assertAlert('E-mailapp');await back();
+   await key('U12');await state('U12');
+   await key('S01');await state('S01');await key('D01');await state('D01');await back();check(await screen()==='S01','cancel logout');
+   await back();await key('D02');await state('D02');nextError='SYNCING';await key('closeAccount');await assertAlert('E-sync');await back();
+   check(await screen()==='U12','cancel deletion');
+   await back();await key('home');nextError='DENIED';await key('hostedStudy');await state('H02','H02-denied');
+   check(!await exists('liveCatalog'),'denied hides courses');await key('U01');await key('U12');
+   check(await exists('withdrawStats'),'withdrawal after suspension');
+   if(await exists('withdrawStats'))await key('withdrawStats');
+   await state('U12','U12-off');await key('D02');pending=true;await key('closeAccount');await state('D03','D-pending');
+   await key('home');await key('A02');await key('A07');await state('A07');
+   await field(p,'email',address);await field(p,'password',randomUUID());
+   nextError='AUTH';await key('passwordSignIn');await assertAlert('E-password');check(!await p.inputValue('[name=password]'),'password erased after failed attempt');
+   await field(p,'password',randomUUID());await key('passwordSignIn');
+   await p.evaluate(()=>{const n=Date.now()+3610000;Date.now=()=>n;window.kotoriwaResume()});
+   await state('S02');await key('A02');check(await screen()==='A07','assigned expiry returns to password');
+   await p.reload();await ready();await login();empty=true;await key('liveCatalog');await state('C01','C-none');await back();
+   await logout();await login();await key('U01');await key('U12');await key('D02');pending=false;await key('closeAccount');await state('D03');
+   await key('home');check(await screen()==='A01','completed deletion ends at login');
+   check(!blocked.length,'no external traffic');console.log('PROBE app finished',checks,JSON.stringify(misses));
+ }finally{await p.close()}
+}
+async function portal(p,l){
+  let order,chosen;
+  await p.route('https://demo.web.app/**',async r=>{
+    const path=new URL(r.request().url()).pathname;
+    if(['/','/member.css','/member.js','/labels.js','/terms.html'].includes(path))return r.fulfill({path:'member'+(path==='/'?'/index.html':path)});
+    if(path!=='/api')return r.abort();
+    const {action,data}=r.request().postDataJSON();
+    if(action==='send')return r.fulfill({json:{ok:true}});
+    if(['profile','verify'].includes(action))return r.fulfill({json:{profile:{name:'Test',nick:'Test',email:'test@example.invalid'},idToken:'fixture',order,upcoming:null}});
+    if(action==='squareCheckout'){chosen=data.period;return r.fulfill({json:{url:'https://square.link/u/fixture'}})}
+    if(action==='orders')return r.fulfill({json:{items:['paid','refunded','review'].map((state,i)=>({period:['2026-12','2026-11','2026-10'][i],ref:'demo-'+i,state,yen:1000,timestamp:Date.now()}))}});
+    return r.abort();
+  });
+  await p.route('https://square.link/**',r=>r.fulfill({body:'Offline fixture'}));
+  await p.goto('https://demo.web.app/');
+  const step=async (name,selector)=>{
+    await wait(p,selector);
+    await p.waitForFunction(()=>!document.querySelector('form[inert]'));
+    await picture(p,name);
+  };
+  const web=k=>p.locator('[data-action='+k+']').click();
+  await p.selectOption('select',l);await step('W01','[data-action=register]');
+  await web('register');await field(p,'email','demo@example.invalid');await field(p,'name','Test');await field(p,'nick','StudySample');
+  await p.check('[name=consent]');await step('W02','[name=nick]');await submit(p);
+  await step('W03','[name=link]');await field(p,'link','https://demo.firebaseapp.com/__/auth/action?mode=signIn&oobCode=fixture');await submit(p);
+  await step('W04','[data-action=select0]');await web('select0');await step('W05','[name=consent]');
+  await p.check('[name=consent]');await submit(p);await p.waitForURL('https://square.link/**');
+  await p.goto('https://demo.web.app/?return=1');await step('W06','[data-action=refresh]');
+  order={period:chosen,start:Date.now(),yen:1000};await web('refresh');await step('W07','.active');
+  await web('orders');await step('W08','section small:text("demo-0")');
+  await web('account');await web('select1');await step('W09','[name=consent]');if(l==='zh'){await p.goto('https://demo.web.app/terms.html');await picture(p,'W10')}
+}
+
+(async()=>{
+ const browser=await (engine==='webkit'?webkit:chromium).launch(engine==='webkit'?{}:{channel:'chrome'});
+ try{
+  await app(browser);
+  if(!before){
+   const p=await browser.newPage(device);p.setDefaultTimeout(5000);await p.route('**/*',r=>r.abort());
+   await portal(p,'zh');await p.close();
+  }
+  console.log('PROBE complete',engine,{before,count,checks,misses:misses.length});
+  if(misses.length&&!before)process.exitCode=1;
+ }finally{await browser.close()}
+})().catch(e=>{
+ console.error('PROBE unexpected error',last,e.name,String(e.stack).split('\n').filter(x=>x.includes('reader-audit.cjs:')).join(' ').slice(0,160));
+ process.exitCode=1;
+});

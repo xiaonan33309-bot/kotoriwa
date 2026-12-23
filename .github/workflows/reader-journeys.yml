@@ -1,0 +1,41 @@
+name: Synthetic reader journeys
+on:
+  push:
+    branches: ['qa/journeys-r7']
+permissions:
+  contents: read
+env:
+  KOTORIWA_PROJECT: demo-kotoriwa
+  IPPO_ORIGIN: https://provider.invalid
+jobs:
+  journeys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare isolated fixtures
+        run: |
+          node --check qa/reader-audit.cjs
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
+      - name: Compare with previous main
+        run: |
+          mkdir "$RUNNER_TEMP/initial"
+          git archive 18be570f6a69663eefbe6bf36aa275d2b6ff2181 | tar -xC "$RUNNER_TEMP/initial"
+          cp qa/reader-audit.cjs "$RUNNER_TEMP/initial/qa/"
+          cd "$RUNNER_TEMP/initial"
+          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
+          npm run build
+          node qa/reader-audit.cjs chromium --baseline
+      - name: Verify fixes using synthetic UI states
+        if: always()
+        run: |
+          npm run build
+          node qa/reader-audit.cjs chromium
