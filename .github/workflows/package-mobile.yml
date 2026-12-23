@@ -28,7 +28,7 @@ jobs:
           npm test
           cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
           grep -q 'data-project="kotoriwa-staging"' ios/Kotoriwa/Resources/client.html
-          if grep -Eq 'Host verified|provider.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
+          if grep -Eq 'KW-BRIDGE-|course\.invalid|provider\.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
           git ls-files | wc -l
           git ls-tree -lr HEAD | awk '{size+=$4} END{print "TRACKED_BYTES",size}'
           echo 'Staging package inputs verified'
@@ -48,7 +48,7 @@ jobs:
           npm run build
           cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
           grep -q 'data-project="kotoriwa-staging"' ios/Kotoriwa/Resources/client.html
-          if grep -Eq 'Host verified|provider.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
+          if grep -Eq 'KW-BRIDGE-|course\.invalid|provider\.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
       - name: Build and inspect test APK
         run: bash scripts/android-beta.sh
       - name: Keep verified binary in an unpublished draft
@@ -72,7 +72,7 @@ jobs:
           npm run build
           cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
           grep -q 'data-project="kotoriwa-staging"' ios/Kotoriwa/Resources/client.html
-          if grep -Eq 'Host verified|provider.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
+          if grep -Eq 'KW-BRIDGE-|course\.invalid|provider\.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
       - name: Build and inspect unsigned device app
         run: bash scripts/ios-unsigned.sh
       - name: Keep verified binary in an unpublished draft

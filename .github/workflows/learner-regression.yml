@@ -17,22 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - area: android
-            os: ubuntu-24.04
-          - area: chromium
-            os: ubuntu-24.04
-          - area: webkit
-            os: ubuntu-24.04
-          - area: mobile
-            os: ubuntu-24.04
-          - area: backend
-            os: ubuntu-24.04
-          - area: iphone-small
-            os: macos-15-intel
-          - area: iphone-large
-            os: macos-15-intel
-    runs-on: ${{ matrix.os }}
+        area: ${{ fromJSON(github.event_name == 'push' && '["android"]' || '["android","chromium","webkit","mobile","backend","iphone-small","iphone-large"]') }}
+    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803

@@ -10,11 +10,32 @@ const entry='scripts/learner.cjs';
 fs.appendFileSync(entry,`
 (async()=>{
   if(project!=='demo-kotoriwa')return;
+  const state=value=>{
+    document.documentElement.dataset.checked=value;
+    if(!vault)console.log('KW-BRIDGE-'+value);
+  };
+  state('waiting');
   for(let i=0;i<120&&!vault&&!port;i++)await new Promise(resolve=>setTimeout(resolve,100));
-  if(!vault&&!port)throw Error('Missing bridge');
-  await authorizeStudy('https://course.invalid');
-  document.documentElement.dataset.checked='yes';
-  const button=host.querySelector('[data-go=A02]');
-  button.setAttribute('aria-label',button.textContent+' · Host verified');
-})().catch(()=>{document.documentElement.dataset.checked='failed'});
+  if(!vault&&!port)return state('unavailable');
+  state('connected');
+  try{
+    await authorizeStudy('https://course.invalid');
+    state('yes');
+  }catch{state('rejected')}
+})();
 `);
+// Only export the status of the synthetic WebMessagePort exchange. Avoid
+// depending on how individual accessibility engines read a button's label.
+const java='android/app/src/main/java/app/kotoriwa/preview/MainActivity.java';
+const src=fs.readFileSync(java,'utf8');
+const hook='client.setWebViewClient(new WebViewClient() {';
+assert.equal(src.split(hook).length,2);
+fs.writeFileSync(java,src.replace(hook,`client.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage event) {
+                String label=event.message();
+                if(label.matches("KW-BRIDGE-(waiting|unavailable|connected|yes|rejected)"))
+                    android.util.Log.i("KWProbe",label);
+                return true;
+            }
+        });
+        `+hook));

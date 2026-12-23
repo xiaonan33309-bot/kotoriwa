@@ -6,7 +6,7 @@
     "build": "tsc && node scripts/build.mjs",
     "build:pages": "tsc && node scripts/pages.mjs",
     "check": "tsc --noEmit",
-    "test": "tsc && node --test --test-isolation=none test/learner.test.cjs"
+    "test": "tsc && node --test test/learner.test.cjs"
   },
   "devDependencies": {
     "typescript": "5.9.3"

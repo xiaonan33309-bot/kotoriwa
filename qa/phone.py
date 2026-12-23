@@ -75,9 +75,16 @@ def run(n,w,h,scale):
         wait_for_display()
         b=find('Button','sign in|log in|login|ログイン')
         if b:screenshot(n+'-1-Start')
-    if os.environ.get('CHECK_BRIDGE')=='1' and n=='S':
-        if not find('Button','Host verified'):raise RuntimeError('Provider bridge unavailable')
-        print('BRIDGE Android acknowledged offline course host',flush=True)
+    if os.environ.get('CHECK_BRIDGE')=='1':
+        pid=sh('pidof',pkg)
+        assert pid.isdigit()
+        for _ in range(10):
+            events=adb('logcat','--pid='+pid,'-d','-s','KWProbe:I')
+            states=re.findall(r'KW-BRIDGE-(waiting|unavailable|connected|yes|rejected)',events)
+            if states and states[-1] in ('yes','rejected','unavailable'):break
+            time.sleep(1)
+        print('BRIDGE Android',n,states,flush=True)
+        r['bridge']=bool(states and states[-1]=='yes')
     r['loginBounds']=b
     tap(b);screenshot(n+'-2-Login')
     field=find('EditText');r['fieldBounds']=field
@@ -118,7 +125,7 @@ for n,w,h,s in [('S',320,568,1),('L',440,956,1),('T',320,568,1.3)]:
     except Exception as e:r={'error':type(e).__name__}
     print('NATIVE',n,json.dumps(r),flush=True);rows.append(r)
     (out/'android.json').write_text(json.dumps(rows,indent=2))
-if any('error' in r or not r.get('fieldBounds') or not r.get('ime') or r['physical']!=[i*2 for i in r['dp']] for r in rows):raise SystemExit(1)
+if any('error' in r or r.get('bridge') is False or not r.get('fieldBounds') or not r.get('ime') or r['physical']!=[i*2 for i in r['dp']] for r in rows):raise SystemExit(1)
 for r in rows:
     b=r.get('submitWithKeyboard')
     if not b or b[3]-b[1]<80 or not r.get('stillRunning'):raise SystemExit(1)

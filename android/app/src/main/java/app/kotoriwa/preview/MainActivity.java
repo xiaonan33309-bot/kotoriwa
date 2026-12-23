@@ -184,7 +184,8 @@ public final class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::dispatchBack);
         }
-        client.loadDataWithBaseURL(LOCAL_ORIGIN, html, "text/html", "UTF-8", null);
+        // Keep the displayed document URL and the message channel origin identical.
+        client.loadDataWithBaseURL(LOCAL_ORIGIN, html, "text/html", "UTF-8", LOCAL_ORIGIN);
     }
 
     private boolean permitted(Uri uri) {
