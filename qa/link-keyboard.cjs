@@ -5,7 +5,8 @@ const assert=require('node:assert/strict');
 const body=fs.readFileSync('android/app/src/main/assets/client.html');
 const sizes={normal:[375,667],portrait:[375,387],large:[440,550],landscape:[568,165],se:[667,169],max:[832,215]};
 const cases=[
-  ['portrait','landscape'],['large','landscape'],['portrait','se'],['large','max'],['large','landscape','center-control']
+  ['portrait','landscape'],['large','landscape'],['portrait','se'],['large','max'],['large','landscape','center-control'],
+  ['large','landscape','user-scroll'],['portrait','se','user-scroll'],['large','max','user-scroll']
 ];
 const settle=p=>p.evaluate(async()=>{
   await document.fonts.ready;
@@ -34,7 +35,9 @@ async function run(engine,name){
       await p.waitForFunction(()=>document.documentElement.lang.startsWith('ja'));
       await p.waitForTimeout(280);
       await size(start);await p.focus('[name=authLink]');await settle(p);
-      if(control)await p.evaluate(()=>document.querySelector('[name=authLink]').scrollIntoView({block:'center'}));
+      if(control==='center-control')await p.evaluate(()=>document.querySelector('[name=authLink]').scrollIntoView({block:'center'}));
+      if(control==='user-scroll')await p.evaluate(()=>{document.querySelector('.view').scrollTop=1000});
+      const before=await p.evaluate(()=>document.querySelector('.view').scrollTop);
       await size(end);await p.focus('[name=authLink]');await settle(p);
       const measures=await p.evaluate(()=>{
         const box=sel=>{
@@ -44,14 +47,12 @@ async function run(engine,name){
         };
         return {height:innerHeight,scroll:document.querySelector('.view').scrollTop,field:box('[name=authLink]'),send:box('[data-go=verified]')};
       });
-      console.log('FOCUS',name,start,end,control||'untouched',JSON.stringify(measures));
-      if(!control){
-        assert.ok(measures.field.fits&&measures.field.hit&&measures.send.fits&&measures.send.hit);
-        count++;
-      }
+      console.log('FOCUS',name,start,end,control||'untouched','before',before,JSON.stringify(measures));
+      assert.ok(measures.field.fits&&measures.field.hit&&measures.send.fits&&measures.send.hit);
+      count++;
       await p.close();
     }
-    console.log('FOCUS natural rotations passed',name,count);
+    console.log('FOCUS all rotations passed',name,count);
   }finally{await browser.close()}
 }
 (async()=>{

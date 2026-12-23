@@ -309,6 +309,22 @@ host.addEventListener('keydown',e=>{
   if(!key)return;
   e.preventDefault();host.querySelector('[data-go="'+key+'"]')?.click();
 });
+// A scrolled portrait form can carry its old offset into a much shorter
+// landscape viewport. Restore the focused link and its primary button together.
+function fitVerification(){
+  if(current.page!=='A04'||innerWidth<390||innerHeight>245||
+      document.activeElement?.name!=='authLink')return;
+  const view=host.querySelector('.view');
+  if(!view?.scrollTop)return;
+  const top=view.getBoundingClientRect().top;
+  const visible=el=>{
+    const r=el.getBoundingClientRect();
+    return r.top>=top-0.5&&r.bottom<=innerHeight+0.5;
+  };
+  if(!visible(document.activeElement)||!visible(view.querySelector('[data-go=verified]')))view.scrollTop=0;
+}
+window.addEventListener('resize',()=>requestAnimationFrame(fitVerification));
+host.addEventListener('focusin',()=>requestAnimationFrame(fitVerification));
 window.kotoriwaBack=back;
 window.kotoriwaResume=guard;
 window.kotoriwaPause=()=>{};
