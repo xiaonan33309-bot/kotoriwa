@@ -1,0 +1,81 @@
+name: Package staging builds as an unpublished draft
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'fix/learner-access-orders-1223']
+    paths: ['.github/workflows/package-mobile.yml']
+permissions:
+  contents: read
+concurrency: kotoriwa-mobile-draft
+env:
+  KOTORIWA_PROJECT: kotoriwa-staging
+  IPPO_ORIGIN: https://xs482605.xsrv.jp
+  CI: true
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/fix/learner-access-orders-1223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Inspect package settings without creating a release
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm test
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
+          grep -q 'data-project="kotoriwa-staging"' ios/Kotoriwa/Resources/client.html
+          if grep -Eq 'Host verified|provider.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
+          git ls-files | wc -l
+          git ls-tree -lr HEAD | awk '{size+=$4} END{print "TRACKED_BYTES",size}'
+          echo 'Staging package inputs verified'
+  android:
+    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Package Kotoriwa 1.0 (6) for internal verification'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile staging resources from this commit
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
+          grep -q 'data-project="kotoriwa-staging"' ios/Kotoriwa/Resources/client.html
+          if grep -Eq 'Host verified|provider.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
+      - name: Build and inspect test APK
+        run: bash scripts/android-beta.sh
+      - name: Keep verified binary in an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/save-draft.sh android
+  ios:
+    needs: android
+    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Package Kotoriwa 1.0 (6) for internal verification'))
+    runs-on: macos-15-intel
+    timeout-minutes: 22
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile staging resources from this commit
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
+          grep -q 'data-project="kotoriwa-staging"' ios/Kotoriwa/Resources/client.html
+          if grep -Eq 'Host verified|provider.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
+      - name: Build and inspect unsigned device app
+        run: bash scripts/ios-unsigned.sh
+      - name: Keep verified binary in an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/save-draft.sh ios

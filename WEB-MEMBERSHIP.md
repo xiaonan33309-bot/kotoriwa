@@ -5,7 +5,7 @@
 ## 边界
 
 - Firebase Hosting 仅托管 member，使用项目默认 https://PROJECT.web.app 域名。/api 同源重写至东京 kotoriwa。浏览器不连接 Firestore。App 和 H5 共用 Firebase 邮箱链接登录，复制邮件中的验证链接并粘贴到原页面，链接和密码不要发给客服。网页只在当前标签页暂存短期 ID token，刷新页面可继续使用，退出或身份失效时清理。网页不保存 refresh token。
-- npm run build 默认生成学习版联网资源。在测试环境配置 KOTORIWA_PROJECT 和 IPPO_ORIGIN。旧离线预览仍可模拟购买。学习版入口为 scripts/learner.cjs，原生 StoreKit 和客户端支付模块不参与打包。旧实现保存在版本历史，服务器只处理既有苹果交易和通知。
+- npm run build 默认生成学习版联网资源。在测试环境配置 KOTORIWA_PROJECT 和 IPPO_ORIGIN。学习版入口为 scripts/learner.cjs，手机端不含支付模块。旧实现保存在版本历史，服务器只处理既有苹果交易和通知。
 - App 端无注册、购买、续费或外链导购。仅显示学习入口或访问提示。H5 提供注册、登录、支付、按月查询本人订单及打开 App 的入口。授权 IPPO 共享后进入学习。Web 会员变动沿用已有月份文档触发器及零点对账，不新增常驻服务。
 
 ## 沙盒配置与验收
