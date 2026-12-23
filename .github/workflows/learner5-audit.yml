@@ -1,0 +1,90 @@
+name: Learner 5 isolated acceptance
+on:
+  push:
+    branches: ['qa/learner5-acceptance-1223']
+    paths: ['.github/workflows/learner5-audit.yml']
+permissions:
+  contents: read
+env:
+  KOTORIWA_PROJECT: demo-kotoriwa
+  IPPO_ORIGIN: https://provider.invalid
+  CI: true
+jobs:
+  review:
+    name: ${{ matrix.scope }}
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: [mobile, backend, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Use synthetic data
+        run: mkdir -p evidence
+      - name: Install test libraries
+        if: matrix.scope != 'android'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+      - name: Type check and separated learner build
+        if: matrix.scope == 'mobile'
+        run: |
+          npm run check
+          npm run build
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
+          if ! fc-list :lang=ja | grep -q .; then
+            sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
+          fi
+      - name: App and portal contract observations
+        if: matrix.scope == 'mobile'
+        run: node qa/accept.cjs
+      - name: Existing portal and reader regression
+        if: always() && matrix.scope == 'mobile'
+        run: node test/web-membership.cjs
+      - name: Offline function tests
+        if: matrix.scope == 'backend'
+        run: npm --prefix functions test
+      - name: Calendar and checkout fixtures
+        if: always() && matrix.scope == 'backend'
+        run: node qa/calendar.mjs | tee evidence/calendar.txt
+        shell: bash
+      - name: Existing preview regression
+        if: always() && matrix.scope == 'backend'
+        run: npm test
+      - name: Firebase local emulators on runner
+        if: always() && matrix.scope == 'backend'
+        env:
+          FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          npx --yes firebase-tools@15.1.0 emulators:exec --project demo-kotoriwa --only auth,firestore 'node functions/test/emulators.mjs' > "$RUNNER_TEMP/emulators.log" 2>&1 || {
+            grep -E 'Error:|^error|AssertionError|not ok|^npm error code' "$RUNNER_TEMP/emulators.log" | tail -8 | cut -c1-150 || true
+            exit 1
+          }
+          grep -E ' OK\.|^✔  Script exited' "$RUNNER_TEMP/emulators.log" | cut -c1-200 | tail -12 || true
+      - name: Verify public build and open offline Android emulator
+        if: matrix.scope == 'android'
+        run: bash qa/android.sh
+      - name: Assemble screenshot index
+        if: always() && matrix.scope != 'backend'
+        run: |
+          if compgen -G "evidence/*.png" >/dev/null; then
+            npm install --no-save --no-audit --no-fund --ignore-scripts --package-lock=false sharp@0.34.5
+            node qa/gallery.cjs
+          fi
+      - name: Save only synthetic observations and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: learner5-${{ matrix.scope }}
+          path: evidence/
+          retention-days: 3
+          if-no-files-found: warn
