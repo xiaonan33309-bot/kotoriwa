@@ -29,6 +29,8 @@ async function restore(value){
   if(saved?.project!==project||typeof saved.refresh!=='string'||!saved.refresh||saved.refresh.length>4096||
       !Number.isFinite(saved.deadline)||saved.deadline<=Date.now())return remember();
   busy=true;host.setAttribute('aria-busy','true');
+  const hint=host.querySelector('.hello5 .sub');
+  if(hint){hint.setAttribute('role','status');hint.textContent=T('entering')+'…'}
   refresh=saved.refresh;deadline=saved.deadline;renewAt=0;assignedLogin=saved.assignedLogin===true;
   try{
     const response=await api('profile');
@@ -37,7 +39,10 @@ async function restore(value){
     token=refresh='';deadline=0;assignedLogin=false;
     if(['AUTH','REGISTER','DENIED'].includes(e.message))remember();
     else message(T('unavailable'));
-  }finally{busy=false;host.removeAttribute('aria-busy')}
+  }finally{
+    if(hint?.isConnected){hint.removeAttribute('role');hint.textContent=T('intro')}
+    busy=false;host.removeAttribute('aria-busy');
+  }
 }
 function connectVault(){
   if(vault){
