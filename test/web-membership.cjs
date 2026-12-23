@@ -42,7 +42,7 @@ const fs=require('node:fs');
   await page.click('[type=submit]');
   await page.waitForSelector('[data-action=select0]');
   assert.equal(await page.locator('section').count(),2);
-  assert.match(await page.locator('section').first().innerText(),/1,000.*税込/);
+  assert.match(await page.locator('section').first().innerText(),/¥1,000\s*税込/);
   await page.click('[data-action=select0]');await page.check('[name=consent]');
   await page.click('[type=submit]');await page.waitForURL('https://square.link/**');
   assert(redirect&&request.accept);
