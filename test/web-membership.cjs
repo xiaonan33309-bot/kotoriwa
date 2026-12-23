@@ -22,6 +22,7 @@ const fs=require('node:fs');
     const {action,data}=r.request().postDataJSON();
     const auth={profile:{name:'Test',nick:'Test',email:'test@example.invalid'},idToken:'fixture',
       refreshToken:'fixture',authTime:Date.now(),order,upcoming:null,consented:false,dataConsent:false};
+    if(action==='orders')return r.fulfill({json:{items:[{period:'2026-12',ref:'demo-ref',state:'paid',yen:1000,timestamp:Date.now()}],before:null}});
     if(action==='squareCheckout'){request=data;return r.fulfill({json:{url:'https://square.link/u/fixture'}})}
     if(action==='send')return r.fulfill({json:{ok:true}});
     if(action==='verify'||action==='profile')return r.fulfill({json:auth});
@@ -51,6 +52,10 @@ const fs=require('node:fs');
   order={period:request.period,start:Date.now(),yen:1000};
   await page.click('[data-action=refresh]');await page.waitForSelector('.active');
   assert.equal(await page.locator('[data-action=select0]').count(),0);
+  await page.click('[data-action=orders]');
+  await page.waitForSelector('section small:text("demo-ref")');
+  assert.equal(await page.getAttribute('#open','href'),'kotoriwa://open');
+  await page.click('[data-action=account]');
   await page.click('[data-action=select1]');await page.waitForSelector('[name=consent]');
   console.log('H5: nine languages, registration, confirmation, return without grant, refresh and renewal OK');
   await page.addInitScript(()=>{
@@ -67,7 +72,7 @@ const fs=require('node:fs');
       const order=action==='profile'?{id:'test',start:now-1000,end:now+7200000,
         period:new Date(now+32400000).toISOString().slice(0,7),yen:1000,days:1,daysInMonth:31}:null;
       return Response.json({profile:{email:'test@example.invalid',name:'Test',nick:'Test'},
-        idToken:'fixture',refreshToken:'fixture',authTime:now,order,upcoming:null,consented:false,dataConsent:false});
+        idToken:'fixture',refreshToken:'fixture',authTime:now,windows:order?[{start:order.start,end:order.end}]:[],consented:false,dataConsent:false});
     };
   });
   await page.goto('https://kotoriwa.invalid/client.html');
@@ -77,7 +82,7 @@ const fs=require('node:fs');
   assert.equal(await page.locator('[data-go=A03],[data-go=membership],[data-go=storePay]').count(),0);
   await page.fill('[name=email]','test@example.invalid');
   await page.click('[data-go=send]');
-  await page.fill('[name=authLink]','https://demo-kotoriwa.firebaseapp.com/__/auth/action?mode=signIn&oobCode=demo');
+  await page.fill('[name=authLink]','https://'+(process.env.KOTORIWA_PROJECT||'demo-kotoriwa')+'.firebaseapp.com/__/auth/action?mode=signIn&oobCode=demo');
   await page.click('[data-go=verified]');
   await page.waitForSelector('.screen[data-p=H02]');
   const commerce='[data-go=membership],[data-go=storePay],[data-go=restoreStore],[data-go=A03],[data-go=M01],[data-go=U02]';
@@ -85,11 +90,18 @@ const fs=require('node:fs');
   await page.click('[data-go=recheck]');
   await page.waitForSelector('[data-go=hostedStudy]');
   assert.equal(await page.locator(commerce).count(),0);
+  assert.equal(await page.locator('.pass4,.myplan,.receipt,.plans4').count(),0);
+  assert.equal(await page.locator('.nav .tab').count(),2);
+  await page.evaluate(()=>{for(let i=0;i<35;i++){window.kotoriwaPause();window.kotoriwaResume()}});
   await page.click('[data-go=U01]');
   await page.waitForSelector('[data-go=U12]');
   assert.equal(await page.locator(commerce).count(),0);
+  await page.click('[data-go=U12]');
+  await page.click('[data-go=S01]');
+  await page.waitForSelector('.screen[data-p=S01]');
+  assert.equal(await page.locator('.pass4,.myplan,.receipt,.plans4,[data-go=P02]').count(),0);
   assert.deepEqual(await page.evaluate(()=>window.calls),['send','verify','profile']);
   assert.deepEqual(errors,[]);
-  console.log('App: connected learning bundle, login only OK');
+  console.log('App: no commerce, active and inactive users, 35 resumes, privacy and session OK');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

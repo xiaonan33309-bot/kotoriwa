@@ -1,10 +1,11 @@
-import { languages } from './labels.js';
+import { languages,portal } from './labels.js';
 const tax={ja:'税込',zh:'含税',en:'Tax included',ko:'세금 포함',vi:'Đã gồm thuế',bn:'করসহ',th:'รวมภาษี',es:'Impuestos incluidos',de:'inkl. MwSt.'};
 const $=id=>document.getElementById(id);
 const form=$('panel'), status=$('status'), picker=$('lang');
 const auto=navigator.languages.map(l=>l.split('-')[0]).find(l=>Object.hasOwn(languages,l))||'en';
 const pref=localStorage.getItem('lang');
 let locale=Object.hasOwn(languages,pref)?pref:auto;
+let orders, links;
 let t, busy=false, user, details, chosen, screen='login';
 let token=sessionStorage.getItem('session')||'';
 const returning=new URLSearchParams(location.search).has('return');
@@ -21,7 +22,7 @@ picker.onchange=()=>{
   render(screen);
 };
 function reset(){
-  token=''; user=details=chosen=undefined;
+  token=''; user=details=chosen=orders=undefined;
   sessionStorage.removeItem('session');
   render('login');
 }
@@ -67,6 +68,10 @@ function card(m,review=false){
    (m.paid?'<b>'+t[16]+'</b>':review?'':button(m.i&&user.order?25:18,'select'+m.i))+'</section>';
 }
 function render(view){
+  links=portal[locale].split('|');
+  $('open').textContent=links[6];
+  $('download').textContent=links[7];
+  $('download').hidden=!/Android/i.test(navigator.userAgent)||location.hostname!=='kotoriwa-staging.web.app';
   t=languages[locale].split('|');
   document.documentElement.lang=locale;
   document.title='Kotoriwa · '+t[1];
@@ -82,9 +87,18 @@ function render(view){
       submit(7)+button(register?2:3,register?'login':'register');
   if(view==='verify')
     form.innerHTML=head(9)+'<p>'+esc(details.email)+'</p>'+field('link',8,'url')+submit(9)+button(10,details.register?'register':'login');
+  if(view==='orders'){
+    const states={paid:t[16],refunded:links[4],pending:links[3],squarePending:links[3],cancelled:links[9]};
+    form.innerHTML='<h1>'+links[0]+'</h1>'+(orders.items.map(row=>{
+      const when=row.timestamp?new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'Asia/Tokyo'}).format(row.timestamp):'';
+      return '<section><div class="between"><b>'+esc(row.period)+'</b><b>'+esc(states[row.state]||links[5])+'</b></div>'+
+        (row.yen==null?'':'<p>¥'+Number(row.yen).toLocaleString('ja-JP')+' '+tax[locale]+'</p>')+
+        '<small>'+esc(when)+' JST</small><small>'+esc(row.ref)+'</small></section>';
+    }).join('')||'<p>'+links[1]+'</p>')+(orders.before?'<button type="button" data-action="more">'+links[2]+'</button>':'')+button(10,'account');
+  }
   if(view==='account')
     form.innerHTML='<div class="tag">'+esc(user.profile.email)+'</div><h1>'+t[1]+'</h1><p>'+t[17]+'</p>'+
-      months().map(m=>card(m)).join('')+button(20,'refresh')+button(13,'logout');
+      months().map(m=>card(m)).join('')+'<button type="button" data-action="orders">'+links[0]+'</button>'+button(20,'refresh')+button(13,'logout');
   if(view==='review') 
     form.innerHTML=head(18)+'<p>'+esc(user.profile.email)+'</p>'+card(chosen,true)+'<p>'+t[17]+'</p>'+
       '<p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">特定商取引法に基づく表記</a>'+agree(23)+submit(19)+button(10,'account');
@@ -110,6 +124,10 @@ form.onclick=e=>{
   run(async()=>{
     if(a==='logout')return reset();
     if(a==='refresh')return refresh();
+    if(a==='orders'||a==='more'){
+      orders=await api('orders',a==='more'?{before:orders.before}:{});
+      return render('orders');
+    }
     if(a.startsWith('select')){
       chosen=months()[Number(a.at(-1))];
       if(!chosen.paid)render('review');

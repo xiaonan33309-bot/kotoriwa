@@ -9,3 +9,14 @@ th:'ไทย|สมาชิก|เข้าสู่ระบบ|สมัค�
 es:'Español|Membresía|Iniciar sesión|Crear cuenta|Correo electrónico|Nombre completo|Nombre visible|Enviar correo de acceso|Copia y pega el enlace del correo|Verificar|Volver|Política de privacidad|Acepto la política de privacidad|Cerrar sesión|Este mes|Próximo mes|Pagado|Se cobra el mes completo incluso si empiezas a mitad de mes. Vence a fin de mes sin renovación automática.|Revisar pedido|Pagar con Square|Actualizar|Actualiza el estado. Si falta el pago, contacta con soporte antes de volver a pagar.|Revisa los datos introducidos.|Confirmo el importe y las fechas|Accede con una cuenta registrada|Renovar para el próximo mes|Enlace no válido. Solicita otro correo.|Inténtalo más tarde',
 de:'Deutsch|Mitgliedschaft|Anmelden|Registrieren|E-Mail-Adresse|Vollständiger Name|Anzeigename|Bestätigungslink senden|Link aus der E-Mail kopieren und einfügen|Bestätigen|Zurück|Datenschutz|Ich akzeptiere die Datenschutzerklärung|Abmelden|Dieser Monat|Nächster Monat|Bezahlt|Auch bei späterem Einstieg gilt der volle Monatspreis. Zugang bis Monatsende. Keine automatische Verlängerung.|Bestellung prüfen|Mit Square bezahlen|Aktualisieren|Zahlungsstatus aktualisieren. Bei fehlender Zahlung vor erneutem Bezahlen den Support kontaktieren.|Bitte Eingaben prüfen.|Betrag und Zeitraum bestätigt|Mit registriertem Konto anmelden|Für nächsten Monat verlängern|Link ungültig. Neue E-Mail anfordern.|Bitte später erneut versuchen'
 };
+export const portal={
+ ja:'注文履歴|注文はありません|次のページ|決済待ち|返金済み|確認中|アプリを開く|Android テスト版をダウンロード|お支払い|キャンセル済み',
+ zh:'我的订单|暂无订单|下一页|待支付|已退款|核对中|打开 App|下载安卓测试版|支付|已取消',
+ en:'Orders|No orders|Next page|Pending|Refunded|Under review|Open app|Download Android beta|Payment|Cancelled',
+ ko:'주문 내역|주문이 없습니다|다음 페이지|결제 대기|환불 완료|확인 중|앱 열기|Android 테스트 버전 다운로드|결제|취소됨',
+ vi:'Đơn hàng|Chưa có đơn hàng|Trang sau|Chờ thanh toán|Đã hoàn tiền|Đang kiểm tra|Mở ứng dụng|Tải bản thử nghiệm Android|Thanh toán|Đã hủy',
+ bn:'অর্ডার|কোনো অর্ডার নেই|পরের পৃষ্ঠা|পেমেন্ট বাকি|ফেরত দেওয়া হয়েছে|যাচাই চলছে|অ্যাপ খুলুন|Android পরীক্ষামূলক সংস্করণ ডাউনলোড করুন|পেমেন্ট|বাতিল',
+ th:'ประวัติคำสั่งซื้อ|ยังไม่มีคำสั่งซื้อ|หน้าถัดไป|รอชำระเงิน|คืนเงินแล้ว|กำลังตรวจสอบ|เปิดแอป|ดาวน์โหลด Android รุ่นทดสอบ|ชำระเงิน|ยกเลิกแล้ว',
+ es:'Pedidos|Sin pedidos|Siguiente página|Pendiente|Reembolsado|En revisión|Abrir la app|Descargar la beta de Android|Pago|Cancelado',
+ de:'Bestellungen|Keine Bestellungen|Nächste Seite|Ausstehend|Erstattet|In Prüfung|App öffnen|Android-Beta herunterladen|Zahlung|Storniert'
+};

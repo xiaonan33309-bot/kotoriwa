@@ -80,6 +80,12 @@ export function burstFilter(now = Date.now) {
     counts.set(key, n + 1);
   };
 }
+// Learning clients only need server-verified intervals. Web account responses stay unchanged.
+export function learningView(value) {
+  const {profile,authTime,consented,dataConsent,order,upcoming}=value;
+  const windows=[order,upcoming].filter(Boolean).map(({start,end})=>({start,end}));
+  return {profile,authTime,consented,dataConsent,windows};
+}
 export function gateway({ db, auth, identity, service, store, checkout, now = Date.now, burst = burstFilter(now) }) {
   const principal = async (token) => {
     if (!token) throw new Failure('AUTH');
@@ -112,7 +118,7 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
   }
   return async ({ action, data = {}, token, ip }) => {
     if (!['send', 'verify', 'profile', 'study', 'close', 'applePrepare', 'appleVerify',
-      'squareCheckout', 'courses', 'course', 'dataConsent', 'results'].includes(action)) throw new Failure('ACTION');
+      'orders', 'squareCheckout', 'courses', 'course', 'dataConsent', 'results'].includes(action)) throw new Failure('ACTION');
     if (action === 'send') {
       const email = mailbox(data.email);
       burst('send', ip, 20);
@@ -127,7 +133,9 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
       const tokens = await identity.verify(email, data.code);
       const who = await principal(tokens.idToken);
       if (who.email !== email) throw new Failure('AUTH');
-      return { ...tokens, ...(await service.profile(who, data)) };
+      const learner=data.audience==='learner';
+      const result=await service.profile(who,learner?{}:data);
+      return { ...tokens, ...(learner?learningView(result):result) };
     }
     if (!token && !data.refreshToken) throw new Failure('AUTH');
     burst('access', ip, 120);
@@ -145,6 +153,22 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
       if (now() - who.authTime > 300000 || who.authTime > now() + 30000) throw new Failure('AUTH');
       return service.close(who, () => identity.remove(refreshed?.idToken ?? token));
     }
+    if(action==='orders'){
+      const profile=(await db.doc('profiles/'+who.uid).get()).data();
+      if(!profile||profile.blocked||profile.closure||profile.email!==who.email)throw new Failure('DENIED');
+      if(data.before!==undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(data.before))throw new Failure('ACTION');
+      // Only the authenticated owner's monthly ledger. Never return a checkout URL or an intent.
+      let q=db.collection('memberships/'+who.uid+'/months').orderBy('__name__','desc');
+      if(data.before)q=q.startAfter(data.before);
+      const rows=await q.limit(13).get();
+      const items=rows.docs.slice(0,12).map(doc=>{
+        const row=doc.data();
+        return {period:doc.id,ref:row.orderId??row.squareOrder??'',state:row.state,
+          yen:row.amountJPY??(row.state==='squarePending'?1000:null),
+          timestamp:row.paidAt?.toMillis()??row.startedAt?.toMillis()??null};
+      });
+      return {items,before:rows.size>12?items.at(-1).period:null};
+    }
     if(action==='squareCheckout'){
       if(!checkout || data.accept!==true) throw new Failure('ACTION');
       return checkout().prepare(who,data.period);
@@ -159,7 +183,10 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
     }
     let result;
     switch(action) {
-      case 'profile': result=await service.profile(who); break;
+      case 'profile':
+        result=await service.profile(who);
+        if(data.audience==='learner') result=learningView(result);
+        break;
       case 'courses': result=await service.catalog(who); break;
       case 'course':
         if (!Number.isSafeInteger(data.courseId) || data.courseId<1) throw new Failure('ACTION');

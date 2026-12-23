@@ -24,3 +24,6 @@ section p{margin:6px 0}
 b{font-variant-numeric:tabular-nums}
 .tag{font-weight:650;color:#ac350b;font-size:13px}
 :focus-visible{outline:3px solid #dd531a;outline-offset:2px}
+nav{display:grid;text-align:center;gap:12px;margin:22px 0;font-size:14px}
+#open{font-size:16px;font-weight:650;padding:12px;border:1px solid #cfd0cc;border-radius:14px;text-decoration:none}
+section small{display:block;overflow-wrap:anywhere}

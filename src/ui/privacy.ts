@@ -1,4 +1,4 @@
-import { escapeText as esc } from '../domain';
+import { escapeText as esc } from '../safe-text';
 import { notices, operator, publicUrl, supportEmail, updated } from '../notices/index';
 import type { Locale } from '../policies';
 

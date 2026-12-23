@@ -1,6 +1,5 @@
 import UIKit
 import WebKit
-import StoreKit
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -26,7 +25,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 final class LearnerController: UIViewController, WKNavigationDelegate {
-    private let store = MembershipStore()
     private let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     private var providerHost: String?
     private weak var study: StudyController?
@@ -66,12 +64,6 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
            let start = html.prefix(400).range(of: "<meta name=\"kotoriwa-cloud\" content=\""),
            let value = html[start.upperBound...].split(separator: "\"", maxSplits: 1).first,
            let url = URL(string: String(value)), url.scheme == "https" {
-            if providerHost == nil {
-                store.client = webView
-                webView.configuration.userContentController.addScriptMessageHandler(
-                    store, contentWorld: .page, name: "kotoriwaStore")
-                store.observe()
-            }
             providerHost = url.host
         }
         webView.loadFileURL(page, allowingReadAccessTo: page)
@@ -143,111 +135,6 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
 }
 
 // Keep remote content out of the bundled app's storage, navigation and JS environment.
-// Only the bundled main frame of the connected client has this handler.
-// IPPO runs in a separate WKWebView with no commerce bridge.
-@MainActor
-private final class MembershipStore: NSObject, WKScriptMessageHandlerWithReply {
-    private static let sku = "app.kotoriwa.ios.membership.month"
-    private var deliveries: [String: Transaction] = [:]
-    private var updates: Task<Void, Never>?
-    private var purchasing = false
-    weak var client: WKWebView?
-
-    func observe() {
-        guard updates == nil else { return }
-        updates = Task { [weak self] in
-            for await value in Transaction.updates {
-                if Task.isCancelled { return }
-                guard case .verified(let tx) = value, tx.productID == Self.sku else { continue }
-                // Notify the local client only on a StoreKit event. Never poll on app resume.
-                self?.client?.evaluateJavaScript("window.kotoriwaStoreUpdated?.()", completionHandler: nil)
-            }
-        }
-    }
-    deinit { updates?.cancel() }
-
-    func userContentController(_ userContentController: WKUserContentController,
-                               didReceive message: WKScriptMessage,
-                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
-        guard message.webView === client, message.frameInfo.isMainFrame,
-              let file = Bundle.main.url(forResource: "client", withExtension: "html"),
-              let page = message.frameInfo.request.url, page.isFileURL,
-              page.standardizedFileURL.path == file.standardizedFileURL.path,
-              let body = message.body as? [String:String],
-              let command = body["action"] else {
-            replyHandler(nil, "DENIED")
-            return
-        }
-        Task { @MainActor in
-            do {
-                switch command {
-                case "buy":
-                    guard !purchasing, body["productId"] == Self.sku,
-                          let value = body["appAccountToken"], let token = UUID(uuidString: value) else {
-                        replyHandler(nil, "DENIED")
-                        return
-                    }
-                    purchasing = true
-                    defer { purchasing = false }
-                    guard AppStore.canMakePayments,
-                          let storefront = await Storefront.current, storefront.countryCode == "JPN",
-                          let item = try await Product.products(for: [Self.sku]).first,
-                          item.id == Self.sku, item.type == .nonRenewable,
-                          item.priceFormatStyle.currencyCode == "JPY", item.price == Decimal(2000) else {
-                        replyHandler(nil, "UNAVAILABLE")
-                        return
-                    }
-                    for await unfinished in Transaction.unfinished {
-                        if case .verified(let tx) = unfinished, tx.productID == Self.sku,
-                           tx.appAccountToken == token {
-                            replyHandler(delivery(tx, unfinished), nil)
-                            return
-                        }
-                    }
-                    switch try await item.purchase(options: [.appAccountToken(token)]) {
-                    case .success(let result):
-                        guard case .verified(let tx) = result, tx.productID == Self.sku,
-                              tx.appAccountToken == token else {
-                            replyHandler(nil, "TRANSACTION")
-                            return
-                        }
-                        replyHandler(delivery(tx, result), nil)
-                    case .userCancelled: replyHandler(["status":"cancelled"], nil)
-                    case .pending: replyHandler(["status":"pending"], nil)
-                    @unknown default: replyHandler(nil, "UNAVAILABLE")
-                    }
-                case "recover", "restore":
-                    if command == "restore" { try await AppStore.sync() }
-                    var rows: [[String:String]] = []
-                    for await value in Transaction.unfinished {
-                        if case .verified(let tx) = value, tx.productID == Self.sku,
-                           tx.appAccountToken != nil {
-                            rows.append(delivery(tx, value))
-                            if rows.count == 8 { break }
-                        }
-                    }
-                    replyHandler(["items": rows], nil)
-                case "finish":
-                    guard let id = body["transactionId"], let tx = deliveries[id] else {
-                        replyHandler(nil,"TRANSACTION")
-                        return
-                    }
-                    await tx.finish()
-                    deliveries.removeValue(forKey: id)
-                    replyHandler(["status":"finished"], nil)
-                default: replyHandler(nil, "ACTION")
-                }
-            } catch { replyHandler(nil, "UNAVAILABLE") }
-        }
-    }
-
-    private func delivery(_ tx: Transaction, _ result: VerificationResult<Transaction>) -> [String:String] {
-        let id = String(tx.id)
-        deliveries[id] = tx
-        return ["status":"signed", "transactionId":id, "signedTransaction":result.jwsRepresentation]
-    }
-}
-
 final class StudyController: UIViewController, WKNavigationDelegate {
     private let browser: WKWebView
     private var entry: URL?

@@ -1,9 +1,12 @@
 import type {UI} from './components';
 import type {CourseSummary} from '../contracts';
-import {escapeText as esc} from '../domain';
+import {escapeText as esc} from '../safe-text';
 import {ic} from '../graphics';
 
-export function directory(u:UI, page:string){
+type DirectoryView=Pick<UI,'T'|'fmt'|'act'|'actions'|'pair'|'panel'|'count'|'head'|'note'|'date'|'time'> & {
+  s:{live:UI['s']['live'];lang:UI['s']['lang'];target:{courseId?:number|undefined}}
+};
+export function directory(u:DirectoryView, page:string){
   const {s,T,fmt,act,actions,pair,panel,count,head,note,date,time}=u;
   const data=s.live!;
   const id=s.target.courseId;

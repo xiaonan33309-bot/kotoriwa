@@ -1,0 +1,248 @@
+// Production mobile entry. The public web portal is a separate application.
+const {Language,names,codes,locales}=require("./learner-locale");
+const {brandLogo,ic}=require("./graphics");
+const {directory}=require("./ui/directory");
+const {privacyText}=require("./ui/privacy");
+const {escapeText:esc}=require("./safe-text");
+const {accessMessage,missingAccount}=require("./access-copy");
+const {supportEmail}=require("./notices/index");
+const cfg=document.querySelector('meta[name="kotoriwa-cloud"]');
+const project=cfg.dataset.project, origin=cfg.content;
+const endpoint='https://asia-northeast1-'+project+'.cloudfunctions.net/kotoriwa';
+const host=document.getElementById('app'),lang=new Language(),T=lang.t;
+const fresh=()=>({shared:false,consent:false,status:'ready',courses:[],details:new Map(),results:null});
+let live=fresh(), email='', profile, token='', refresh='', renewAt=0, until=0, deadline=0, timer, cacheUntil=0;
+let current={page:'A01'},history=[],busy=false,epoch=0;
+const active=()=>!!token && Date.now()<until && Date.now()<deadline;
+const home=()=>!token?'A01':active()?'H01':'H02';
+const act=(label,key,cls='primary',icon='')=>'<button type="button" data-go="'+key+'" class="'+cls+'">'+T(label)+(icon?ic(icon,18):'')+'</button>';
+const actions=(...a)=>'<div class="actions v">'+a.join('')+'</div>';
+const pair=(a,b)=>'<div class="pair"><span>'+T(a)+'</span><b>'+b+'</b></div>';
+const panel=(...a)=>'<div class="panel">'+a.join('')+'</div>';
+const head=(a,b)=>'<div class="head"><h1>'+T(a)+'</h1>'+(b?'<p class="sub">'+T(b)+'</p>':'')+'</div>';
+const note=k=>'<div class="note">'+ic('info',18)+'<span>'+T(k)+'</span></div>';
+const item=(a,k,i)=>'<button class="item" data-go="'+k+'">'+ic(i,20)+'<b class="fill">'+T(a)+'</b>'+ic('right',17)+'</button>';
+const input=(a,k,type,value='')=>'<label class="field">'+T(a)+'<input autocomplete="off" autocapitalize="none" spellcheck="false" name="'+k+'" maxlength="'+(type==='email'?254:4096)+'" type="'+type+'" value="'+esc(value)+'"></label>';
+const count=n=>lang.number(n);
+function page(id){
+  switch(id){
+    case 'A01':return '<div class="hello5">'+head('welcome','intro')+'</div>'+actions(act('login','A02','primary','go'),act('terms','P01','bare'));
+    case 'A02':return head('login','emailhint')+input('email','email','email',email)+actions(act('send','send','primary','mail'));
+    case 'A04':return head('check','pasteLink')+panel(pair('sent',esc(email)))+input('signInLink','authLink','password')+
+      actions(act('verificationText','verified'),act('resend','resend','alt'),act('newmail','A02','bare'));
+    case 'A06':return head('lang','changehelp')+['auto',...locales].map(v=>
+      '<button class="item" data-go="set-'+v+'" aria-pressed="'+(lang.preference===v)+'" lang="'+(codes[v]||lang.code)+'"><b class="fill">'+
+      (v==='auto'?T('auto')+' · '+names[lang.system]:names[v])+'</b>'+(v===lang.preference?ic('ok'):ic('lang'))+'</button>').join('');
+    case 'H01':return head('materials5','content')+actions(act('openLearning','hostedStudy','primary','go'))+
+      '<div class="gap"></div>'+item('shortcourse','liveCatalog','book')+item('stats','liveStats','clock');
+    case 'H02':{
+      const [title,hint,retry]=accessMessage[lang.current];
+      return head(title,hint)+actions(act(retry,'recheck'),act('contact','U11','alt'),act('logout','D01','bare'));
+    }
+    case 'U01':return head('me')+panel(pair('name',esc(profile.name)),pair('nick',esc(profile.nick)),pair('email',esc(profile.email)))+
+      item('lang','A06','lang')+item('contact','U11','mail')+item('privacy','U12','shield')+act('logout','D01','bare red');
+    case 'U12':return head('privacy')+note('share')+(live.consent?item('statsOff','withdrawStats','shield'):'')+
+      item('session','S01','clock')+item('terms','P01','shield')+actions(act('delete','D02','bare red'));
+    case 'U11':return head('contact')+note('nosensitive')+'<a class="item" href="mailto:'+supportEmail+'?subject=Kotoriwa">'+supportEmail+'</a>';
+    case 'P01':return head('terms')+privacyText(lang.current,true)+act('back','back','alt');
+    case 'S01':return head('session')+panel(pair('email',esc(profile.email)))+note('logouthelp')+actions(act('logout','D01','alt'));
+    case 'S02':return head('relogin','verifyagain')+actions(act('login','A02'));
+    case 'D03':return head('requested',current.pending?'closePending':'closeDone')+act('done','home');
+    case 'C01':case 'C09':case 'L06':return directory({s:{lang,live,target:current},T,fmt:lang.number,act,actions,pair,panel,
+      count,head,note,date:lang.date,time:lang.time},id);
+    default:return '';
+  }
+}
+function render(){
+  const dialog=['D01','D02','D05'].includes(current.page);
+  const base=dialog?history.at(-1)?.page:current.page;
+  const root=['A01','H01','H02','U01','S02','D03'].includes(base);
+  const menu=token&&root?'<nav class="nav" style="grid-template-columns:1fr 1fr">'+
+    act('front5','home',base==='U01'?'tab':'tab on','home')+act('me','U01',base==='U01'?'tab on':'tab','me')+'</nav>':'';
+  const start=root?'<div class="brand">'+brandLogo(lang.appName)+'</div>':act('back','back','cap','left');
+  let modal='';
+  if(dialog){
+    const [title,body,yes,go]=current.page==='D05'?['shareTitle','share','agreeip','accept']:
+      current.page==='D01'?['logout','logouthelp','logout','logout']:['askDelete','closeImpact','deleteAction','closeAccount'];
+    modal='<div class="veil"><div class="dialog" role="dialog" aria-modal="true" tabindex="-1">'+head(title,body)+
+      (current.page==='D02'?note('freshAuth'):'')+actions(act(yes,go,current.page==='D02'?'primary danger':'primary'),act('cancel','back','alt'))+'</div></div>';
+  }
+  document.documentElement.lang=lang.code;document.title=lang.appName;
+  const bg=dialog?'<div inert style="display:contents">':'';
+  host.innerHTML='<div class="screen" lang="'+lang.code+'" data-p="'+current.page+'">'+bg+
+    '<div class="appbar topbar">'+start+(base==='A06'?'':act(names[lang.current],'A06','cap','globe'))+'</div>'+
+    '<main class="view">'+page(base)+'</main>'+menu+(dialog?'</div>':'')+modal+'</div>';
+  host.querySelector('.view').scrollTop=(dialog?history.at(-1):current)?.scroll||0;
+  host.querySelector('.dialog')?.focus();
+}
+function message(label){
+  host.querySelector('[role=alert]')?.remove();
+  const el=document.createElement('p');el.setAttribute('role','alert');el.className='error';el.textContent=label;
+  (host.querySelector('.dialog')||host.querySelector('.view')).append(el);
+  el.scrollIntoView({block:'nearest'});
+}
+function go(page,extra={},reset=false){
+  if(reset)history=[];
+  else history.push({...current,scroll:host.querySelector('.view')?.scrollTop||0});
+  current={page,...extra};render();
+}
+function clear(id='A01'){
+  epoch++;clearTimeout(timer);token=refresh=email='';profile=undefined;
+  live=fresh();deadline=until=cacheUntil=0;go(id,{},true);
+}
+function guard(){
+  if(!token)return false;
+  if(Date.now()>=deadline){clear('S02');return true}
+  if(until&&Date.now()>=until){until=0;live=fresh();cacheUntil=0;go('H02',{},true);return true}
+  clearTimeout(timer);timer=setTimeout(guard,Math.min(2000000000,Math.max(1,deadline-Date.now())));
+  return false;
+}
+function back(){
+  if(busy||guard())return true;
+  if(!history.length)return false;
+  current=history.pop();render();return true;
+}
+function tokens(r){
+  if(!r?.idToken||!r.refreshToken)throw Error('AUTH');
+  token=r.idToken;refresh=r.refreshToken;renewAt=Date.now()+3000000;
+}
+async function api(action,data={},auth=true){
+  const stamp=epoch,renew=auth&&Date.now()>=renewAt;
+  if(auth&&(!token||Date.now()>=deadline))throw Error('AUTH');
+  const response=await fetch(endpoint,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
+    headers:{'Content-Type':'application/json',...(auth&&!renew?{Authorization:'Bearer '+token}:{})},
+    signal:AbortSignal.timeout(24000),body:JSON.stringify({action,data:{...data,audience:'learner',...(renew?{refreshToken:refresh}:{})}})});
+  const result=await response.json();
+  if(stamp!==epoch)throw Error('STALE');
+  if(!response.ok)throw Error(result.code||'ERROR');
+  if(auth&&Date.now()>=deadline)throw Error('AUTH');
+  if(renew)tokens(result.refreshed);
+  return result;
+}
+function snapshot(r){
+  if(!r.profile||!Number.isFinite(r.authTime))throw Error('AUTH');
+  profile=r.profile;live=fresh();cacheUntil=0;
+  live.shared=r.consented===true;live.consent=r.dataConsent===true;
+  const now=Date.now();
+  // Legacy test gateway compatibility. Only consume start/end, never cache the response.
+  const windows=r.windows??[r.order,r.upcoming];
+  until=0;
+  for(const w of windows){
+    if(Number.isFinite(w?.start)&&Number.isFinite(w.end)&&w.start<=(until||now)&&w.end>now)until=Math.max(until,w.end);
+  }
+  deadline=Math.min(r.authTime+30*86400000,until||now+86400000);
+  if(!guard())go(home(),{},true);
+}
+function code(raw){
+  let u=new URL(raw);
+  for(let i=0;i<2;i++){
+    if(u.origin!=='https://'+project+'.firebaseapp.com'||u.username||u.password)break;
+    if(u.pathname==='/__/auth/action'&&u.searchParams.get('mode')==='signIn'&&u.searchParams.get('oobCode'))return u.searchParams.get('oobCode');
+    if(u.pathname!=='/__/auth/links')break;
+    u=new URL(u.searchParams.get('link'));
+  }
+  throw Error('LINK');
+}
+async function loadStudy(){
+  if(!active())return go(home(),{},true);
+  live.status='loading';render();
+  try{
+    if(current.page==='L06'){
+      live.results=live.consent?(await api('results')).results:null;
+    }else{
+      if(Date.now()>=cacheUntil){
+        const {courses}=await api('courses');
+        if(!Array.isArray(courses))throw Error();
+        live.courses=courses;live.details.clear();cacheUntil=Date.now()+900000;
+      }
+      const id=current.courseId;
+      if(id&&!live.details.has(id)){
+        if(!live.courses.some(x=>x.id===id))throw Error();
+        const {course}=await api('course',{courseId:id});
+        if(course?.id!==id||!Array.isArray(course.lessons))throw Error();
+        live.details.set(id,course);
+      }
+    }
+    live.status='ready';
+  }catch(e){
+    live.status='error';
+    if(e.message==='CONSENT'){live.consent=false;live.results=null;live.status='ready'}
+    else throw e;
+  }finally{if(active())render()}
+}
+async function openStudy(courseId,acceptSharing=false){
+  if(!active())return go(home(),{},true);
+  if(!live.shared&&!acceptSharing)return go('D05',{courseId});
+  const grant=await api('study',{courseId,acceptSharing});
+  const dest=new URL(grant.href);
+  if(dest.origin!==origin||dest.pathname!=='/sso/login'||dest.username||dest.password||dest.hash||
+    !dest.searchParams.get('ticket')||[...dest.searchParams.keys()].length!==1||
+    !Number.isFinite(grant.expiresAt)||grant.expiresAt<=Date.now()||
+    !Number.isFinite(grant.until)||grant.until<=Date.now()||!active())throw Error('EXPIRED');
+  live.shared=true;
+  go('H01',{},true);
+  location.assign(dest.href+'#'+Math.min(deadline,grant.until));
+}
+async function action(k){
+  if(k==='home'||k==='U01')return go(token&&k==='U01'?'U01':home(),{},true);
+  if(k==='logout'&&current.page==='D01')return clear();
+  if(k==='closeAccount'&&current.page==='D02'){
+    const result=await api('close',{confirm:'DELETE'});
+    if(!result.requestId)throw Error();
+    clear();return go('D03',{pending:result.providerPending||result.authPending},true);
+  }
+  if(k==='A02'){if(current.page!=='A01')go('A01',{},true);return go('A02')}
+  if(k==='A06'||k==='P01'||(token&&['U11','U12','S01','D01','D02'].includes(k)))return go(k);
+  if(k==='send'||k==='resend'){
+    if(k==='send')email=host.querySelector('[name=email]').value.trim().toLowerCase();
+    if(!/^\S+@\S+\.\S+$/.test(email))return message(T('badinput'));
+    await api('send',{email,locale:lang.current==='zh'?'zh-CN':lang.current},false);
+    return k==='resend'?message(T('check')):go('A04');
+  }
+  if(k==='verified'){
+    let value;
+    try{value=code(host.querySelector('[name=authLink]').value.trim())}catch{return message(T('pasteLink'))}
+    const r=await api('verify',{email,code:value,locale:lang.current},false);
+    tokens(r);return snapshot(r);
+  }
+  if(k==='recheck')return snapshot(await api('profile'));
+  if(k==='withdrawStats'||k==='allowStats'){
+    const value=k==='allowStats';
+    if(value&&!active())return go(home(),{},true);
+    const r=await api('dataConsent',{value,acceptSharing:value&&!live.shared});
+    if(r.consent!==value)throw Error();
+    live.consent=value;live.results=null;if(value)live.shared=true;
+    if(value)return loadStudy();
+    return render();
+  }
+  if(!active())return;
+  if(k==='hostedStudy')return openStudy();
+  if(k==='accept'&&current.page==='D05')return openStudy(current.courseId,true);
+  if(k==='launchCourse'&&live.details.has(current.courseId))return openStudy(current.courseId);
+  if(k==='liveRetry')return loadStudy();
+  if(k==='liveCatalog'||k==='liveStats'){go(k==='liveCatalog'?'C01':'L06');return loadStudy()}
+  if(/^node-\d+$/.test(k)){go('C09',{courseId:Number(k.slice(5))});return loadStudy()}
+}
+host.addEventListener('click',async e=>{
+  const k=e.target.closest('[data-go]')?.dataset.go;
+  if(!k||busy||guard())return;
+  if(k==='back')return back();
+  if(k.startsWith('set-')){lang.set(k.slice(4));return back()}
+  busy=true;host.setAttribute('aria-busy','true');
+  try{await action(k)}
+  catch(e){
+    if(e.message==='STALE')return;
+    if(e.message==='AUTH'&&current.page==='A04')return message(T('pasteLink'));
+    if(e.message==='AUTH')return clear('S02');
+    if(e.message==='REGISTER'){clear();return message(missingAccount[lang.current])}
+    if(['DISABLED','DENIED','UNBOUND','CONFLICT'].includes(e.message)&&token){
+      live=fresh();until=cacheUntil=0;return go('H02',{},true);
+    }
+    message(T(e.message==='LIMIT'?'retrylater':e.message==='EXPIRED'?'again':'unavailable'));
+  }finally{busy=false;host.removeAttribute('aria-busy')}
+});
+window.kotoriwaBack=back;
+window.kotoriwaResume=guard;
+window.kotoriwaPause=()=>{};
+window.kotoriwaMailUnavailable=()=>message(T('noMail'));
+render();
