@@ -3,13 +3,13 @@
 set -euo pipefail
 test "$GITHUB_REF" = refs/heads/main
 test "$GITHUB_REPOSITORY" = xiaonan33309-bot/kotoriwa
-tag=kotoriwa-1.0-6
 path="repos/$GITHUB_REPOSITORY/releases"
 case "$1" in
-  android) file=Kotoriwa-Android-1.0-6.apk ;;
-  ios) file=Kotoriwa-iOS-1.0-6-unsigned.zip ;;
+  android) build=6; file=Kotoriwa-Android-1.0-6.apk ;;
+  ios) build=7; file=Kotoriwa-iOS-1.0-7-unsigned.zip ;;
   *) exit 1 ;;
 esac
+tag="kotoriwa-1.0-$build-$1"
 test -s "$file"
 hash=$(shasum -a 256 "$file" | cut -d' ' -f1)
 size=$(wc -c <"$file" | tr -d ' ')
@@ -17,10 +17,9 @@ test "$size" -gt 30000
 # Reuse only an unpublished draft for this exact source commit, if a job is retried.
 existing=$(gh api "$path?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .id")
 if [[ -z "$existing" ]];then
-  test "$1" = android
   data=$(gh api -X POST "$path" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
-    -f name='Kotoriwa 1.0 (6) · 日本区内部构建' -F draft=true \
-    -f body='仅供内部核对。Android APK 使用临时签名。iOS 压缩包包含未签名的真机应用。两者均连接测试网关，未上传 Apple 或提交审核。')
+    -f name="Kotoriwa 1.0 ($build) · $1" -F draft=true \
+    -f body='内部验证用。测试网关。未送审或发布。')
 else
   [[ "$existing" =~ ^[0-9]+$ ]]
   data=$(gh api "$path/$existing")
@@ -48,7 +47,4 @@ if [[ -z "$digest" ]];then
 fi
 test "$digest" = "sha256:$hash"
 echo "DRAFT_OK $id $file $size $hash"
-if [[ "$1" == ios ]];then
-  jq -e '.assets | any(.name=="Kotoriwa-Android-1.0-6.apk" and .state=="uploaded")' <<< "$fresh" >/dev/null
-fi
 jq -r '"DRAFT_URL "+.html_url+" published="+(.published_at|tostring)+" count="+(.assets|length|tostring)' <<< "$fresh"

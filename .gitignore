@@ -3,6 +3,16 @@ build/
 .env
 .env.*
 *.log
+*.pfx
+*.key
+*.mobileconfig
+*.kdbx
+*.dpapi
+*.secrets.*
+**/service-account*.json
+**/credentials*.json
+/private/
+.local/
 
 
 dist/

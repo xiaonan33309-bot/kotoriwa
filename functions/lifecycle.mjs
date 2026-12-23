@@ -7,7 +7,7 @@ const day = 86400000;
 const deferred = e => e instanceof Failure && ['UNCERTAIN','LIMIT','CONFIG'].includes(e.message);
 
 // No client can nominate a learner, change their entitlement, or trigger a batch.
-export function lifecycle(db, provider, now, docs, receipt, month, bounds, removeIdentity) {
+export function lifecycle(db, provider, now, docs, access, month, bounds, removeIdentity) {
   const links = () => db.collection('ippoBindings');
   const closures = () => db.collection('closureRequests');
   async function removePending(ref, row) {
@@ -32,10 +32,10 @@ export function lifecycle(db, provider, now, docs, receipt, month, bounds, remov
       const t = now();
       if (month(t) !== paid.id) throw new Failure('SYNCING');
       const current = user?.sharingAt && !user.blocked && !user.closure &&
-        user.email === row.email && receipt(order, t);
+        user.email === row.email && access(user, order, t);
       const status = current ? 'active' : 'suspended';
       const next = current ? stamp(current.end) : null;
-      const visible = current ? order.visibleCourseIds ?? null : null;
+      const visible = current ? order?.visibleCourseIds ?? null : null;
       const coursesChanged = !!current && (JSON.stringify(row.scope ?? null) !== JSON.stringify(visible) ||
         (visible !== null && !Array.isArray(row.visible)));
       if (row.pending && row.claimUntil?.toMillis() > t) throw new Failure('SYNCING');
@@ -44,13 +44,13 @@ export function lifecycle(db, provider, now, docs, receipt, month, bounds, remov
           tx.update(link, { nextAt: next, entitledUntil:next });
         return;
       }
-      const change = current ? Math.max(bounds(t)[0], order.paidAt.toMillis()) :
+      const change = current ? (user.seat ? current.start : Math.max(bounds(t)[0], order.paidAt.toMillis())) :
         (row.entitledUntil?.toMillis() <= t ? row.entitledUntil.toMillis() : changedAt);
       const pending = row.pending ?? { status, eventId: randomUUID(), occurredAt: Math.min(t, change),
         changeStatus: (row.providerStatus ?? 'active') !== status, coursesChanged, visible };
       const claim = randomUUID();
       tx.update(link, { pending, syncClaim: claim, claimUntil: stamp(t+35000), nextAt: stamp(t+36000) });
-      return { pending, claim, id: row.learnerId, stale: pending.status !== status ||
+      return { pending, claim, assigned:!!user?.seat, email:row.email, id: row.learnerId, stale: pending.status !== status ||
         (pending.coursesChanged && JSON.stringify(pending.visible) !== JSON.stringify(visible)), next };
     });
     if (!work) return;
@@ -84,7 +84,10 @@ export function lifecycle(db, provider, now, docs, receipt, month, bounds, remov
     if (work.stale) return sync(uid);
     // A refund or renewal may have arrived while IPPO was processing the request.
     const latest = docs(uid);
-    const purchase = receipt((await latest.paid.get()).data(), now());
+    const owner=work.assigned ? (await latest.profile.get()).data() : null;
+    const purchase=work.assigned
+      ? owner?.seat && owner.sharingAt && !owner.blocked && !owner.closure && owner.email===work.email && access(owner,null,now())
+      : access(null,(await latest.paid.get()).data(),now());
     if (!!purchase !== (pending.status === 'active') || latest.paid.id !== paid.id) return sync(uid);
   }
 

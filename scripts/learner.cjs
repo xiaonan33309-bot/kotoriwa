@@ -71,7 +71,11 @@ const input=(a,k,type,value='')=>'<label class="field">'+T(a)+'<input placeholde
 function page(id){
   switch(id){
     case 'A01':return '<div class="hello5">'+head('welcome','intro')+'</div>'+actions(act('login','A02','primary','go'),act('terms','P01','bare'));
-    case 'A02':return head('login','emailhint')+input('email','email','email',email)+actions(act('send','send','primary','mail'));
+    case 'A02':return head('login','emailhint')+input('email','email','email',email)+actions(act('send','send','primary','mail'),act('passwordLogin','A03','bare'));
+    case 'A03':return head('passwordLogin','passwordHint')+
+      '<label class="field">'+T('email')+'<input type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" enterkeyhint="next" value="'+esc(email)+'"></label>'+
+      '<label class="field">'+T('passwordLabel')+'<input type="password" name="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" maxlength="256" enterkeyhint="go"></label>'+
+      actions(act('login','passwordSignIn','primary','go'));
     case 'A04':return head('check','pasteLink')+panel(pair('sent',esc(email)))+input('signInLink','authLink','password')+
       actions(act('verificationText','verified'),act('resend','resend','alt'),act('newmail','A02','bare'));
     case 'A06':return head('lang','changehelp')+['auto',...locales].map(v=>
@@ -268,8 +272,12 @@ async function action(k){
     clear();return go('D03',{pending:result.providerPending||result.authPending,reference:result.requestId},true);
   }
   if(k==='A02'){if(current.page!=='A01')go('A01',{},true);return go('A02')}
+  if(k==='A03'&&current.page==='A02'){
+    email=host.querySelector('[name=email]').value.trim();
+    return go('A03');
+  }
   if(k==='A06'){
-    if(current.page==='A02')email=host.querySelector('[name=email]').value.trim();
+    if(current.page==='A02'||current.page==='A03')email=host.querySelector('[name=email]').value.trim();
     return go(k);
   }
   if(k==='P01'||(token&&['U11','U12','S01','D01','D02'].includes(k)))return go(k);
@@ -278,6 +286,15 @@ async function action(k){
     if(!/^\S+@\S+\.\S+$/.test(email))return message(T('badinput'));
     await api('send',{email,locale:lang.current==='zh'?'zh-CN':lang.current},false);
     return k==='resend'?message(T('check')):go('A04');
+  }
+  if(k==='passwordSignIn'&&current.page==='A03'){
+    const field=host.querySelector('[name=password]');
+    const address=host.querySelector('[name=email]').value.trim().toLowerCase();
+    if(!/^\S+@\S+\.\S+$/.test(address)||!field.value)return message(T('checkCredentials'));
+    const password=field.value;
+    field.value='';
+    const r=await api('password',{email:address,password},false);
+    tokens(r);return snapshot(r);
   }
   if(k==='verified'){
     let value;
@@ -312,6 +329,8 @@ host.addEventListener('click',async e=>{
   try{await action(k)}
   catch(e){
     if(e.message==='STALE')return;
+    if(current.page==='A03'&&['PROFILE','AUTH','DENIED','REGISTER'].includes(e.message))
+      return message(T('checkCredentials'));
     if(e.message==='AUTH'&&current.page==='A04')return message(T('pasteLink'));
     if(e.message==='AUTH')return clear('S02');
     if(e.message==='REGISTER'){clear();return message(T('missingAccount'))}
@@ -329,6 +348,12 @@ host.addEventListener('click',async e=>{
 });
 host.addEventListener('keydown',e=>{
   if(e.key!=='Enter'||e.isComposing||e.repeat||busy)return;
+  if(current.page==='A03'){
+    e.preventDefault();
+    if(e.target.name==='email')host.querySelector('[name=password]').focus();
+    else if(e.target.name==='password')host.querySelector('[data-go=passwordSignIn]').click();
+    return;
+  }
   const key=e.target.name==='email'?'send':e.target.name==='authLink'?'verified':null;
   if(!key)return;
   e.preventDefault();host.querySelector('[data-go="'+key+'"]')?.click();

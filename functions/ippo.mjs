@@ -97,6 +97,7 @@ export function ippo({ origin, token, request = fetch, now = Date.now }) {
     return result.data;
   };
   return {
+    origin,
     async create({ email, name, nick, externalId, locale, visibleIds }) {
       const input = {
         email: mailbox(email),

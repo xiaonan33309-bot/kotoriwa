@@ -1,6 +1,12 @@
 name: Package staging builds as an unpublished draft
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        required: true
+        default: ios
+        options: [ios, android]
   push:
     branches: [main, 'fix/learner-access-orders-1223']
     paths: ['.github/workflows/package-mobile.yml']
@@ -33,7 +39,7 @@ jobs:
           git ls-tree -lr HEAD | awk '{size+=$4} END{print "TRACKED_BYTES",size}'
           echo 'Staging package inputs verified'
   android:
-    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Package Kotoriwa 1.0 (6) for internal verification'))
+    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.platform == 'android'
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     permissions:
@@ -56,8 +62,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/save-draft.sh android
   ios:
-    needs: android
-    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Package Kotoriwa 1.0 (6) for internal verification'))
+    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.platform == 'ios') || startsWith(github.event.head_commit.message, 'Build iOS 1.0 (7)'))
     runs-on: macos-15-intel
     timeout-minutes: 22
     permissions:
@@ -73,6 +78,23 @@ jobs:
           cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
           grep -q 'data-project="kotoriwa-staging"' ios/Kotoriwa/Resources/client.html
           if grep -Eq 'KW-BRIDGE-|course\.invalid|provider\.invalid|kotoriwaStore|squareCheckout|applePrepare|appleVerify' ios/Kotoriwa/Resources/client.html; then exit 1; fi
+      - name: Validate study rules with WebKit
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('ios/Kotoriwa/AppDelegate.swift').read_text()
+          rules=s.split('private static let privacyRules = ',1)[1].split('override func loadView()',1)[0].strip()
+          Path('/tmp/StoreRules.swift').write_text('import WebKit\nlet encoded = '+rules+'''
+          WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "test", encodedContentRuleList: encoded) { list, error in
+              guard list != nil && error == nil else { print("Rule failure", error as Any); exit(1) }
+              print("WebKit privacy rules valid")
+              exit(0)
+          }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 40) { exit(2) }
+          RunLoop.main.run()
+          ''')
+          PY
+          xcrun --sdk macosx swift /tmp/StoreRules.swift
       - name: Build and inspect unsigned device app
         run: bash scripts/ios-unsigned.sh
       - name: Keep verified binary in an unpublished draft

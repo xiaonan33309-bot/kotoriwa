@@ -223,6 +223,30 @@ try {
   assert.equal(retried.authPending,false);
   assert.equal(retried.requestId,failed.requestId);
   console.log('Account deletion: confirmation, recent login, isolation, revocation and recovery OK.');
+  {
+    const email='assigned-'+randomUUID()+'@example.invalid', password=randomUUID();
+    const origin='https://learning.invalid';
+    const {uid}=await auth.createUser({email,password,emailVerified:false});
+    const now=Date.now;
+    const service=makeService(db,{origin,create:async()=>({id:4343,status:'active'}),
+      enter:async()=>({expiresAt:now()+60000,href:origin}),courses:async()=>[]},now);
+    const gate=gateway({auth,db,service,studyOrigin:origin,identity:identity({project,key:'emulator'})});
+    const sign=(pwd=password)=>gate({action:'password',ip:'127.0.0.1',data:{email,password:pwd,audience:'learner'}});
+    await assert.rejects(sign(),/AUTH/);
+    await auth.setCustomUserClaims(uid,{kwSeat:{uid,email,origin}});
+    await assert.rejects(sign(randomUUID()),/AUTH/);
+    const login=await sign();
+    assert.equal(login.windows.length,1);
+    assert.ok(login.windows[0].end>now());
+    const access=await gate({action:'study',token:login.idToken,data:{audience:'learner',acceptSharing:true}});
+    assert.equal(access.href,origin);
+    assert.equal((await db.collection('memberships/'+uid+'/months').get()).empty,true);
+    const back=await gate({action:'profile',data:{audience:'learner',refreshToken:login.refreshToken}});
+    assert.deepEqual(back.windows,login.windows);
+    await auth.updateUser(uid,{disabled:true});
+    await assert.rejects(gate({action:'courses',token:login.idToken,data:{audience:'learner'}}),/AUTH/);
+    console.log('Assigned password, no email, no order, login, SSO, refresh and disable OK.');
+  }
 } finally {
   await db.terminate();
   await deleteApp(app);
