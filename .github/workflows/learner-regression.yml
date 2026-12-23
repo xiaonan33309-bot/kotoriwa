@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['fix/learner-access-orders-1223','qa/assigned-login-7']
-    paths: ['.github/workflows/learner-regression.yml']
+    paths: ['.github/workflows/learner-regression.yml', 'qa/assigned.cjs']
 permissions:
   contents: read
 env:
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: ${{ fromJSON(github.ref == 'refs/heads/qa/assigned-login-7' && '["backend","mobile"]' || github.event_name == 'push' && '["android"]' || '["android","chromium","webkit","mobile","backend","iphone-small","iphone-large"]') }}
+        area: ${{ fromJSON(github.ref == 'refs/heads/qa/assigned-login-7' && '["mobile"]' || github.event_name == 'push' && '["android"]' || '["android","chromium","webkit","mobile","backend","iphone-small","iphone-large"]') }}
     runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     steps:

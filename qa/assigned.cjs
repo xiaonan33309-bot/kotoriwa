@@ -25,7 +25,7 @@ assert.ok(html.includes('data-project="demo-kotoriwa"'));
    });
    const go=k=>p.click('[data-go="'+k+'"]');
    await p.goto('https://kotoriwa.invalid/client.html');
-   await go('A02');await go('A03');
+   await go('A02');await go('A07');
    for(const [width,height] of [[320,568],[440,956],[667,260]]){
      await p.setViewportSize({width,height});
      const fit=await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&
