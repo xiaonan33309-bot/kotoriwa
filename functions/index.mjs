@@ -110,6 +110,7 @@ export const kotoriwa = onRequest(
         db,
         burst,
         auth: getAuth(),
+        studyOrigin: origin.value(),
         identity: identity({ key: webKey.value(), project: process.env.GCLOUD_PROJECT }),
         service: api(),
         checkout,

@@ -2,8 +2,8 @@ name: Learner access, payments and screen regression
 on:
   workflow_dispatch:
   push:
-    branches: ['fix/learner-access-orders-1223']
-    paths: ['.github/workflows/learner-regression.yml']
+    branches: ['fix/learner-access-orders-1223','qa/assigned-login-7']
+    paths: ['.github/workflows/learner-regression.yml', 'qa/assigned.cjs']
 permissions:
   contents: read
 env:
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: ${{ fromJSON(github.event_name == 'push' && '["android"]' || '["android","chromium","webkit","mobile","backend","iphone-small","iphone-large"]') }}
+        area: ${{ fromJSON(github.ref == 'refs/heads/qa/assigned-login-7' && '["mobile"]' || github.event_name == 'push' && '["android"]' || '["android","chromium","webkit","mobile","backend","iphone-small","iphone-large"]') }}
     runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     steps:
@@ -90,7 +90,9 @@ jobs:
           node qa/screens.cjs ${{ matrix.area }}
       - name: App and portal contract observations
         if: matrix.area == 'mobile'
-        run: node qa/accept.cjs
+        run: |
+          node qa/assigned.cjs
+          node qa/accept.cjs
       - name: Existing portal and reader regression
         if: always() && matrix.area == 'mobile'
         run: node test/web-membership.cjs

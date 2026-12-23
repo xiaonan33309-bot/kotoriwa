@@ -216,6 +216,15 @@ final class StudyController: UIViewController, WKNavigationDelegate {
 
     required init?(coder: NSCoder) { fatalError("Unsupported initializer") }
 
+    // Compile the deny list before sending a learning ticket. Keep video CDN
+    // and course resources available without loading advertising tags.
+    private static let privacyRules = #"""
+    [
+      {"trigger":{"url-filter":".*","if-domain":["*googletagmanager.com","*google-analytics.com","*googleadservices.com","*googlesyndication.com","*doubleclick.net","*analytics.google.com","*googleads.com","*googletagservices.com","*facebook.net","*facebook.com","*clarity.ms","*hotjar.com","*hotjar.io","*adroll.com","*ads-twitter.com","*analytics.twitter.com","*bat.bing.com","*analytics.tiktok.com","*tr.line.me","*yads.yahoo.co.jp"]},"action":{"type":"block"}},
+      {"trigger":{"url-filter":"^https?://[^/]*google[.][^/]+/(ccm/|pagead/|ads/|g/collect|collect|adsid/)"},"action":{"type":"block"}}
+    ]
+    """#
+
     override func loadView() { view = browser }
 
     override func viewDidLoad() {
@@ -224,10 +233,18 @@ final class StudyController: UIViewController, WKNavigationDelegate {
         browser.allowsBackForwardNavigationGestures = true
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
         browser.navigationDelegate = self
-        if let login = entry, end > Date() {
-            browser.load(URLRequest(url: login, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "kotoriwa.study.privacy.1", encodedContentRuleList: Self.privacyRules
+        ) { [weak self] rules, _ in
+            guard let self = self else { return }
+            guard let rules = rules, let login = self.entry, self.end > Date() else {
+                self.close()
+                return
+            }
+            self.entry = nil
+            self.browser.configuration.userContentController.add(rules)
+            self.browser.load(URLRequest(url: login, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
         }
-        entry = nil
         expiration = Timer.scheduledTimer(timeInterval: max(0.01, end.timeIntervalSinceNow),
                                           target: self, selector: #selector(close), userInfo: nil, repeats: false)
     }
@@ -236,6 +253,7 @@ final class StudyController: UIViewController, WKNavigationDelegate {
 
     @objc private func close() {
         expiration?.invalidate()
+        entry = nil
         browser.stopLoading()
         dismiss(animated: true)
     }

@@ -47,6 +47,10 @@ export function identity({ key, project, request = fetch }) {
       const r = await call('accounts:signInWithEmailLink', { email, oobCode: code });
       return { idToken: r.idToken, refreshToken: r.refreshToken };
     },
+    password: async (email, password) => {
+      const r = await call('accounts:signInWithPassword', { email, password, returnSecureToken: true });
+      return { idToken: r.idToken, refreshToken: r.refreshToken };
+    },
     renew: async (refreshToken) => {
       if (typeof refreshToken !== 'string' || !refreshToken || refreshToken.length > 4096)
         throw new Failure('AUTH');
@@ -83,21 +87,29 @@ export function burstFilter(now = Date.now) {
 // Learning clients only need server-verified intervals. Web account responses stay unchanged.
 export function learningView(value) {
   const {profile,authTime,consented,dataConsent,order,upcoming,accessState}=value;
-  const windows=[order,upcoming].filter(Boolean).map(({start,end})=>({start,end}));
+  const windows=[value.assignedWindow,order,upcoming].filter(Boolean).map(({start,end})=>({start,end}));
   return {profile,authTime,consented,dataConsent,windows,...(accessState ? {accessState} : {})};
 }
-export function gateway({ db, auth, identity, service, store, checkout, now = Date.now, burst = burstFilter(now) }) {
+export function gateway({ db, auth, identity, service, store, checkout, studyOrigin, now = Date.now, burst = burstFilter(now) }) {
   const principal = async (token) => {
     if (!token) throw new Failure('AUTH');
     const t = await auth.verifyIdToken(token, true).catch(() => null);
     if (
-      !t?.email_verified ||
-      !t.uid ||
+      !t?.uid || !t.email || t.auth_time * 1000 > now() + 30000 ||
       !Number.isFinite(t.auth_time) ||
       t.auth_time * 1000 + 30 * 86400000 <= now()
     )
       throw new Failure('AUTH');
-    return { email: mailbox(t.email), uid: t.uid, authTime: t.auth_time * 1000 };
+    const who = { email: mailbox(t.email), uid: t.uid, authTime: t.auth_time * 1000 };
+    // Only Firebase Admin can issue this claim. Bind a seat to one identity
+    // and learning tenant. A copied claim or a changed address cannot enroll.
+    if (t.kwSeat !== undefined) {
+      if (!studyOrigin || t.kwSeat?.origin !== studyOrigin || t.kwSeat.uid !== who.uid ||
+          t.kwSeat.email !== who.email || t.firebase?.sign_in_provider !== 'password') throw new Failure('AUTH');
+      return { ...who, assigned: true };
+    }
+    if (t.email_verified !== true) throw new Failure('AUTH');
+    return who;
   };
   async function throttle(email, ip) {
     const keys = ['address:' + email, 'source:' + ip].map((v) =>
@@ -117,7 +129,7 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
     });
   }
   return async ({ action, data = {}, token, ip }) => {
-    if (!['send', 'verify', 'profile', 'study', 'close', 'appleVerify',
+    if (!['send', 'verify', 'password', 'profile', 'study', 'close', 'appleVerify',
       'orders', 'squareCheckout', 'courses', 'course', 'dataConsent', 'results'].includes(action)) throw new Failure('ACTION');
     if (action === 'send') {
       const email = mailbox(data.email);
@@ -126,13 +138,27 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
       await throttle(email, ip);
       return identity.send(email, data.locale);
     }
+    if (action === 'password') {
+      if (token || data.audience !== 'learner' ||
+          Object.keys(data).some(k => !['email','password','audience'].includes(k)) ||
+          typeof data.password !== 'string' || data.password.length < 6 || data.password.length > 256)
+        throw new Failure('AUTH');
+      const email = mailbox(data.email);
+      burst('password-source', ip, 12);
+      burst('password-account', email, 5);
+      const tokens = await identity.password(email, data.password);
+      const who = await principal(tokens.idToken);
+      if (!who.assigned || who.email !== email) throw new Failure('AUTH');
+      const result = await service.profile(who);
+      return { ...tokens, ...learningView(result) };
+    }
     if (action === 'verify') {
       const email = mailbox(data.email);
       burst('verify', ip, 60);
       burst('code', email, 5);
       const tokens = await identity.verify(email, data.code);
       const who = await principal(tokens.idToken);
-      if (who.email !== email) throw new Failure('AUTH');
+      if (who.assigned || who.email !== email) throw new Failure('AUTH');
       const learner=data.audience==='learner';
       const result=await service.profile(who,learner?{}:data);
       return { ...tokens, ...(learner?learningView(result):result) };
@@ -146,6 +172,8 @@ export function gateway({ db, auth, identity, service, store, checkout, now = Da
       refreshed = await identity.renew(data.refreshToken);
     }
     const who = await principal(refreshed?.idToken ?? token);
+    if (who.assigned && (['orders','squareCheckout','appleVerify'].includes(action) ||
+        (action !== 'close' && data.audience !== 'learner'))) throw new Failure('DENIED');
     burst(action, who.uid, action==='course'?30:6);
     if (action === 'close') {
       if (data.confirm !== 'DELETE' || (data.audience !== undefined && data.audience !== 'learner') ||

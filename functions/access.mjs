@@ -71,7 +71,16 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       paid: db.doc('memberships/' + uid + '/months/' + month(now())),
     };
   };
-  const { sync, midnight, removePending } = lifecycle(db, provider, now, docs, receipt, month, bounds, removeIdentity);
+  // Assigned learner seats are separate from orders. A fresh, authenticated
+  // login renews a bounded lease. The nightly job suspends idle assignments.
+  const matches = (p,who) => (!p?.seat && !who?.assigned) ||
+    (!!p?.seat && p.seat.origin === provider.origin && !!provider.origin && (!who || who.assigned === true));
+  function access(p, r, at) {
+    if (!p?.seat) return receipt(r, at);
+    const start = millis(p.seat.start), end = millis(p.seat.end);
+    return matches(p) && start <= at && at < end && end - start <= 30 * day ? {start,end} : null;
+  }
+  const { sync, midnight, removePending } = lifecycle(db, provider, now, docs, access, month, bounds, removeIdentity);
   const allowed = (p, r, who) => {
     if (
       !p ||
@@ -79,7 +88,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       p.closure ||
       !p.sharingAt ||
       !(millis(p.sharingAt) <= now()) ||
-      !receipt(r, now()) ||
+      !matches(p,who) || !access(p, r, now()) ||
       (who && p.email !== who.email)
     )
       throw new Failure('DENIED');
@@ -92,6 +101,26 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       const old = a.data(),
         email = mailbox(who.email);
       if (old && (old.email !== email || old.blocked || old.closure)) throw new Failure('DENIED');
+      if (old && !matches(old, who)) throw new Failure('DENIED');
+      if (who.assigned) {
+        if (!provider.origin || !Number.isSafeInteger(who.authTime) || who.authTime > now()+30000 ||
+            who.authTime + 30*day <= now()) throw new Failure('AUTH');
+        const start = Math.min(now(), who.authTime);
+        const seat = {origin:provider.origin, start:Timestamp.fromMillis(start), end:Timestamp.fromMillis(start+30*day)};
+        const account = old ?? {
+          email, name:'Learner', nick:'Kotoriwa '+who.uid.slice(0,6), locale:'ja', registeredAt:Timestamp.fromMillis(now()), seat,
+        };
+        if (!old) tx.create(profile,account);
+        else if (start > millis(old.seat.start)) {
+          tx.update(profile,{seat});
+          account.seat=seat;
+        }
+        const window=access(account,null,now());
+        if (!window) throw new Failure('DENIED');
+        return { profile:{name:account.name,nick:account.nick,email}, authTime:who.authTime,
+          consented:!!account.sharingAt, dataConsent:account.dataConsent===true,
+          accessState:'active', assignedWindow:window };
+      }
       if (!old && data.register !== true) throw new Failure('REGISTER');
       const next = bounds(now())[1];
       // An unpaid order is a display hint only. It must never grant access.
@@ -148,7 +177,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         if (who && ticket) tx.update(link, attempt);
         return { id: current.learnerId, needsSync: current.providerStatus==='suspended' ||
           !!current.pending || millis(current.nextAt) <= now() ||
-          JSON.stringify(current.scope ?? null)!==JSON.stringify(b.data().visibleCourseIds ?? null) ||
+          JSON.stringify(current.scope ?? null)!==JSON.stringify(b.data()?.visibleCourseIds ?? null) ||
           (current.scope != null && !Array.isArray(current.visible)) };
       }
       const retry = current?.externalId && current.email===p.email &&
@@ -162,7 +191,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
               : 'REVIEW',
         );
       const externalId = current?.externalId ?? randomUUID();
-      const scope = b.data().visibleCourseIds ?? null;
+      const scope = b.data()?.visibleCourseIds ?? null;
       tx.set(link, {
         ...attempt,
         externalId,
@@ -172,7 +201,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         email: p.email,
         claimedAt: Timestamp.fromMillis(now()),
       });
-      return { profile: { ...p, externalId, visibleIds: scope }, end:receipt(b.data(),now()).end };
+      return { profile: { ...p, externalId, visibleIds: scope }, end:access(p,b.data(),now()).end };
     });
     if (plan.id) {
       if (plan.needsSync) await sync(uid);
@@ -218,7 +247,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       const [p, b, r] = await tx.getAll(profile, link, request);
       const account = p.data(), binding = b.data();
       if (r.exists && account?.closure === r.data().requestId) return r.data();
-      if (!account || account.email !== who.email || r.exists) throw new Failure('DENIED');
+      if (!account || !matches(account,who) || account.email !== who.email || r.exists) throw new Failure('DENIED');
       // Do not race a provider call that may still return a new learner ID.
       if ((binding?.state === 'syncing' && millis(binding.claimedAt) + 60000 > now()) ||
         millis(binding?.claimUntil) > now())
@@ -266,13 +295,13 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       if (paid.id !== month(now()) || c.data()?.learnerId !== id || c.data()?.state !== 'enabled' ||
           c.data()?.pending || c.data()?.providerStatus==='suspended')
         throw new Failure('DENIED');
-      const current = receipt(b.data(), now());
-      if (final && a.data().nextPeriod === month(current.end)) {
+      const current = access(a.data(), b.data(), now());
+      if (final && !a.data().seat && a.data().nextPeriod === month(current.end)) {
         const future = await db.doc('memberships/' + uid + '/months/' + month(current.end)).get();
         const follow = receipt(future.data(), current.end);
         // Never extend the viewer across a change in course scope.
         if (follow && follow.start === current.end &&
-            JSON.stringify(b.data().visibleCourseIds ?? null) === JSON.stringify(future.data()?.visibleCourseIds ?? null))
+            JSON.stringify(b.data()?.visibleCourseIds ?? null) === JSON.stringify(future.data()?.visibleCourseIds ?? null))
           return follow.end;
       }
       return current.end;
@@ -289,8 +318,8 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     const {profile, paid, link} = docs(who.uid);
     const [p,r,b] = await db.getAll(profile, paid, link);
     const user=p.data(), row=b.data();
-    if (!user || user.blocked || user.closure || user.email!==who.email ||
-      (!allowRevocation && (!receipt(r.data(),now()) || paid.id!==month(now()) ||
+    if (!user || user.blocked || user.closure || user.email!==who.email || !matches(user,who) ||
+      (!allowRevocation && (!access(user,r.data(),now()) || paid.id!==month(now()) ||
         (row && (row.state!=='enabled'||row.pending||row.providerStatus==='suspended')))))
       throw new Failure('DENIED');
     return {user, row, scope:r.data()?.visibleCourseIds ?? null};

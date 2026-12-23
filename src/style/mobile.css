@@ -243,6 +243,26 @@ body {
   #app :is([data-p="A02"],[data-p="A04"]) input::placeholder {color:var(--muted)}
 }
 
+#app [data-p="A02"] .bare {min-height:44px;height:auto;white-space:normal;overflow-wrap:anywhere}
+#app [data-p="A07"] .field {min-width:0;gap:5px;margin-top:14px}
+#app [data-p="A07"] .field input {min-width:0;font-size:16px;min-height:46px}
+#app [data-p="A07"] .primary {min-height:46px;height:auto;white-space:normal}
+#app [data-p="A07"] .head {margin-bottom:12px}
+#app [data-p="A07"] h1 {font-size:clamp(22px,6.4vw,30px);overflow-wrap:anywhere}
+@media(max-height:480px) {
+  #app [data-p="A07"] .head {position:absolute;clip-path:inset(50%);height:1px;overflow:hidden}
+  #app [data-p="A07"] .view {padding-block:4px 14px;scroll-padding:6px}
+  #app [data-p="A07"] .field, #app [data-p="A07"] .actions {margin-top:6px}
+  #app [data-p="A07"] .field input {padding:8px 12px}
+}
+@media(max-height:400px) and (min-width:520px) {
+  #app [data-p="A07"] .view {display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;align-content:start}
+  #app [data-p="A07"] .actions,#app [data-p="A07"] .error {grid-column:1/-1}
+}
+@media(max-height:220px) {
+  #app [data-p="A07"]:focus-within .appbar {display:none}
+}
+
 /* IPPO opens the course. Its lesson outline here is informational. */
 .screen .course-entry {margin:16px 0 24px}
 .screen .course-entry p {font-size:15px;line-height:1.55;color:var(--muted);margin:0 0 12px}

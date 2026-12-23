@@ -164,7 +164,7 @@ test('a delayed record never prevents the next expiry page from being processed'
     const db={collection:n=>n==='ippoBindings'?query:{where:()=>({get:async()=>({docs:[]})})},
       doc:()=>({get:async()=>({exists:true,data:()=>({})}),set:async()=>{}}),
       runTransaction:fn=>fn({getAll:async(...refs)=>refs,get:async ref=>ref,update:(ref,v)=>ref.update(v)})};
-    const service=lifecycle(db,provider,()=>t,docs,receipt,month,()=>[t]);
+    const service=lifecycle(db,provider,()=>t,docs,(_,r,at)=>receipt(r,at),month,()=>[t]);
     let result='ok';
     try{await service.midnight()}catch(e){if(e.message!=='SYNCING')throw e;result=e.message}
     return {result,count,suspended:due.filter(v=>v.row.providerStatus==='suspended').length,untouched:due.filter(v=>v.row.nextAt?.toMillis()===t).length};
@@ -234,4 +234,61 @@ test('a pending next month survives a new login without granting early access',a
 test('retired Apple checkout creation is unavailable in the gateway itself',async()=>{
   const call=gateway({});
   await assert.rejects(call({action:'applePrepare'}),/ACTION/);
+});
+
+test('assigned accounts require a verified, scoped identity and cannot create billing history',async()=>{
+  const {db,rows}=fixture();
+  rows.clear();
+  let at=clock;
+  const studyOrigin='https://provider.invalid';
+  const seat={uid:who.uid,email:who.email,origin:studyOrigin};
+  let claim=seat, blocked=false, provider='password', verified=false;
+  const active=()=>({uid:who.uid,email:who.email,email_verified:verified,auth_time:clock/1000,
+    firebase:{sign_in_provider:provider},kwSeat:claim});
+  const auth={verifyIdToken:async(t,check)=>{
+    assert.equal(check,true);
+    if(blocked||t!=='fixture')throw Error('revoked');
+    return active();
+  }};
+  const service=makeService(db,{origin:studyOrigin,
+    create:async()=>({id:42,status:'active'}),courses:async()=>[],
+    enter:async id=>{assert.equal(id,42);return {href:studyOrigin,expiresAt:at+50000}}},()=>at);
+  const credentials={idToken:'fixture',refreshToken:'fixture'};
+  const identity={password:async()=>credentials, renew:async()=>credentials, verify:async()=>credentials};
+  const gate=gateway({db,auth,identity,studyOrigin,service,now:()=>at,burst:()=>{}});
+  const sign=(extra={})=>gate({action:'password',data:{email:who.email,password:'fixture',audience:'learner',...extra}});
+  const call=(action,extra={})=>gate({action,token:'fixture',data:{audience:'learner',...extra}});
+  for(claim of [undefined,null,{}, {...seat,uid:'other'},{...seat,email:'x@example.invalid'},{...seat,origin:'https://other.invalid'}])
+    await assert.rejects(sign(),/AUTH/);
+  verified=true;claim=undefined;await assert.rejects(sign(),/AUTH/);
+  verified=false;claim=seat;
+  await assert.rejects(sign({register:true}),/AUTH/);
+  await assert.rejects(sign({audience:'portal'}),/AUTH/);
+  await assert.rejects(sign({kwSeat:seat}),/AUTH/);
+  await assert.rejects(gate({action:'verify',data:{email:who.email,code:'fixture'}}),/AUTH/);
+  provider='anonymous';await assert.rejects(sign(),/AUTH/);provider='password';
+  assert.equal(rows.size,0);
+  const r=await sign();
+  assert.equal(r.consented,false);assert.equal(r.order,undefined);
+  assert.equal(r.windows[0].end,clock+30*86400000);
+  assert.deepEqual([...rows.keys()],['profiles/fixture']);
+  await assert.rejects(call('study'),/DENIED/);
+  const entry=await call('study',{acceptSharing:true});
+  assert.equal(entry.until,r.windows[0].end);
+  assert.equal(rows.get('ippoBindings/fixture').state,'enabled');
+  assert.deepEqual((await gate({action:'profile',data:{refreshToken:'fixture',audience:'learner'}})).windows,r.windows);
+  for(const k of ['orders','squareCheckout','appleVerify'])await assert.rejects(call(k),/DENIED/);
+  assert.equal([...rows.keys()].some(k=>k.startsWith('memberships/')),false);
+  claim=undefined;verified=true;await assert.rejects(call('courses'),/DENIED/);
+  claim=seat;blocked=true;await assert.rejects(call('study'),/AUTH/);
+  blocked=false;at=r.windows[0].end;await assert.rejects(call('study'),/AUTH/);
+  await assert.rejects(service.catalog({...who,assigned:true}),/DENIED/);
+});
+
+test('bad password attempts are limited before the identity service is called',async()=>{
+  let tries=0;
+  const gate=gateway({identity:{password:async()=>{tries++;throw new Failure('AUTH')}},now:()=>clock});
+  const sign=()=>gate({action:'password',ip:'127.0.0.1',data:{audience:'learner',email:who.email,password:'fixture'}});
+  for(let i=0;i<5;i++)await assert.rejects(sign(),/AUTH/);
+  await assert.rejects(sign(),/LIMIT/);assert.equal(tries,5);
 });
