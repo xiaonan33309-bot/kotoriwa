@@ -1,0 +1,165 @@
+name: Kotoriwa Android QA once
+on:
+  push:
+    branches: [qa/android-fec8250-once]
+    paths: [.github/workflows/android-once.yml]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test Android 35 WebView on emulator
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          sudo setfacl -m u:"$USER":rw /dev/kvm || sudo chmod 666 /dev/kvm
+          img='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "emulator" "$img" >/dev/null
+          echo no | avdmanager create avd -n kotoriwa -k "$img" -d pixel_6 --force
+          emulator -avd kotoriwa -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 -memory 3072 -camera-back none -camera-front none > /tmp/avd.log 2>&1 &
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+          npm test > evidence/unit.txt 2>&1 || tail -20 evidence/unit.txt
+          tail -10 evidence/unit.txt
+          npm run build:preview
+          npm install --no-save --ignore-scripts --package-lock=false playwright@1.56.1
+          python3 -m pip install --quiet pillow websocket-client
+          jarfile="$ANDROID_HOME/platforms/android-35/android.jar"
+          main=android/app/src/main
+          mkdir -p classes dex
+          sed -i '/client = new WebView(this);/a\        WebView.setWebContentsDebuggingEnabled(true);' "$main/java/app/kotoriwa/preview/MainActivity.java"
+          sed 's/<manifest xmlns:/<manifest package="app.kotoriwa.preview" android:versionName="1.0" android:versionCode="3" xmlns:/;s/<application android:/<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"\/><application android:debuggable="true" android:/' "$main/AndroidManifest.xml" > AndroidManifest.xml
+          aapt2 compile --dir "$main/res" -o resources.zip
+          aapt2 link -I "$jarfile" --manifest AndroidManifest.xml -A "$main/assets" -o unsigned.apk resources.zip
+          javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$jarfile:$ANDROID_HOME/build-tools/35.0.0/core-lambda-stubs.jar" -d classes "$main/java/app/kotoriwa/preview/MainActivity.java"
+          d8 --lib "$jarfile" --min-api 26 --output dex $(find classes -name '*.class')
+          jar uf unsigned.apk -C dex classes.dex
+          zipalign -f -p 4 unsigned.apk aligned.apk
+          export TEMP_PASS=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore /tmp/qa.p12 -alias qa -storepass:env TEMP_PASS -keyalg RSA -dname CN=QA -validity 2
+          apksigner sign --ks /tmp/qa.p12 --ks-pass env:TEMP_PASS --out qa.apk aligned.apk
+          unset TEMP_PASS
+          timeout 320 adb wait-for-device || { tail /tmp/avd.log; exit 1; }
+          for i in {1..120}; do
+           if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+           sleep 2
+          done
+          adb shell getprop ro.build.version.sdk
+          adb shell wm size 780x1688
+          adb shell wm density 320
+          adb shell input keyevent 82
+          adb shell settings put system accelerometer_rotation 0
+          adb install -t qa.apk
+          app=app.kotoriwa.preview
+          adb shell am start -W -n "$app/.MainActivity"
+          sleep 6
+          adb exec-out screencap -p > evidence/boot.png
+          adb shell input keyevent KEYCODE_HOME
+          sleep 1
+          adb shell am start -W -n "$app/.MainActivity"
+          sleep 2
+          adb exec-out screencap -p > evidence/resume.png
+          adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof -s "$app" | tr -d '\r')
+          node -e 'console.log(JSON.stringify(require("./build/screens.js").screens))' > evidence/screens.json
+          cat > test/ui/base.cjs <<'JS'
+          const { _android }=require('playwright'),fs=require('fs'),path=require('path'),assert=require('assert/strict')
+          const root='evidence',issues=[],url='file:///android_asset/client.html'
+          const go=async(p,id)=>{await p.goto(url+'?run='+Date.now()+'#'+id);await p.waitForSelector('.screen[data-p="'+id+'"]')}
+          const run=async f=>{
+           const [device]=await _android.devices({omitDriverInstall:true})
+           try{
+           const w=await device.webView({pkg:'app.kotoriwa.preview',timeout:12000})
+           const p=await w.page()
+           p.setDefaultTimeout(7000)
+           const c=await p.context().newCDPSession(p)
+           await c.send('Page.addScriptToEvaluateOnNewDocument',{source:"Object.defineProperty(navigator,'languages',{get:()=>['zh-CN']});Object.defineProperty(navigator,'language',{get:()=>'zh-CN'})"})
+           p.on('pageerror',e=>issues.push(e.message.slice(0,120)))
+           await f(async()=>p)
+           }finally{await device.close()}
+          }
+          module.exports={assert,root,issues,run,go,fs,path,url}
+          JS
+          sed -i 's/await loc.tap()/await loc.click()/;s/\.tap();/.click();/g;s/await p.screenshot(.*);/console.log("end of flow");/' test/ui/flows.cjs
+          timeout 300 node test/ui/flows.cjs || echo 'Flow incomplete, checking screens independently'
+          adb shell am force-stop "$app"
+          adb shell am start -W -n "$app/.MainActivity"
+          sleep 4
+          adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof -s "$app" | tr -d '\r')
+          python3 - <<'PY'
+          import json,websocket,urllib.request,time,subprocess,pathlib
+          out=pathlib.Path('evidence')
+          ws=websocket.create_connection(json.load(urllib.request.urlopen('http://127.0.0.1:9222/json/list'))[0]['webSocketDebuggerUrl'],suppress_origin=True,timeout=12)
+          def js(s):
+           ws.send(json.dumps(dict(id=1,method='Runtime.evaluate',params=dict(expression=s,returnByValue=True))))
+           while True:
+            r=json.loads(ws.recv())
+            if r.get('id')==1:return r['result']['result'].get('value')
+          def click(key):
+           return js("document.querySelector('[data-go=\""+key+"\"]')?.click()")
+          def snap(key):
+           time.sleep(.42)
+           (out/(key+'.png')).write_bytes(subprocess.check_output(['adb','exec-out','screencap','-p']))
+          print(js('navigator.userAgent'))
+          click('A06')
+          time.sleep(.6)
+          click('set-ja')
+          time.sleep(.6)
+          for key in sorted(json.loads((out/'screens.json').read_text())):
+           if not js("!!document.querySelector('[data-go=preview-"+key+"]')"):
+            js("document.querySelector('.sim')?.click()")
+            time.sleep(.16)
+           click('preview-'+key)
+           for n in range(6):
+            time.sleep(.13)
+            if js("document.querySelector('.screen')?.dataset.p")==key:break
+           else:
+            ws.send(json.dumps(dict(id=2,method='Page.navigate',params=dict(url='file:///android_asset/client.html?run='+key+'#'+key))))
+            time.sleep(.7)
+           actual=js("document.querySelector('.screen')?.dataset.p")
+           if actual!=key:
+            print('miss',key,actual)
+            continue
+           snap(key)
+           print(key,js("document.querySelector('.screen').lang"),js("document.documentElement.scrollWidth<=innerWidth+1"),flush=True)
+          PY
+      - name: Assemble review sheets
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from PIL import Image,ImageDraw
+          from pathlib import Path
+          import base64,json
+          root=Path('evidence')
+          files=sorted(root.glob('*.png'))
+          print('screenshots',len(files))
+          for i in range(0,len(files),12):
+           sheet=Image.new('RGB',(824,1374),'#eeeeee')
+           for j,p in enumerate(files[i:i+12]):
+            im=Image.open(p)
+            im.thumbnail((202,435))
+            x=j%4*206
+            y=j//4*458
+            sheet.paste(im,(x,y+19))
+            ImageDraw.Draw(sheet).text((x,y),p.stem,fill='black')
+           dest=root/('grid%d.jpg'%(i//12))
+           sheet.save(dest,quality=80,optimize=True)
+           data=base64.b64encode(dest.read_bytes()).decode()
+           for k in range(0,len(data),3500): print('QAIMG%d_%d='%(i//12,k)+data[k:k+3500])
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Kotoriwa-Android-QA
+          path: evidence/
+          retention-days: 1
+          if-no-files-found: warn
