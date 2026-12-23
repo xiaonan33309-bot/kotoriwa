@@ -1,0 +1,25 @@
+name: Japan iPhone 6.9 inch store screenshots
+on:
+  push:
+    branches: ['qa/store-ja-build6']
+    paths: ['.github/workflows/store-6.yml']
+permissions:
+  contents: read
+jobs:
+  store-jp:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      KOTORIWA_PROJECT: demo-kotoriwa
+      IPPO_ORIGIN: https://provider.invalid
+      PHONE_SIZE: iphone-large
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile the app with synthetic content on an isolated iPhone
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run build
+          mkdir evidence
+          bash qa/iphone.sh

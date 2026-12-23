@@ -50,68 +50,65 @@ private final class PhoneDimensions: NSObject {
         PhoneDimensions.mark("read-" + cmd)
         last=cmd
         switch cmd {
-        case "2-Login":
-            web.evaluateJavaScript("document.querySelector('[data-go=A02]')?.click()")
-        case "3-Keyboard","6-LandscapeKey":
-            web.evaluateJavaScript("document.querySelector('input[name=email]')?.focus()")
-        case "4-Hide":
-            web.evaluateJavaScript("document.activeElement?.blur()")
-            web.endEditing(true)
-        case "4-Scroll","6-Scroll":
-            web.evaluateJavaScript("document.querySelector('[data-go=send]')?.scrollIntoView({block:'center'})")
-        case "5-Rotate","7-Back":
-            web.endEditing(true)
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations:cmd == "5-Rotate" ? .landscapeLeft : .portrait))
-        default: break
+        case "01-home":
+            web.evaluateJavaScript(#"""
+            (()=>{
+              if(document.querySelector('[name=kotoriwa-cloud]').dataset.project!=='demo-kotoriwa')return;
+              const stamp=Date.now(),night=stamp+3600000;
+              const classes=['日常の日本語','仕事で使う日本語','日本語能力試験 N5','日本語能力試験 N4','日本語能力試験 N3','日本語能力試験 N2'];
+              const lessons=['はじめまして','一日のあいさつ','家族を紹介する','今、何時ですか','買い物をする','駅で道を聞く','食事に誘う','予定を話す'];
+              const courses=classes.map((name,i)=>({id:i+1,name,nameJa:name,parent:null,count:[8,12,15,15,20,20][i]}));
+              const profile={name:'青木 さくら',nick:'さくら',email:'sample@example.invalid'};
+              const reply=data=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
+              window.fetch=async (url,opts)=>{
+                const {action}=JSON.parse(opts.body);
+                if(action==='send')return reply({ok:true});
+                if(action==='verify')return reply({profile,idToken:'fixture',refreshToken:'fixture',authTime:stamp,windows:[{start:stamp-10000,end:night}],consented:true,dataConsent:true});
+                if(action==='courses')return reply({courses});
+                if(action==='course')return reply({course:{id:1,children:[],description:'あいさつや買い物など、身近な場面で使う表現を学びます。',lessons:lessons.map((title,i)=>({id:i+1,position:i+1,title,titleJa:title}))}});
+                if(action==='results')return reply({results:{minutes:1115,calculatedAt:stamp,prediction:{level:'N3',overall:72,vocabulary:80,reading:68,listening:71}}});
+                throw Error('Offline only');
+              };
+              const pause=()=>new Promise(r=>setTimeout(r,140));
+              const pick=async selector=>{for(let i=0;i<50;i++){let e=document.querySelector(selector);if(e&&!document.querySelector('[aria-busy=true]'))return e;await pause()}throw Error('wait')};
+              window.actStore=async key=>{(await pick('[data-go="'+key+'"]')).click();await pause()};
+              window.beginStore=async()=>{
+                const go=window.actStore;
+                await go('A06');await go('set-ja');await go('A02');
+                (await pick('[name=email]')).value=profile.email;await go('send');
+                (await pick('[name=authLink]')).value='https://demo-kotoriwa.firebaseapp.com/__/auth/action?mode=signIn&oobCode=fixture';await go('verified');
+              };
+              void window.beginStore()
+            })()
+            """#)
+        case "02-course":
+            web.evaluateJavaScript(#"""
+            void window.actStore('liveCatalog')
+            """#)
+        case "03-outline":
+            web.evaluateJavaScript(#"""
+            void window.actStore('node-1')
+            """#)
+        case "04-results":
+            web.evaluateJavaScript(#"""
+            void (async()=>{await window.actStore('back');await window.actStore('back');await window.actStore('liveStats')})()
+            """#)
+        case "05-languages":
+            web.evaluateJavaScript(#"""
+            void (async()=>{await window.actStore('back');await window.actStore('U01');await window.actStore('A06')})()
+            """#)
+        default:break
         }
-        DispatchQueue.main.asyncAfter(deadline:.now() + 2.1) { [weak self] in
-            guard let runner=self,let w=runner.view else {return}
-            PhoneDimensions.mark("observe-" + cmd)
-            if w.isLoading { PhoneDimensions.mark("loading") }
-            if w.estimatedProgress >= 1 { PhoneDimensions.mark("progress-complete") }
-            let js = """
-            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
-            """
-            w.evaluateJavaScript(js) { value,error in
-                PhoneDimensions.mark("response-" + cmd)
-                if error != nil { PhoneDimensions.mark("js-error-" + cmd) }
-                var rec = value as? [String:Any] ?? [:]
-                let page = rec["page"] as? String
-                let width = rec["w"] as? Int ?? 0
-                let height = rec["h"] as? Int ?? 0
-                let needsTime: Bool
-                switch cmd {
-                case "1-Start":
-                    needsTime = page != "A01" || !(rec["login"] is [Any])
-                    if !needsTime { PhoneDimensions.mark("login-visible") }
-                case "2-Login": needsTime = page != "A02"
-                case "3-Keyboard","6-LandscapeKey": needsTime = runner.keyboard.height == 0
-                case "4-Hide": needsTime = runner.keyboard.height > 0
-                case "5-Rotate": needsTime = width <= height
-                case "7-Back": needsTime = width >= height
-                default: needsTime = false
-                }
-                let limit = cmd == "1-Start" ? 58 : 14
-                if needsTime && runner.attempts < limit {
-                    runner.attempts += 1
-                    runner.last = ""
-                    return
-                }
-                runner.attempts = 0
-                rec["step"]=cmd
-                rec["ime"]=Int(runner.keyboard.height)
-                rec["windowWidth"]=Int(w.window?.bounds.width ?? 0)
-                rec["windowHeight"]=Int(w.window?.bounds.height ?? 0)
-                rec["webHeight"]=Int(w.frame.height)
-                let webFrame=w.convert(w.bounds,to:w.window)
-                rec["webY"]=Int(webFrame.minY)
-                rec["webX"]=Int(webFrame.minX)
-                if let data=try? JSONSerialization.data(withJSONObject:rec) {
-                    try? data.write(to:runner.folder.appendingPathComponent("kw-"+cmd+".json"),options:.atomic)
+        DispatchQueue.main.asyncAfter(deadline:.now() + 5.0) { [weak self] in
+            guard let self, let live=self.view else {return}
+            live.evaluateJavaScript(#"""
+            (()=>{const page=document.querySelector('.screen');return [page?.dataset.p||'-',page?.lang||'-',document.querySelectorAll('.course-row,li,progress').length,!!document.querySelector('[aria-busy=true]')]})()
+            """#) { data, error in
+                if let arr=data as? [Any],let result=try? JSONSerialization.data(withJSONObject:arr){
+                    try? result.write(to:self.folder.appendingPathComponent("kw-"+cmd+".json"),options:.atomic)
                 }
             }
         }
     }
 }
 #endif
-

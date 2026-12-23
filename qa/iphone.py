@@ -43,118 +43,45 @@ def event(text):
     report['events'].append(row)
     print('NATIVE stage',k,*row,flush=True)
     save()
-def inspect_times():
-    markers={}
-    for f in doc.glob('diag-*'):
-        if not re.fullmatch(r'diag-[a-zA-Z0-9-]+',f.name):continue
-        try:markers[f.name[5:]]=round(float(f.read_text())-wall_start,2)
-        except (FileNotFoundError,ValueError):pass
-    report['timings']=markers
-    save()
-def photo(step):
-    if step in snapshots:return
-    try:
-        sim('io',udid,'screenshot',str(out/(k+'-'+step+'.png')),seconds=105)
-        snapshots.add(step)
-    except Exception as e:event('screenshot delayed '+step+' '+type(e).__name__)
-def visible(name,row):
-    # Some simulator hosts respond to DOM probes before the compositor draws.
-    # Retain any initial blank in the job's temporary directory for diagnosis.
-    frame=out/(k+'-'+name+'.png')
-    for attempt,delay in enumerate((0,5,12,20)):
-        if delay:
-            if frame.is_file():frame.replace(tmp/('prior-'+name+'-'+str(attempt)+'.png'))
-            snapshots.discard(name)
-            time.sleep(delay)
-        photo(name)
-        if frame.is_file():
-            code=sp.run(['node','qa/visible.cjs',str(frame),json.dumps(row)],timeout=45).returncode
-            if code==2:raise RuntimeError('invalid screenshot probe')
-            if code==0:
-                row['paintAttempt']=attempt+1
-                save()
-                return True
-        event('no visible button '+name+' capture '+str(attempt+1))
-    row['paintAttempt']=0
-    snapshots.discard(name)
-    save()
-    return False
-def step(name,timeout,keep=True):
-    # The app writes atomic measurement responses to this disposable simulator's private container.
-    action=doc/'kw-next'
+import base64,hashlib,struct
+def measure(name):
+    action=doc/'kw-new'
     action.write_text(name)
     action.replace(doc/'kw-action')
-    result=doc/('kw-'+name+'.json')
-    since=time.monotonic()
-    while not result.exists() and time.monotonic()-since < timeout and time.monotonic()-started<1390:
-        time.sleep(.6)
-        if name=='1-Start' and k=='L' and time.monotonic()-since>78 and '0-Loading' not in snapshots:
-            inspect_times()
-            if not result.exists():photo('0-Loading')
-    inspect_times()
-    if not result.exists():
-        if name.startswith('6-') and ('read-'+name) in report['timings']:
-            event('landscape input response still pending')
-        event('no response at '+name)
-        photo(name+'-Missing')
-        return {}
-    row=json.loads(result.read_text())
-    report['readings'].append(row)
-    print('NATIVE measurement',k,json.dumps(row),flush=True)
-    save()
-    if keep and (os.environ.get('CHECK_IOS_PAINT')=='1'):
-        if not visible(name,row):return {}
-    elif keep:photo(name)
-    return row
-def hidden(row,key='send'):
-    box=row.get(key)
-    return not box or box[0]<0 or box[1]>row.get('h',0) or not box[2]
-def begin():
-    global wall_start
-    wall_start=time.time()
-    event('launch requested')
-    sim('launch',udid,bid,'-AppleLanguages','(en)','-AppleLocale','en_US',seconds=220)
-    event('launch returned')
-    first=step('1-Start',245,True)
-    inspect_times()
-    print('NATIVE load seconds',k,json.dumps(report['timings']),flush=True)
-    return first
+    res=doc/('kw-'+name+'.json')
+    start=time.monotonic()
+    while not res.is_file() and time.monotonic()-start<182:time.sleep(1)
+    assert res.is_file(), name
+    values=json.loads(res.read_text())
+    print('VIEW',name,values,flush=True)
+    return values
 def verify():
-    first=begin()
-    if first.get('page')!='A01' and time.monotonic()-started<1050:
-        report['firstAttempt']=report.get('timings',{}).copy()
-        event('checking warm launch after an unresolved cold start')
-        sim('terminate',udid,bid,check=False,seconds=50)
-        for f in doc.iterdir():
-            if re.fullmatch(r'diag-[A-Za-z0-9-]+|kw-action|kw-1-Start.json',f.name):f.unlink(missing_ok=True)
-        snapshots.discard('1-Start')
-        first=begin()
-        if k=='L':photo('1-Warm')
-    if first.get('page')!='A01':return False
-    if os.environ.get('CHECK_BRIDGE')=='1':
-        if first.get('bridge')!='yes':
-            event('provider bridge unavailable')
-            return False
-        event('provider bridge acknowledged offline course host')
-    login=step('2-Login',135,True)
-    if login.get('page')!='A02':return False
-    ok=True
-    if k in ('S','L'):
-        vertical=step('3-Keyboard',145)
-        ok=bool(vertical.get('ime',0)>0 and vertical.get('field') and vertical.get('page')=='A02')
-        if hidden(vertical) and vertical:step('4-Scroll',90)
-        ok=ok and not hidden(vertical) and not hidden(vertical,'field')
-        step('4-Hide',100,False)
-    rotate=step('5-Rotate',130,True)
-    if not rotate or rotate.get('w',0)<=rotate.get('h',0):
-        photo('5-Orientation')
-        ok=False
-    horiz=step('6-LandscapeKey',180)
-    if horiz and hidden(horiz):step('6-Scroll',90)
-    back=step('7-Back',140)
-    return bool(ok and not hidden(horiz) and not hidden(horiz,'field') and horiz.get('ime',0)>0 and horiz.get('windowWidth',0)>horiz.get('windowHeight',0)
-        and horiz.get('page')=='A02' and back.get('page')=='A02'
-        and back.get('windowHeight',0)>back.get('windowWidth',0))
+    sim('status_bar',udid,'override','--time','9:41','--batteryState','charged','--batteryLevel','100',check=False)
+    sim('launch',udid,bid,'-AppleLanguages','(ja)','-AppleLocale','ja_JP',seconds=210)
+    ok=False
+    for n in range(18):
+        if measure('ready-'+str(n))[0]=='A01':
+            ok=True;break
+    assert ok
+    for key,want in [('01-home','H01'),('02-course','C01'),('03-outline','C09'),('04-results','L06'),('05-languages','A06')]:
+        row=measure(key)
+        for n in range(6):
+            if row[0]==want and not row[3]:break
+            row=measure('ready-'+key+str(n))
+        assert row[0]==want and row[1].startswith('ja') and not row[3]
+        if want in ('C01','C09','L06'):assert row[2]>0
+        time.sleep(2)
+        shot=out/(key+'.png')
+        sim('io',udid,'screenshot','--type=png',str(shot))
+        raw=shot.read_bytes()
+        assert struct.unpack('>II',raw[16:24])==(1320,2868)
+        assert 40000<len(raw)<1500000
+        print('JPSCREEN',key,len(raw),hashlib.sha256(raw).hexdigest())
+        b64=base64.b64encode(raw).decode()
+        for n in range(0,len(b64),4800):print('JPPNG_'+key+'_'+str(n//4800)+'='+b64[n:n+4800])
+        print('CAPTURED',key,flush=True)
+    return True
+
 passed=False
 try:
     udid,model,ver=choose(k)
