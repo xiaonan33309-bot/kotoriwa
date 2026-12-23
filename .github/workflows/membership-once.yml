@@ -30,7 +30,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           node --check index.mjs
           npm test
-      - name: Build connected assets and test H5 with intercepted requests
+      - name: Verify H5 and mounted mobile client with isolated login and entitlement fixtures
         if: always()
         env:
           KOTORIWA_PROJECT: demo-kotoriwa

@@ -34,6 +34,7 @@ async function api(action,data={}){
   return result;
 }
 function readCode(raw){
+  try {
   const project=location.hostname.split('.')[0];
   let u=new URL(raw.trim());
   for(let i=0;i<2;i++){
@@ -43,6 +44,7 @@ function readCode(raw){
     if(u.pathname!=='/__/auth/links')break;
     u=new URL(u.searchParams.get('link'));
   }
+  } catch { /* malformed or incomplete email URL */ }
   throw Error('LINK');
 }
 const field=(name,label,type='text',autocomplete='off')=>'<label>'+t[label]+'<input required maxlength="'+(type==='url'?8192:type==='email'?254:40)+'" name="'+name+'" type="'+type+'" autocomplete="'+autocomplete+'"></label>';

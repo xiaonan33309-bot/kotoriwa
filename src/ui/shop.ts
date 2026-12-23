@@ -256,7 +256,7 @@ export function policies(u: UI, id: string) {
         [act('checkPay', 'recheck'), act('return', 'home', 'bare')],
         'warn',
         'x',
-        panel(copy()),
+        readerMode ? '' : panel(copy()),
       );
     case 'P05':
       return outcome(

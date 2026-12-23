@@ -56,6 +56,13 @@ test('next month stays locked until Tokyo midnight',async()=>{
   assert.equal(receipt(f.record('2027-01'),time),null);
   assert.equal(receipt(f.record('2027-01'),time+180000).period,'2027-01');
 });
+test('old price must never grant a new Square membership',async()=>{
+  const f=fixture();await f.checkout('2026-12');
+  f.payment.amount_money.amount=2000;
+  await f.notify();
+  assert.equal(f.record().state,'review');
+  assert.equal(receipt(f.record(),time),null);
+});
 for(const [label,patch] of Object.entries({amount:{amount_money:{amount:2,currency:'JPY'}},
   currency:{amount_money:{amount:1000,currency:'USD'}},shop:{location_id:'other'},order:{order_id:'other'},
   pending:{status:'APPROVED'},partial:{refunded_money:{amount:10,currency:'JPY'}},
