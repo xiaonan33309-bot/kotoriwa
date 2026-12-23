@@ -1,8 +1,8 @@
-name: Learner access, payments and screen regression
+name: Build 6 Firebase emulators and portal after deployment repair
 on:
   workflow_dispatch:
   push:
-    branches: ['fix/learner-access-orders-1223']
+    branches: ['qa/gateway-recheck-6']
     paths: ['.github/workflows/learner-regression.yml']
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: ${{ fromJSON(github.event_name == 'push' && '["android"]' || '["android","chromium","webkit","mobile","backend","iphone-small","iphone-large"]') }}
+        area: ${{ fromJSON(github.event_name == 'push' && '["backend","mobile"]' || '["android","chromium","webkit","mobile","backend","iphone-small","iphone-large"]') }}
     runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     steps:
