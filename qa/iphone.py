@@ -118,6 +118,9 @@ def begin():
     first=step('1-Start',245,True)
     inspect_times()
     print('NATIVE load seconds',k,json.dumps(report['timings']),flush=True)
+    if not first.get('interactive'):
+        event('first page did not become interactive')
+        return {}
     return first
 def verify():
     first=begin()
@@ -183,6 +186,7 @@ try:
     sim('install',udid,str(stock),seconds=200)
     sim('launch',udid,bid,'-AppleLanguages','(en)','-AppleLocale','en_US',seconds=175)
     stockOK=False
+    stockStarted=time.monotonic()
     for delay in (8,12,23,30,40,50):
         time.sleep(delay)
         snapshots.discard('0-Clean')
@@ -191,6 +195,7 @@ try:
         if fp.is_file() and sp.run(['node','qa/welcome-check.cjs',str(fp)],timeout=20).returncode==0:
             stockOK=True
             break
+    event('elapsed after launch returned '+str(round(time.monotonic()-stockStarted,1)))
     event('clean launch '+('PASS' if stockOK else 'UNRESOLVED'))
     sim('terminate',udid,bid,check=False,seconds=40)
     sim('uninstall',udid,bid,seconds=100)

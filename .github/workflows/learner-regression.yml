@@ -1,4 +1,4 @@
-name: Release simulator and clean reader startup
+name: Cold startup after the scene becomes visible
 on:
   workflow_dispatch:
   push:
@@ -15,7 +15,7 @@ jobs:
   check:
     name: iphone-both
     runs-on: macos-15-intel
-    timeout-minutes: 48
+    timeout-minutes: 52
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:

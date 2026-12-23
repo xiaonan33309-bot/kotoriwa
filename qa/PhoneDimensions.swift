@@ -87,7 +87,7 @@ private final class PhoneDimensions: NSObject {
                 let needsTime: Bool
                 switch cmd {
                 case "1-Start":
-                    needsTime = page != "A01" || !(rec["login"] is [Any]) ||
+                    needsTime = !w.isUserInteractionEnabled || page != "A01" || !(rec["login"] is [Any]) ||
                         (rec["bridge"] as? String) == "connected" || (rec["bridge"] as? String) == "waiting"
                     if !needsTime { PhoneDimensions.mark("login-visible") }
                 case "2-Login": needsTime = page != "A02"
@@ -104,6 +104,7 @@ private final class PhoneDimensions: NSObject {
                     return
                 }
                 runner.attempts = 0
+                rec["interactive"]=w.isUserInteractionEnabled
                 rec["step"]=cmd
                 rec["ime"]=Int(runner.keyboard.height)
                 rec["windowWidth"]=Int(w.window?.bounds.width ?? 0)
