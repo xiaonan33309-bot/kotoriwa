@@ -13,20 +13,23 @@ PY
 xcodebuild -version
 xcrun --sdk iphonesimulator --show-sdk-version
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-xcodebuild -project ios/Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Release \
-  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Clean" \
+# Run the identical WKWebView and HTML with a test-only driver in an ephemeral simulator project.
+cp -R ios "$RUNNER_TEMP/qa-host"
+python3 - "$RUNNER_TEMP/qa-host/Kotoriwa/AppDelegate.swift" <<'PY'
+from pathlib import Path
+import sys
+target=Path(sys.argv[1])
+app=target.read_text()
+line='window.makeKeyAndVisible()'
+assert app.count(line)==1
+target.write_text(app.replace(line,line+'\n        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { PhoneDimensions.begin(window) }')+Path('qa/PhoneDimensions.swift').read_text())
+PY
+xcodebuild -project "$RUNNER_TEMP/qa-host"/Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Release \
+  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/Instrumented" \
   ARCHS="$(uname -m)" CURRENT_PROJECT_VERSION=5 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/clean-ios.log" 2>&1 || {
   grep -E 'error:|failed' "$RUNNER_TEMP/clean-ios.log" | tail -10
   exit 1
 }
-cmp ios/Kotoriwa/Resources/client.html "$RUNNER_TEMP/Clean/Build/Products/Release-iphonesimulator/Kotoriwa.app/client.html"
-echo 'NATIVE Clean build resources match'
-cp -R ios "$RUNNER_TEMP/qa-size-ios"
-cp qa/ScreenTests.swift qa/screen.rb "$RUNNER_TEMP/qa-size-ios/"
-if ! ruby -rxcodeproj -e 'puts Xcodeproj::VERSION' ;then
-  gem install --user-install --no-document xcodeproj -v 1.27.0 || true
-fi
-if (cd "$RUNNER_TEMP/qa-size-ios" && ruby screen.rb);then
-  touch "$RUNNER_TEMP/qa-size-ios/ready"
-fi
+cmp ios/Kotoriwa/Resources/client.html "$RUNNER_TEMP/Instrumented/Build/Products/Release-iphonesimulator/Kotoriwa.app/client.html"
+echo 'NATIVE screen probe uses byte-identical HTML'
 python3 qa/iphone.py

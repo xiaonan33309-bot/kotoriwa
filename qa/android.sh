@@ -41,7 +41,12 @@ adb shell cmd connectivity airplane-mode enable
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+# Let the launcher and input method finish initialization before any display override.
+sleep 22
+adb shell settings put secure show_ime_with_hard_keyboard 1
 adb install "$RUNNER_TEMP/$out"
+adb shell am start -W -n app.kotoriwa.learner.beta/app.kotoriwa.preview.MainActivity
+sleep 7
 pkg=app.kotoriwa.learner.beta
 main="$pkg/app.kotoriwa.preview.MainActivity"
 adb shell settings put secure show_ime_with_hard_keyboard 1
