@@ -218,12 +218,27 @@ final class StudyController: UIViewController, WKNavigationDelegate {
 
     // Compile the deny list before sending a learning ticket. Keep video CDN
     // and course resources available without loading advertising tags.
-    private static let privacyRules = #"""
-    [
-      {"trigger":{"url-filter":".*","if-domain":["*googletagmanager.com","*google-analytics.com","*googleadservices.com","*googlesyndication.com","*doubleclick.net","*analytics.google.com","*googleads.com","*googletagservices.com","*facebook.net","*facebook.com","*clarity.ms","*hotjar.com","*hotjar.io","*adroll.com","*ads-twitter.com","*analytics.twitter.com","*bat.bing.com","*analytics.tiktok.com","*tr.line.me","*yads.yahoo.co.jp"]},"action":{"type":"block"}},
-      {"trigger":{"url-filter":"^https?://[^/]*google[.][^/]+/(ccm/|pagead/|ads/|g/collect|collect|adsid/)"},"action":{"type":"block"}}
-    ]
-    """#
+    private static let privacyRules = { () -> String in
+        let domains = [
+            "googletagmanager.com", "google-analytics.com", "googleadservices.com", "googlesyndication.com",
+            "doubleclick.net", "analytics.google.com", "googleads.com", "googletagservices.com",
+            "facebook.net", "facebook.com", "clarity.ms", "hotjar.com", "hotjar.io", "adroll.com",
+            "ads-twitter.com", "analytics.twitter.com", "bat.bing.com", "analytics.tiktok.com",
+            "tr.line.me", "yads.yahoo.co.jp"
+        ]
+        // Match the requested resource host. WebKit's if-domain describes the
+        // top-level document, and its URL grammar does not support alternation.
+        var filters = domains.flatMap { domain -> [String] in
+            let suffix = domain.replacingOccurrences(of: ".", with: "[.]") + "[:/]"
+            return ["^https?://" + suffix, "^https?://[^/]*[.]" + suffix]
+        }
+        for path in ["ccm/", "pagead/", "ads/", "g/collect", "collect", "adsid/"] {
+            filters.append("^https?://[^/]*google[.][^/]+/" + path)
+        }
+        let entries = filters.map { ["trigger": ["url-filter": $0], "action": ["type": "block"]] }
+        guard let data = try? JSONSerialization.data(withJSONObject: entries) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }()
 
     override func loadView() { view = browser }
 
