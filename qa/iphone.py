@@ -131,6 +131,11 @@ def verify():
         first=begin()
         if k=='L':photo('1-Warm')
     if first.get('page')!='A01':return False
+    if os.environ.get('CHECK_BRIDGE')=='1':
+        if first.get('bridge')!='yes':
+            event('provider bridge unavailable')
+            return False
+        event('provider bridge acknowledged offline course host')
     login=step('2-Login',135,True)
     if login.get('page')!='A02':return False
     ok=True

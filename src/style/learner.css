@@ -2,18 +2,22 @@
   box-sizing: border-box;
 }
 :root {
-  --ink: #142f54;
-  --muted: #536782;
-  --blue: #234fc4;
-  --soft: #ecf2ff;
-  --line: #dce5f2;
-  --surface: #f6f9fe;
-  --dark: #133666;
-  --warm: #ff7349;
-  --ok: #126c50;
-  --red: #ad3038;
+  --ink: #242320;
+  --muted: #696966;
   --paper: #fff;
-  --number: 'Bahnschrift', 'Segoe UI', sans-serif;
+  --surface: #f6f6f4;
+  --soft: #fff0e8;
+  --accent: #f4512b;
+  --blue: #b73719;
+  --dark: #232220;
+  --line: #eaeae6;
+  --red: #b52b34;
+  --radius: 22px;
+  --inset: 22px;
+  --actionR: 19px;
+  --sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
 }
 body {
   margin: 0;
@@ -443,27 +447,6 @@ small {
   }
 }
 
-:root {
-  --ink: #162422;
-  --muted: #59706c;
-  --blue: #1b493f;
-  --line: #e4ece9;
-  --soft: #eaf4f0;
-  --surface: #f4f8f6;
-  --dark: #173830;
-  --ok: #19715b;
-  --red: #b03838;
-  --warm: #bf5b25;
-  --paper: #fff;
-  --actionR: 17px;
-  --inset: 24px;
-  --sans:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei',
-    sans-serif;
-  --number: Arial, 'Segoe UI', sans-serif;
-  --accent: #205d50;
-  --radius: 20px;
-}
 
 body,
 .screen {
@@ -708,27 +691,6 @@ body {
   outline-color: var(--blue);
 }
 
-:root {
-  --ink: #242320;
-  --muted: #696966;
-  --paper: #fff;
-  --surface: #f6f6f4;
-  --soft: #fff0e8;
-  --accent: #f4512b;
-  --blue: #b73719;
-  --dark: #232220;
-  --line: #eaeae6;
-  --ok: #1d6c51;
-  --red: #b52b34;
-  --warm: #ab5416;
-  --radius: 22px;
-  --inset: 22px;
-  --actionR: 19px;
-  --sans:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', 'PingFang SC',
-    'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
-  --number: 'Segoe UI Variable Display', 'Segoe UI', Arial, sans-serif;
-}
 body,
 .screen {
   font-family: var(--sans);

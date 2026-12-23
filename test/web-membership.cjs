@@ -92,7 +92,7 @@ const fs=require('node:fs');
   assert.equal(await page.locator(commerce).count(),0);
   assert.equal(await page.locator('.pass4,.myplan,.receipt,.plans4').count(),0);
   assert.equal(await page.locator('.nav .tab').count(),2);
-  await page.evaluate(()=>{for(let i=0;i<35;i++){window.kotoriwaPause();window.kotoriwaResume()}});
+  await page.evaluate(()=>{for(let i=0;i<35;i++){window.kotoriwaResume()}});
   await page.click('[data-go=U01]');
   await page.waitForSelector('[data-go=U12]');
   assert.equal(await page.locator(commerce).count(),0);

@@ -1,4 +1,4 @@
-import subprocess as sp,re,time,pathlib,xml.etree.ElementTree as ET,json
+import subprocess as sp,re,time,pathlib,os,xml.etree.ElementTree as ET,json
 from struct import unpack
 out=pathlib.Path('evidence')
 pkg='app.kotoriwa.learner.beta'
@@ -75,6 +75,9 @@ def run(n,w,h,scale):
         wait_for_display()
         b=find('Button','sign in|log in|login|ログイン')
         if b:screenshot(n+'-1-Start')
+    if os.environ.get('CHECK_BRIDGE')=='1' and n=='S':
+        if not find('Button','Host verified'):raise RuntimeError('Provider bridge unavailable')
+        print('BRIDGE Android acknowledged offline course host',flush=True)
     r['loginBounds']=b
     tap(b);screenshot(n+'-2-Login')
     field=find('EditText');r['fieldBounds']=field

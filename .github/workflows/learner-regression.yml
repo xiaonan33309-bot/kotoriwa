@@ -65,9 +65,21 @@ jobs:
         run: |
           npm run check
           npm run build:pages
+      - name: Test the trusted native host channel in a disposable simulator build
+        if: matrix.area == 'android' || startsWith(matrix.area, 'iphone-')
+        run: |
+          mkdir "$RUNNER_TEMP/bridge-test"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/bridge-test"
+          cd "$RUNNER_TEMP/bridge-test"
+          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
+          node qa/bridge.cjs
+          npm run build
+          ln -s "$GITHUB_WORKSPACE/evidence" evidence
       - name: Android test APK offline with resized display and soft keyboard
         if: matrix.area == 'android'
-        run: bash qa/android.sh
+        env:
+          CHECK_BRIDGE: '1'
+        run: cd "$RUNNER_TEMP/bridge-test" && bash qa/android.sh
       - name: Prepare screenshot inspection for iOS
         if: startsWith(matrix.area, 'iphone-')
         run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
@@ -75,7 +87,8 @@ jobs:
         if: startsWith(matrix.area, 'iphone-')
         env:
           PHONE_SIZE: ${{ matrix.area }}
-        run: bash qa/iphone.sh
+          CHECK_BRIDGE: '1'
+        run: cd "$RUNNER_TEMP/bridge-test" && bash qa/iphone.sh
       - name: Install browser and glyphs
         if: matrix.area == 'chromium' || matrix.area == 'webkit' || matrix.area == 'mobile'
         run: |

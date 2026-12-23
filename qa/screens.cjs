@@ -230,7 +230,7 @@ async function downloadVisibility(browser){
   {
     const issues=measurements.filter(x=>x.across.length||x.horizontal.length||x.misses.length||x.clip.length||
       x.width!==x.w||x.height!==x.h||x.lang.split('-')[0]!==x.locale);
-    if(issues.length||measurements.length!==2755)process.exitCode=1;
+    if(issues.length||measurements.length!==((show.size-1)*9+1)*10+5*9*3)process.exitCode=1;
   }
 })().catch(e=>{console.error('Harness failed',e.name);process.exitCode=1});
 
