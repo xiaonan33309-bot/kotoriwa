@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Timestamp } from 'firebase-admin/firestore';
-import { makeService, month, billingPaths } from '../access.mjs';
+import { makeService, month, billingPaths, configuredTenant } from '../access.mjs';
 import { gateway, identity } from '../gateway.mjs';
 import { Failure } from '../ippo.mjs';
 import { square } from '../square.mjs';
@@ -160,5 +160,42 @@ test('live memberships, checkout records and event IDs do not share test storage
   process.env.KOTORIWA_BILLING_MODE='sandbox';const a=billingPaths('kotoriwa-staging');
   process.env.KOTORIWA_BILLING_MODE='production';const b=billingPaths('kotoriwa-staging');
   for(const name of ['months','orders','payments']) assert.notEqual(a[name],b[name]);
+ } finally {if(old===undefined)delete process.env.KOTORIWA_BILLING_MODE;else process.env.KOTORIWA_BILLING_MODE=old}
+});
+
+test('an on-demand directory fetch sees a refund or scope change, cache hits stay cheap',async()=>{
+ for(const scenario of ['refund','scope','cached']){
+  const {order,provider,service,db}=fixture();
+  let reads=0;const doc=db.doc;
+  db.doc=path=>{const ref=doc(path);return {...ref,get:async()=>{reads++;return ref}}};
+  provider.courses=async fetched=>{
+    if(scenario!=='cached')fetched();
+    if(scenario==='refund')order.revoked=true;
+    if(scenario==='scope')order.visibleCourseIds=[200];
+    return [{id:10,parent:null}];
+  };
+  if(scenario==='cached')assert.equal((await service.catalog(who)).courses.length,1);
+  else await assert.rejects(service.catalog(who),scenario==='refund'?/DENIED/:/SYNCING/);
+  assert.equal(reads,scenario==='cached'?0:1);
+ }
+});
+test('same IPPO hostname with a new tenant cannot reuse the previous assignment or pending deletion',async()=>{
+ const {db,provider,binding,clock,c}=fixture();
+ const other=makeService(db,{...provider,tenant:'live-default'},clock);
+ await assert.rejects(other.enter(who),/REVIEW/);
+ await assert.rejects(other.results(who),/REVIEW/);
+ await assert.rejects(other.close(who,()=>{}),/REVIEW/);
+ await assert.rejects(other.changed(uid,start),/REVIEW/);
+ assert.deepEqual(c.calls,[]);
+ binding.providerTenant='live-default';
+ assert.equal((await other.results(who)).results.minutes,5);
+ const old=process.env.KOTORIWA_BILLING_MODE;
+ try{
+  process.env.KOTORIWA_BILLING_MODE='sandbox';
+  const first=configuredTenant('kotoriwa-staging','shared');
+  process.env.KOTORIWA_BILLING_MODE='production';
+  assert.notEqual(first,configuredTenant('kotoriwa-staging','shared'));
+  assert.ok(configuredTenant('kotoriwa-staging',''));
+  assert.throws(()=>configuredTenant('kotoriwa-staging','bad/site'),/CONFIG/);
  } finally {if(old===undefined)delete process.env.KOTORIWA_BILLING_MODE;else process.env.KOTORIWA_BILLING_MODE=old}
 });

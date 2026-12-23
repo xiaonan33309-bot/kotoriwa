@@ -7,7 +7,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { setTimeout as wait } from 'node:timers/promises';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { Failure, ippo } from './ippo.mjs';
-import { makeService, month, billingMode, billingPaths } from './access.mjs';
+import { makeService, month, billingMode, billingPaths, configuredTenant } from './access.mjs';
 import { burstFilter, gateway, identity } from './gateway.mjs';
 import { authenticated, square } from './square.mjs';
 import { appleBilling } from './apple.mjs';
@@ -45,9 +45,10 @@ function checkout(){
   return square(db,{mode:mode.value(),merchant:merchant.value(),location:location.value(),
     token:squareToken.value(),site:site()});
 }
+const provider=()=>({...ippo({origin:origin.value(),token:access.value()}),tenant:configuredTenant()});
 let service;
 function api() {
-  return service ??= makeService(db, ippo({ origin: origin.value(), token: access.value() }));
+  return service ??= makeService(db, provider());
 }
 const burst = burstFilter();
 let payments;
@@ -113,7 +114,7 @@ export const kotoriwa = onRequest(
         db,
         burst,
         auth: getAuth(),
-        studyOrigin: origin.value(),
+        studyOrigin: origin.value(), studyTenant:configuredTenant(),
         identity: identity({ key: webKey.value(), project: process.env.GCLOUD_PROJECT }),
         service: api(),
         checkout,
@@ -184,7 +185,7 @@ export const midnightIppo = onSchedule({
   schedule:'0 0 * * *', timeZone:'Asia/Tokyo', retryCount:3, minBackoffSeconds:90,
 },async () => {
   try {
-    const scheduler=makeService(db, ippo({origin:origin.value(),token:access.value()}), Date.now,
+    const scheduler=makeService(db, provider(), Date.now,
       async uid=>{
         try { await getAuth().deleteUser(uid); }
         catch (e) { if (e.code!=='auth/user-not-found') throw e; }

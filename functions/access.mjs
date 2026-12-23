@@ -47,6 +47,13 @@ export function billingPaths(project=process.env.GCLOUD_PROJECT) {
     ? {months:'liveMemberships',orders:'liveSquareOrders',payments:'liveSquarePayments'}
     : {months:'memberships',orders:'squareOrders',payments:'squarePayments'};
 }
+export function configuredTenant(project=process.env.GCLOUD_PROJECT, explicit=process.env.IPPO_TENANT_ID) {
+  const live=project==='kotoriwa-staging' && billingMode(project)==='production';
+  if(explicit && !/^[A-Za-z0-9_-]{1,64}$/.test(explicit)) throw new Failure('CONFIG');
+  // Separate credentials on a shared origin must not share a learner number.
+  if(live) return 'live-'+(explicit||'default');
+  return explicit ? 'site-'+explicit : null;
+}
 export function receipt(r, now, project = process.env.GCLOUD_PROJECT) {
   const mode = billingMode(project);
   if (!mode || (r?.store === 'square' ? r.mode !== mode : mode === 'production')) return null;
@@ -78,6 +85,7 @@ export function receipt(r, now, project = process.env.GCLOUD_PROJECT) {
 }
 export function makeService(db, provider, now = Date.now, removeIdentity) {
   if(!billingMode()) throw new Failure('CONFIG');
+  if (provider.tenant && !/^[a-zA-Z0-9_-]{1,72}$/.test(provider.tenant)) throw new Failure('CONFIG');
   const root=billingPaths().months+'/';
   const docs = (uid) => {
     valid(uid);
@@ -90,7 +98,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
   // Assigned learner seats are separate from orders. A fresh, authenticated
   // login renews a bounded lease. The nightly job suspends idle assignments.
   const matches = (p,who) => (!p?.seat && !who?.assigned) ||
-    (!!p?.seat && p.seat.origin === provider.origin && !!provider.origin && (!who || who.assigned === true));
+    (!!p?.seat && p.seat.origin === provider.origin && (p.seat.tenant??null)===(provider.tenant??null) && !!provider.origin && (!who || who.assigned === true));
   function access(p, r, at) {
     if (!p?.seat) return receipt(r, at);
     const start = millis(p.seat.start), end = millis(p.seat.end);
@@ -122,7 +130,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         if (!provider.origin || !Number.isSafeInteger(who.authTime) || who.authTime > now()+30000 ||
             who.authTime + 30*day <= now()) throw new Failure('AUTH');
         const start = Math.min(now(), who.authTime);
-        const seat = {origin:provider.origin, start:Timestamp.fromMillis(start), end:Timestamp.fromMillis(start+30*day)};
+        const seat = {origin:provider.origin, ...(provider.tenant ? {tenant:provider.tenant} : {}), start:Timestamp.fromMillis(start), end:Timestamp.fromMillis(start+30*day)};
         const account = old ?? {
           email, name:'Learner', nick:'Kotoriwa '+who.uid.slice(0,6), locale:'ja', registeredAt:Timestamp.fromMillis(now()), seat,
         };
@@ -219,6 +227,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       tx.set(link, {
         ...attempt,
         ...(provider.origin ? {providerOrigin:provider.origin} : {}),
+        ...(provider.tenant ? {providerTenant:provider.tenant} : {}),
         externalId,
         scope,
         claim,
@@ -280,6 +289,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         throw new Failure('SYNCING');
       const entry = {
         ...(provider.origin ? {providerOrigin:provider.origin} : {}),
+        ...(provider.tenant ? {providerTenant:provider.tenant} : {}),
         requestId: id, requestedAt: Timestamp.fromMillis(now()), authPending: true,
         providerPending: b.exists && binding.state !== 'conflict' && binding.providerStatus!=='deleted',
         ...(b.exists && !binding.learnerId && binding.state !== 'conflict' ? {
@@ -367,8 +377,26 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     return {user, row, scope:r.data()?.visibleCourseIds ?? null, end:access(user,r.data(),now())?.end};
   }
   async function catalog(who, courseId) {
-    const { row,scope,end } = await studyAccess(who);
-    const list = await provider.courses();
+    const { user,row,scope,end } = await studyAccess(who);
+    // Re-read only the entitlement after uncached provider I/O. Cached course
+    // hits and ordinary wake events do not add a second Firestore read.
+    let pendingIO=false;
+    const fetched=()=>{pendingIO=true};
+    async function confirmAccess(){
+      if(!(end>now()))throw new Failure('DENIED');
+      if(!pendingIO)return;
+      const refs=docs(who.uid);
+      if(user.seat){
+        const account=(await refs.profile.get()).data();
+        if(!account?.seat || account.blocked || account.closure || account.email!==who.email ||
+            !access(account,null,now()))throw new Failure('DENIED');
+      } else {
+        const latest=(await refs.paid.get()).data();
+        if(!(end>now())||!receipt(latest,now()))throw new Failure('DENIED');
+        if(JSON.stringify(latest.visibleCourseIds??null)!==JSON.stringify(scope))throw new Failure('SYNCING');
+      }
+    }
+    const list = await provider.courses(fetched);
     if (!(end>now())) throw new Failure('DENIED');
     // A pending change must not expose the previous set of courses.
     const matched = JSON.stringify(row?.scope ?? null) === JSON.stringify(scope);
@@ -389,10 +417,10 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       }
     }
     const courses = allowedIds ? list.filter(c=>allowedIds.has(c.id)) : list;
-    if (courseId === undefined) return {courses};
+    if (courseId === undefined) { await confirmAccess(); return {courses}; }
     if (!courses.some(c=>c.id===courseId)) throw new Failure('COURSE');
-    const detail=await provider.detail(courseId);
-    if (!(end>now())) throw new Failure('DENIED');
+    const detail=await provider.detail(courseId,fetched);
+    await confirmAccess();
     return {course:{...detail, children:detail.children.filter(i=>courses.some(c=>c.id===i))}};
   }
   async function dataConsent(who,value,acceptSharing=false) {

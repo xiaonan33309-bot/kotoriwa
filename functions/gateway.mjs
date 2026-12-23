@@ -92,7 +92,7 @@ export function learningView(value) {
   const windows=[value.assignedWindow,order,upcoming].filter(Boolean).map(({start,end})=>({start,end}));
   return {profile,authTime,consented,dataConsent,windows,...(accessState ? {accessState} : {})};
 }
-export function gateway({ db, auth, identity, service, store, checkout, studyOrigin, now = Date.now, burst = burstFilter(now) }) {
+export function gateway({ db, auth, identity, service, store, checkout, studyOrigin, studyTenant=null, now = Date.now, burst = burstFilter(now) }) {
   const principal = async (token) => {
     if (!token) throw new Failure('AUTH');
     const t = await auth.verifyIdToken(token, true).catch(err => {
@@ -110,7 +110,7 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
     // Only Firebase Admin can issue this claim. Bind a seat to one identity
     // and learning tenant. A copied claim or a changed address cannot enroll.
     if (t.kwSeat !== undefined) {
-      if (!studyOrigin || t.kwSeat?.origin !== studyOrigin || t.kwSeat.uid !== who.uid ||
+      if (!studyOrigin || t.kwSeat?.origin !== studyOrigin || (t.kwSeat?.tenant??null)!==studyTenant || t.kwSeat.uid !== who.uid ||
           t.kwSeat.email !== who.email || t.firebase?.sign_in_provider !== 'password') throw new Failure('AUTH');
       return { ...who, assigned: true };
     }

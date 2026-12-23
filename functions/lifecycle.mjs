@@ -11,6 +11,9 @@ const deferred = e => e instanceof Failure && ['UNCERTAIN','LIMIT','CONFIG'].inc
 // ownership from the current API destination.
 export function sameProvider(provider,row,profile) {
   const origin = provider.origin ?? null;
+  const tenant = provider.tenant ?? null;
+  if (profile?.seat && (profile.seat.tenant ?? null) !== tenant) return false;
+  if ((row?.providerTenant ?? profile?.seat?.tenant ?? null) !== tenant) return false;
   const seat = profile?.seat?.origin;
   if (seat && seat !== origin) return false;
   const recorded = row?.providerOrigin ?? seat ?? process.env.IPPO_LEGACY_ORIGIN ?? null;
@@ -109,7 +112,7 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
   }
 
   async function reconcile(start) {
-    const marker = db.doc('ippoJobs/audit'+(provider.origin ? '-'+new URL(provider.origin).hostname : ''));
+    const marker = db.doc('ippoJobs/audit'+(provider.origin ? '-'+new URL(provider.origin).hostname+(provider.tenant?':'+provider.tenant:'') : ''));
     const last = (await marker.get()).data()?.checkedAt?.toMillis();
     const since = (last ?? start - day) - 300000;
     let cursor;
@@ -141,10 +144,10 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
   async function midnight() {
     const start = now();
     // Bootstrap pre-v2 bindings once. Subsequent days only touch due accounts and changes.
-    const marker = db.doc('ippoJobs/bootstrap');
+    const marker = db.doc('ippoJobs/bootstrap'+(provider.tenant?':'+provider.tenant:''));
     if (!(await marker.get()).exists) {
       for (const entry of (await links().where('state','==','enabled').get()).docs) {
-        if (!Object.hasOwn(entry.data(),'nextAt'))
+        if (sameProvider(provider,entry.data()) && !Object.hasOwn(entry.data(),'nextAt'))
           await entry.ref.update({nextAt:stamp(start)}, {lastUpdateTime:entry.updateTime});
       }
       await marker.set({at:stamp(start)});

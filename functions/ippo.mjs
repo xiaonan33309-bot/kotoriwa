@@ -49,9 +49,10 @@ export function mailLanguage(v) {
 export function ippo({ origin, token, request = fetch, now = Date.now }) {
   const root = new URL(origin);
   const cache = new Map();
-  async function readCached(key, load) {
+  async function readCached(key, load, fetched) {
     const item = cache.get(key);
     if (item && now() < item.until) return item.value;
+    fetched?.();
     const value = await load();
     if (cache.size >= 96) cache.delete(cache.keys().next().value);
     cache.set(key,{value,until:now()+900000});
@@ -145,20 +146,20 @@ export function ippo({ origin, token, request = fetch, now = Date.now }) {
       url.searchParams.set('ticket', data.ticket);
       return { href: url.href, expiresAt, studyOrigin: origin };
     },
-    async courses() {
+    async courses(fetched) {
       return readCached('list',async()=>{
         const { courses } = await call('/api/courses');
         ensure(Array.isArray(courses));
         return courses.map(course);
-      });
+      },fetched);
     },
-    async detail(id) {
+    async detail(id,fetched) {
       if (!positive(id)) throw new Failure('ACTION');
       return readCached(id,async()=>{
         const r = await call('/api/courses/' + id);
         ensure(r.course_id === id && ids(r.child_course_ids) && Array.isArray(r.lessons));
         return { ...course(r), children: r.child_course_ids, lessons: r.lessons.map(lessons) };
-      });
+      },fetched);
     },
     async setCourses(id, visible) {
       if (visible !== null && !(ids(visible) && visible.length)) throw new Failure('ACTION');
