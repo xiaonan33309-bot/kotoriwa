@@ -7,7 +7,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { setTimeout as wait } from 'node:timers/promises';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { Failure, ippo } from './ippo.mjs';
-import { makeService, month, billingMode } from './access.mjs';
+import { makeService, month, billingMode, billingPaths } from './access.mjs';
 import { burstFilter, gateway, identity } from './gateway.mjs';
 import { authenticated, square } from './square.mjs';
 import { appleBilling } from './apple.mjs';
@@ -158,7 +158,7 @@ export const syncIppo = onDocumentWritten(
   {
     ...common,
     serviceAccount: syncAccount,
-    document: 'memberships/{uid}/months/{period}',
+    document: billingPaths().months+'/{uid}/months/{period}',
     retry: false,
     secrets: [access],
   },

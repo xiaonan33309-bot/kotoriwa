@@ -97,6 +97,10 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     private let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     private let deviceSession = DeviceSession()
     private weak var study: StudyController?
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let retry = UIButton(type: .system)
+    private var startup: Timer?
+    private var clientReady = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -121,12 +125,64 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         webView.addGestureRecognizer(edge)
         NotificationCenter.default.addObserver(self, selector: #selector(resume),
             name: UIApplication.didBecomeActiveNotification, object: nil)
+        spinner.hidesWhenStopped = true
+        let titles = ["zh":"重新加载","ja":"再読み込み","vi":"Tải lại","ko":"다시 로드","bn":"আবার লোড করুন",
+                      "th":"โหลดอีกครั้ง","es":"Volver a cargar","de":"Neu laden","en":"Reload"]
+        let locale = Locale.preferredLanguages.compactMap { $0.split(separator: "-").first.map(String.init) }
+            .first { titles[$0] != nil } ?? "en"
+        retry.setTitle(titles[locale], for: .normal)
+        retry.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
+        retry.addTarget(self, action: #selector(loadClient), for: .touchUpInside)
+        for item in [spinner as UIView, retry as UIView] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(item)
+            NSLayoutConstraint.activate([
+                item.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
+                item.centerYAnchor.constraint(equalTo: guide.centerYAnchor),
+                item.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
+                item.widthAnchor.constraint(greaterThanOrEqualToConstant: 100)
+            ])
+        }
         loadClient()
     }
 
-    private func loadClient() {
+    private func failedStartup() {
+        guard !clientReady else { return }
+        startup?.invalidate()
+        spinner.stopAnimating()
+        retry.isHidden = false
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        webView.evaluateJavaScript("!!document.querySelector('.screen[data-p]')") { [weak self] result, _ in
+            guard let self = self else { return }
+            guard result as? Bool == true else { self.failedStartup(); return }
+            self.clientReady = true
+            self.startup?.invalidate()
+            self.spinner.stopAnimating()
+            self.retry.isHidden = true
+            self.webView.setNeedsLayout()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { failedStartup() }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { failedStartup() }
+    }
+
+    @objc private func loadClient() {
+        clientReady = false
+        startup?.invalidate()
+        retry.isHidden = true
+        spinner.startAnimating()
+        startup = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+            self?.failedStartup()
+        }
         guard let page = Bundle.main.url(forResource: "client", withExtension: "html") else {
-            assertionFailure("Missing bundled learner resource")
+            failedStartup()
             return
         }
         deviceSession.providerHost = nil

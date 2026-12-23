@@ -39,6 +39,14 @@ export function billingMode(project = process.env.GCLOUD_PROJECT) {
   if (!project || project === 'kotoriwa-staging' || project.startsWith('demo-')) return 'sandbox';
   return null;
 }
+// On the shared project, isolate all live month rows, payment IDs and
+// checkout keys from sandbox data without overwriting any previous order.
+export function billingPaths(project=process.env.GCLOUD_PROJECT) {
+  const live=project==='kotoriwa-staging' && billingMode(project)==='production';
+  return live
+    ? {months:'liveMemberships',orders:'liveSquareOrders',payments:'liveSquarePayments'}
+    : {months:'memberships',orders:'squareOrders',payments:'squarePayments'};
+}
 export function receipt(r, now, project = process.env.GCLOUD_PROJECT) {
   const mode = billingMode(project);
   if (!mode || (r?.store === 'square' ? r.mode !== mode : mode === 'production')) return null;
@@ -69,12 +77,14 @@ export function receipt(r, now, project = process.env.GCLOUD_PROJECT) {
   };
 }
 export function makeService(db, provider, now = Date.now, removeIdentity) {
+  if(!billingMode()) throw new Failure('CONFIG');
+  const root=billingPaths().months+'/';
   const docs = (uid) => {
     valid(uid);
     return {
       profile: db.doc('profiles/' + uid),
       link: db.doc('ippoBindings/' + uid),
-      paid: db.doc('memberships/' + uid + '/months/' + month(now())),
+      paid: db.doc(root + uid + '/months/' + month(now())),
     };
   };
   // Assigned learner seats are separate from orders. A fresh, authenticated
@@ -132,7 +142,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       // An unpaid order is a display hint only. It must never grant access.
       const nextPeriod = month(next);
       const nextRow = old?.nextPeriod === nextPeriod || old?.pendingNext === nextPeriod
-        ? (await tx.get(db.doc('memberships/' + who.uid + '/months/' + nextPeriod))).data()
+        ? (await tx.get(db.doc(root + who.uid + '/months/' + nextPeriod))).data()
         : null;
       const upcoming = receipt(nextRow, next);
       const record = old ?? {
@@ -148,6 +158,9 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         profile: { name: record.name, nick: record.nick, email },
         order,
         upcoming,
+        ...((b.data()?.state==='review' || nextRow?.state==='review') ? {
+          reviewPeriods:[b.data()?.state==='review'?paid.id:null,nextRow?.state==='review'?nextPeriod:null].filter(Boolean)
+        } : {}),
         ...(b.data()?.state==='squarePending' ? {pendingPeriod:paid.id} :
             nextRow?.state==='squarePending' ? {pendingPeriod:nextPeriod} : {}),
         accessState: order ? 'active' : upcoming ? 'future' :
@@ -160,7 +173,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     });
   }
   // The external ID survives timeouts. Never attach a provider identity by email.
-  async function binding(uid, who, acceptSharing = false, ticket = true) {
+  async function binding(uid, who, acceptSharing = false, ticket = true, courseId) {
     const { profile, link, paid } = docs(uid);
     const claim = randomUUID();
     const plan = await db.runTransaction(async (tx) => {
@@ -180,6 +193,10 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       // deliveries never issue tickets or consume a learner's window.
       const attempt = who && ticket ? { lastAttempt: Timestamp.fromMillis(now()) } : {};
       if (current?.state === 'enabled' && current.email === p.email) {
+        if (who && ticket && !current.pending &&
+            JSON.stringify(current.scope ?? null)===JSON.stringify(b.data()?.visibleCourseIds ?? null) &&
+            current.scope!=null && Array.isArray(current.visible) && courseId!==undefined &&
+            !current.visible.includes(courseId)) throw new Failure('COURSE');
         if (who && ticket && millis(current.lastAttempt) + 10000 > now()) throw new Failure('LIMIT');
         if (who && ticket) tx.update(link, attempt);
         return { id: current.learnerId, needsSync: current.providerStatus==='suspended' ||
@@ -296,7 +313,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     if (courseId !== undefined && (!Number.isSafeInteger(courseId) || courseId < 1))
       throw new Failure('ACTION');
     const uid = who.uid;
-    const { id, created, period } = await binding(uid, who, acceptSharing);
+    const { id, created, period } = await binding(uid, who, acceptSharing, true, courseId);
     const { profile, paid, link } = docs(uid);
     if (period !== paid.id) throw new Failure('DENIED');
     async function check(final = false) {
@@ -305,9 +322,14 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       if (paid.id !== month(now()) || !sameProvider(provider,c.data(),a.data()) || c.data()?.learnerId !== id || c.data()?.state !== 'enabled' ||
           c.data()?.pending || c.data()?.providerStatus==='suspended')
         throw new Failure('DENIED');
+      const scope=b.data()?.visibleCourseIds ?? null;
+      const bound=c.data();
+      if(bound.email!==who.email || JSON.stringify(bound.scope??null)!==JSON.stringify(scope) ||
+          (scope!==null && !Array.isArray(bound.visible))) throw new Failure('SYNCING');
+      if(scope!==null && courseId!==undefined && !bound.visible.includes(courseId)) throw new Failure('COURSE');
       const current = access(a.data(), b.data(), now());
       if (final && !a.data().seat && a.data().nextPeriod === month(current.end)) {
-        const future = await db.doc('memberships/' + uid + '/months/' + month(current.end)).get();
+        const future = await db.doc(root + uid + '/months/' + month(current.end)).get();
         const follow = receipt(future.data(), current.end);
         // Never extend the viewer across a change in course scope.
         if (follow && follow.start === current.end &&
@@ -324,20 +346,30 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     if (until <= now() || ticket.expiresAt <= now() + 1000) throw new Failure('EXPIRED');
     return { ...ticket, until };
   }
-  async function studyAccess(who, allowRevocation=false) {
+  async function studyAccess(who, allowRevocation=false, recover=true) {
     const {profile, paid, link} = docs(who.uid);
     const [p,r,b] = await db.getAll(profile, paid, link);
     const user=p.data(), row=b.data();
-    if (row && !sameProvider(provider,row,user)) throw new Failure('REVIEW');
+    if (row && (!sameProvider(provider,row,user) || row.email!==who.email)) throw new Failure('REVIEW');
+    // A bounded seat can be renewed by signing in after an idle suspension.
+    // Only recover automatic holds. Provider-side manual holds stay in review.
+    if (recover && !allowRevocation && user?.seat && who.assigned && row?.state==='enabled' && row.learnerId &&
+        row.providerStatus==='suspended' && !row.pending && user?.sharingAt &&
+        !user.blocked && !user.closure && matches(user,who) && user.email===who.email &&
+        paid.id===month(now()) && access(user,r.data(),now())){
+      await sync(who.uid);
+      return studyAccess(who,false,false);
+    }
     if (!user || user.blocked || user.closure || user.email!==who.email || !matches(user,who) ||
       (!allowRevocation && (!access(user,r.data(),now()) || paid.id!==month(now()) ||
         (row && (row.state!=='enabled'||row.pending||row.providerStatus==='suspended')))))
       throw new Failure('DENIED');
-    return {user, row, scope:r.data()?.visibleCourseIds ?? null};
+    return {user, row, scope:r.data()?.visibleCourseIds ?? null, end:access(user,r.data(),now())?.end};
   }
   async function catalog(who, courseId) {
-    const { row,scope } = await studyAccess(who);
+    const { row,scope,end } = await studyAccess(who);
     const list = await provider.courses();
+    if (!(end>now())) throw new Failure('DENIED');
     // A pending change must not expose the previous set of courses.
     const matched = JSON.stringify(row?.scope ?? null) === JSON.stringify(scope);
     if (row && !matched) throw new Failure('SYNCING');
@@ -360,6 +392,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     if (courseId === undefined) return {courses};
     if (!courses.some(c=>c.id===courseId)) throw new Failure('COURSE');
     const detail=await provider.detail(courseId);
+    if (!(end>now())) throw new Failure('DENIED');
     return {course:{...detail, children:detail.children.filter(i=>courses.some(c=>c.id===i))}};
   }
   async function dataConsent(who,value,acceptSharing=false) {
@@ -379,7 +412,27 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
   async function results(who) {
     const {row,user}=await studyAccess(who);
     if(!row?.learnerId || !user.dataConsent) throw new Failure('CONSENT');
-    return {results:await provider.results(row.learnerId)};
+    const previous=millis(user.dataConsentAt);
+    let report;
+    try { report=await provider.results(row.learnerId); }
+    catch (err) {
+      if (err instanceof Failure && err.message==='CONSENT') {
+        // The provider stopped sharing. Do not overwrite a newer user choice.
+        const refs=docs(who.uid);
+        await db.runTransaction(async tx=>{
+          const [p,b]=await tx.getAll(refs.profile,refs.link);
+          if(p.data()?.dataConsent && p.data().email===who.email && b.data()?.learnerId===row.learnerId &&
+             b.data().email===who.email && sameProvider(provider,b.data(),p.data()) &&
+             Object.is(previous,millis(p.data().dataConsentAt)))
+            tx.update(refs.profile,{dataConsent:false,dataConsentAt:Timestamp.fromMillis(now())});
+        });
+      }
+      throw err;
+    }
+    const latest=await studyAccess(who,false,false);
+    if (!latest.user.dataConsent || !Object.is(previous,millis(latest.user.dataConsentAt)) || latest.row?.learnerId!==row.learnerId)
+      throw new Failure('CONSENT');
+    return {results:report};
   }
   return { profile, provision, enter, close, catalog, dataConsent, results, changed, midnight };
 }

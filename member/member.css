@@ -51,7 +51,7 @@ form[data-screen="account"]>.tag{overflow-wrap:anywhere}
   form p{margin:9px 0}
   nav{margin:14px 0}
 }
-@media(max-height:395px) and (orientation:landscape){
+@media(max-height:460px) and (orientation:landscape){
   header{padding-block:4px}
   form{padding:12px}
   form[data-screen="register"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px}
@@ -63,7 +63,7 @@ nav a:not([hidden]){display:flex;justify-content:center;align-items:center}
 form label:has(input[type=checkbox]){padding-block:4px}
 
 #panel>[data-action=refresh]:first-child{margin:0 0 12px;color:white;background:#222320;border-color:#222320}
-@media(max-height:395px) and (min-width:500px) {
+@media(max-height:460px) and (min-width:500px) {
   header,main{width:min(100% - 24px,770px)}
   form[data-screen="register"]{grid-template-columns:repeat(3,minmax(0,1fr));align-items:center}
   form[data-screen="register"] label:first-of-type{grid-column:auto}

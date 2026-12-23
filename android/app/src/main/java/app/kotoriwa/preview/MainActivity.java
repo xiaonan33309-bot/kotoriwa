@@ -255,7 +255,7 @@ public final class MainActivity extends Activity {
         sheet.setContentView(area);
         sheet.setOnDismissListener(d -> {
             if (attachment != null) { attachment.onReceiveValue(null); attachment = null; }
-            client.removeCallbacks(expire);
+            study.removeCallbacks(expire);
             study.stopLoading();
             area.removeView(study);
             study.clearHistory();
@@ -269,9 +269,9 @@ public final class MainActivity extends Activity {
         sheet.show();
         if (Build.VERSION.SDK_INT >= 33) {
             sheet.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, () -> studyBack(sheet, study, end));
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> studyBack(sheet, study, end));
         }
-        client.postDelayed(expire, Math.max(1L, end - System.currentTimeMillis()));
+        study.postDelayed(expire, Math.max(1L, end - System.currentTimeMillis()));
         CookieManager.getInstance().removeAllCookies(ignored -> {
             if (viewer == sheet && System.currentTimeMillis() < end) study.loadUrl(uri.toString());
         });

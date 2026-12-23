@@ -28,6 +28,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 history.replaceState(null,'','/');
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const legal={ja:'特定商取引法に基づく表記',zh:'日本《特定商取引法》公示（日文）',en:'Commercial disclosures (Japanese)',ko:'특정상거래법에 따른 표시 (일본어)',vi:'Thông tin giao dịch theo luật Nhật Bản (tiếng Nhật)',bn:'জাপানের বাণিজ্যিক তথ্য (জাপানি)',th:'ข้อมูลตามกฎหมายการค้าญี่ปุ่น (ภาษาญี่ปุ่น)',es:'Información comercial (en japonés)',de:'Gesetzliche Anbieterangaben (Japanisch)'};
 const automatic={ja:'自動',zh:'自动',en:'Auto',ko:'자동',vi:'Tự động',bn:'স্বয়ংক্রিয়',th:'อัตโนมัติ',es:'Automático',de:'Automatisch'};
 picker.add(new Option(automatic[locale],''));
 for(const [code,row] of Object.entries(languages)) picker.add(new Option(row.split('|')[0],code));
@@ -81,7 +82,8 @@ function months(){
     const period=day(m,1).slice(0,7);
     const paid=[user?.order,user?.upcoming].find(x=>x?.period===period);
     const start=paid?new Date(paid.start+32400000).toISOString().slice(0,10):day(m,i?1:d.getUTCDate());
-    return {period,pending:!paid&&expected===period,yen:paid?.yen,paid:!!paid,dates:start+' – '+day(m+1,0)+' JST',i};
+    const review=user?.reviewPeriods?.includes(period)||(i===0&&user?.accessState==='review'&&!user?.reviewPeriods?.length);
+    return {period,pending:!paid&&(review||expected===period),yen:paid?.yen,paid:!!paid,dates:start+' – '+day(m+1,0)+' JST',i};
   });
 }
 function card(m,review=false){
@@ -92,12 +94,8 @@ function render(view){
   links=portal[locale].split('|');
   $('open').textContent=links[6];
   picker.options[0].text=automatic[locale];
-  const beta=/Android/i.test(navigator.userAgent)&&location.hostname==='kotoriwa-staging.web.app';
-  const download=$('download');
-  download.hidden=!beta;
-  download.textContent=beta?links[7]:'';
-  if(beta)download.href='https://github.com/xiaonan33309-bot/kotoriwa/releases/download/android-1.0-5/Kotoriwa-Android-1.0-5.apk';
-  else download.removeAttribute('href');
+  // The app link works on both platforms. Test APKs are never advertised by the portal.
+  document.querySelector('footer a[href="/terms.html"]').textContent=legal[locale];
   t=languages[locale].split('|');
   document.documentElement.lang=locale;
   document.title='Kotoriwa · '+t[1];
@@ -130,19 +128,20 @@ function render(view){
       (expected?'':button(20,'refresh'))+button(13,'logout');
   if(view==='review') 
     form.innerHTML=head(18)+'<p>'+esc(user.profile.email)+'</p>'+card(chosen,true)+'<p>'+t[17]+'</p>'+
-      '<p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">特定商取引法に基づく表記</a>'+agree(23)+submit(19)+button(10,'account');
+      '<p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">'+legal[locale]+'</a>'+agree(23)+submit(19)+button(10,'account');
 }
 async function refresh(manual=false){
   const probe=expected||user?.pendingPeriod;
   const period=months().some(m=>m.period===probe)?probe:undefined;
   user=await api('profile',period?{reconcile:period}:{});
   const active=!!period && months().some(m=>m.period===period&&m.paid);
-  if(probe && (active||!period||(manual&&user.checkoutState==='open')||user.checkoutState==='cancelled'||user.checkoutState==='empty')){
+  if(probe && (active||!period||(manual&&user.checkoutState==='open')||['cancelled','refunded','empty'].includes(user.checkoutState))){
     expected=undefined;stored('sessionStorage','period',null);
   }
+  if(period && !active && ['checking','review'].includes(user.checkoutState))expected=period;
   if((!probe||!expected)&&user.pendingPeriod&&probe!==user.pendingPeriod)expected=user.pendingPeriod;
   render('account');
-  if(probe)status.textContent=active?t[16]:user.checkoutState==='cancelled'?links[9]:!expected?'':t[21];
+  if(probe)status.textContent=active?t[16]:user.checkoutState==='cancelled'?links[9]:user.checkoutState==='refunded'?links[4]:!expected?'':t[21];
 }
 async function run(fn){
   if(busy)return;
@@ -151,7 +150,15 @@ async function run(fn){
   catch(e){
     const verify=screen==='verify';
     if(['DENIED','REGISTER'].includes(e.message)||(!verify&&e.message==='AUTH'))reset();
-    if(['PENDING','ALREADY','PERIOD'].includes(e.message))render('account');
+    if(screen==='review' && ['PENDING','ALREADY','PERIOD'].includes(e.message)){
+      expected=chosen.period;
+      stored('sessionStorage','period',expected);
+      try { await refresh();return; }
+      catch(err) {
+        if(['AUTH','DENIED','REGISTER'].includes(err.message)){reset();status.textContent=t[24];return}
+        render('account');status.textContent=t[21];return;
+      }
+    }
     status.textContent=t[({REGISTER:24,AUTH:verify?26:24,LINK:26,LIMIT:27,PENDING:21,ALREADY:21,PERIOD:20})[e.message]??22];
   }finally{busy=false;picker.disabled=false;form.inert=false;}
 }
@@ -179,6 +186,12 @@ form.onsubmit=e=>{
   run(async()=>{
     if(screen==='login'||screen==='register'){
       const email=values.email.trim().toLowerCase();
+      if(screen==='register'&&(!values.name?.trim()||!values.nick?.trim())){
+        const invalid=form.elements.namedItem(!values.name?.trim()?'name':'nick');
+        invalid.value='';status.textContent=t[22];
+        requestAnimationFrame(()=>invalid.focus());
+        return;
+      }
       await api('send',{email,locale:locale==='zh'?'zh-CN':locale});
       details={email,name:values.name?.trim(),nick:values.nick?.trim(),register:screen==='register',locale};
       render('verify');
@@ -186,13 +199,13 @@ form.onsubmit=e=>{
       const result=await api('verify',{...details,code:readCode(values.link)});
       token=result.idToken;
       stored('sessionStorage','session',token);
-      user={profile:result.profile,order:result.order,upcoming:result.upcoming,pendingPeriod:result.pendingPeriod};
+      user={profile:result.profile,order:result.order,upcoming:result.upcoming,pendingPeriod:result.pendingPeriod,accessState:result.accessState,reviewPeriods:result.reviewPeriods};
       expected=result.pendingPeriod;
       stored('sessionStorage','period',null);
       details=undefined;
       render('account');
     }else if(screen==='review'){
-      if(!months().some(m=>m.dates===chosen.dates && m.period===chosen.period && !m.paid))return refresh();
+      if(!months().some(m=>m.dates===chosen.dates && m.period===chosen.period && !m.paid && !m.pending))return refresh();
       const result=await api('squareCheckout',{period:chosen.period,accept:values.consent==='on'});
       const u=new URL(result.url);
       if(u.protocol!=='https:'||u.port||u.username||u.password||

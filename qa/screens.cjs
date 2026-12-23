@@ -195,7 +195,7 @@ function output(){
 async function downloadVisibility(browser){
   // Simulate both origins with local response bodies. No external navigation or downloads.
   const staged='kotoriwa-staging.web.app';
-  for(const [host,platform,allowed] of [[staged,'Android',true],[staged,'iPhone',false],['demo.web.app','Android',false],['demo.web.app','iPhone',false]]){
+  for(const [host,platform,allowed] of [[staged,'Android',false],[staged,'iPhone',false],['demo.web.app','Android',false],['demo.web.app','iPhone',false]]){
     const p=await browser.newPage({...device,userAgent:'Mozilla/5.0 ('+platform+')'});
     try{
       p.setDefaultTimeout(4000);

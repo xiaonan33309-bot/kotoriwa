@@ -55,7 +55,10 @@ async function checkActivation(){
   if(busy||!activationAt||Date.now()<activationAt)return;
   activationAt=0;busy=true;
   try{snapshot(await api('profile'))}
-  catch(e){if(e.message==='AUTH')clear('S02');else message(T('retrylater'))}
+  catch(e){
+    if(e.message==='AUTH')clear('S02');
+    else if(!guard()){accessState='inactive';render();message(T('unavailable'))}
+  }
   finally{busy=false}
 }
 const active=()=>!!token && Date.now()<until && Date.now()<deadline;
@@ -184,13 +187,16 @@ function snapshot(r){
   // Legacy test gateway compatibility. Only consume start/end, never cache the response.
   const windows=r.windows??[r.order,r.upcoming];
   until=activationAt=0;accessState=r.accessState||'inactive';
+  let futureEnd=0;
   for(const w of windows){
-    if(w?.start>now&&w.end>w.start&&(!activationAt||w.start<activationAt))activationAt=w.start;
+    if(Number.isFinite(w?.start)&&Number.isFinite(w.end)&&w.start>now&&w.end>w.start&&(!activationAt||w.start<activationAt)){
+      activationAt=w.start;futureEnd=w.end;
+    }
     if(Number.isFinite(w?.start)&&Number.isFinite(w.end)&&w.start<=(until||now)&&w.end>now)until=Math.max(until,w.end);
   }
   if(until)activationAt=0;
   if(activationAt)accessState='future';
-  deadline=Math.min(r.authTime+30*86400000,until||now+86400000);
+  deadline=Math.min(r.authTime+30*86400000,until||futureEnd||now+86400000);
   remember();
   if(!guard())go(home(),{},true);
 }
@@ -362,7 +368,7 @@ host.addEventListener('click',async e=>{
 });
 host.addEventListener('keydown',e=>{
   if(e.key!=='Enter'||e.isComposing||e.repeat||busy)return;
-  if(current.page==='A07'){
+  if(current.page==='A07'&&['email','password'].includes(e.target.name)){
     e.preventDefault();
     if(e.target.name==='email')host.querySelector('[name=password]').focus();
     else if(e.target.name==='password')host.querySelector('[data-go=passwordSignIn]').click();

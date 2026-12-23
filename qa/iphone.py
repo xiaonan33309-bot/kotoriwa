@@ -121,6 +121,7 @@ def begin():
     return first
 def verify():
     first=begin()
+    print('NATIVE cold-start', k, 'PASS' if first.get('page')=='A01' else 'UNRESOLVED',flush=True)
     if first.get('page')!='A01' and time.monotonic()-started<1050:
         report['firstAttempt']=report.get('timings',{}).copy()
         event('checking warm launch after an unresolved cold start')
@@ -129,6 +130,7 @@ def verify():
             if re.fullmatch(r'diag-[A-Za-z0-9-]+|kw-action|kw-1-Start.json',f.name):f.unlink(missing_ok=True)
         snapshots.discard('1-Start')
         first=begin()
+        print('NATIVE warm-start',k,'PASS' if first.get('page')=='A01' else 'UNRESOLVED',flush=True)
         if k=='L':photo('1-Warm')
     if first.get('page')!='A01':return False
     if os.environ.get('CHECK_BRIDGE')=='1':

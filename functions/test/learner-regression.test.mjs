@@ -247,7 +247,7 @@ test('assigned accounts require a verified, scoped identity and cannot create bi
     firebase:{sign_in_provider:provider},kwSeat:claim});
   const auth={verifyIdToken:async(t,check)=>{
     assert.equal(check,true);
-    if(blocked||t!=='fixture')throw Error('revoked');
+    if(blocked||t!=='fixture')throw Object.assign(Error('revoked'),{code:'auth/id-token-revoked'});
     return active();
   }};
   const service=makeService(db,{origin:studyOrigin,

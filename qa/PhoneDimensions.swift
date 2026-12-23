@@ -82,7 +82,8 @@ private final class PhoneDimensions: NSObject {
                 let needsTime: Bool
                 switch cmd {
                 case "1-Start":
-                    needsTime = page != "A01" || !(rec["login"] is [Any])
+                    needsTime = page != "A01" || !(rec["login"] is [Any]) ||
+                        (rec["bridge"] as? String) == "connected" || (rec["bridge"] as? String) == "waiting"
                     if !needsTime { PhoneDimensions.mark("login-visible") }
                 case "2-Login": needsTime = page != "A02"
                 case "3-Keyboard","6-LandscapeKey": needsTime = runner.keyboard.height == 0

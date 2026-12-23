@@ -88,6 +88,11 @@ jobs:
         run: |
           node qa/link-keyboard.cjs ${{ matrix.area }}
           node qa/screens.cjs ${{ matrix.area }}
+      - name: Check registration, return from checkout and late activation
+        if: matrix.area == 'chromium' || matrix.area == 'webkit'
+        run: |
+          node qa/portal-exceptions.cjs ${{ matrix.area }}
+          node qa/reader-audit.cjs ${{ matrix.area }}
       - name: App and portal contract observations
         if: matrix.area == 'mobile'
         run: |

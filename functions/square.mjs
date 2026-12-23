@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { Failure } from './ippo.mjs';
-import { month, nextMonth, billingMode } from './access.mjs';
+import { month, nextMonth, billingMode, billingPaths } from './access.mjs';
 
 export function authenticated(raw, header, key, url) {
   if (!key || !url || typeof header !== 'string' || !Buffer.isBuffer(raw)) return false;
@@ -33,10 +33,11 @@ export function square(db, cfg, now=Date.now, request=fetch) {
     if (!res.ok) throw new Failure('UNAVAILABLE');
     return res.json();
   }
-  const slot=(uid,period)=>db.doc('memberships/'+uid+'/months/'+period);
+  const paths=billingPaths();
+  const slot=(uid,period)=>db.doc(paths.months+'/'+uid+'/months/'+period);
   const account=uid=>db.doc('profiles/'+uid);
-  const order=id=>db.doc('squareOrders/'+id);
-  const event=id=>db.doc('squarePayments/'+id);
+  const order=id=>db.doc(paths.orders+'/'+id);
+  const event=id=>db.doc(paths.payments+'/'+id);
   async function prepare(who,period) {
     const t=now(), uid=who.uid;
     if (![month(t),nextMonth(t)].includes(period)) throw new Failure('PERIOD');
@@ -55,7 +56,7 @@ export function square(db, cfg, now=Date.now, request=fetch) {
         if (!idOK(refId)) throw new Failure('REVIEW');
         const at=r.paidAt ?? r.startedAt ?? Timestamp.fromMillis(t);
         const path=period+'.'+String(at.toMillis()).padStart(13,'0')+'.'+refId;
-        tx.set(db.doc('memberships/'+uid+'/history/'+path),{
+        tx.set(db.doc(paths.months+'/'+uid+'/history/'+path),{
           period,orderId:refId,state:r.state,amountJPY:r.amountJPY??1000,paidAt:at
         });
         tx.update(account(uid),{hasOrderHistory:true});
@@ -99,9 +100,9 @@ export function square(db, cfg, now=Date.now, request=fetch) {
     });
     if (!r) return 'empty';
     if (r.mode!==mode) return 'review';
-    if (r.state==='cancelled') return 'cancelled';
+    if (['cancelled','review','refunded'].includes(r.state)) return r.state;
     if (r.state==='paid' && idOK(r.orderId)) return settle(r.orderId);
-    if (r.state!=='squarePending') return;
+    if (r.state!=='squarePending') return 'review';
     // A create may have timed out before the order mapping was persisted.
     // Retry only with the existing server-generated idempotency key.
     if (!idOK(r.squareOrder)) return r.key && !r.url ? 'open' : 'review';

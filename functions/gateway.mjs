@@ -1,4 +1,5 @@
 import { Failure, mailbox } from './ippo.mjs';
+import { billingPaths } from './access.mjs';
 import { Timestamp } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
 
@@ -25,7 +26,8 @@ export function identity({ key, project, request = fetch }) {
       },
       body: refresh ? new URLSearchParams(data) : JSON.stringify(data),
     });
-    if (!result.ok) throw new Failure(result.status === 429 ? 'LIMIT' : 'AUTH');
+    if (!result.ok) throw new Failure(result.status===429?'LIMIT':
+      result.status===408 || result.status>=500 ? 'UNAVAILABLE' : 'AUTH');
     return result.json();
   }
   return {
@@ -93,7 +95,11 @@ export function learningView(value) {
 export function gateway({ db, auth, identity, service, store, checkout, studyOrigin, now = Date.now, burst = burstFilter(now) }) {
   const principal = async (token) => {
     if (!token) throw new Failure('AUTH');
-    const t = await auth.verifyIdToken(token, true).catch(() => null);
+    const t = await auth.verifyIdToken(token, true).catch(err => {
+      if(['auth/argument-error','auth/invalid-id-token','auth/id-token-expired','auth/id-token-revoked',
+          'auth/user-disabled','auth/user-not-found','auth/invalid-argument'].includes(err?.code)) return null;
+      throw new Failure('UNAVAILABLE');
+    });
     if (
       !t?.uid || !t.email || t.auth_time * 1000 > now() + 30000 ||
       !Number.isFinite(t.auth_time) ||
@@ -186,7 +192,7 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
       const profile=(await db.doc('profiles/'+who.uid).get()).data();
       if(!profile||profile.blocked||profile.closure||profile.email!==who.email)throw new Failure('DENIED');
       if(data.before!==undefined && (typeof data.before!=='string'||!/^\d{4}-(0[1-9]|1[0-2])(?:\.\d{13}\.[A-Za-z0-9_-]{1,128})?$/.test(data.before)))throw new Failure('ACTION');
-      const prefix='memberships/'+who.uid+'/';
+      const prefix=billingPaths().months+'/'+who.uid+'/';
       let q=db.collection(prefix+'months').orderBy('__name__','desc');
       if(data.before)q=q.startAfter(data.before.slice(0,7));
       const rows=await q.limit(13).get();
