@@ -1,4 +1,4 @@
-name: Japan iPhone 6.9 inch store screenshots
+name: Check Japan course screenshots after WKWebView finishes rendering
 on:
   push:
     branches: ['qa/store-ja-build6']

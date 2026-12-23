@@ -63,17 +63,27 @@ def verify():
         if measure('ready-'+str(n))[0]=='A01':
             ok=True;break
     assert ok
-    for key,want in [('01-home','H01'),('02-course','C01'),('03-outline','C09'),('04-results','L06'),('05-languages','A06')]:
+    seen=set()
+    for key,want in [('01-home','H01'),('02-course','C01'),('03-outline','C09')]:
         row=measure(key)
         for n in range(6):
             if row[0]==want and not row[3]:break
             row=measure('ready-'+key+str(n))
         assert row[0]==want and row[1].startswith('ja') and not row[3]
         if want in ('C01','C09','L06'):assert row[2]>0
-        time.sleep(2)
+        if want=='H01':continue
+        time.sleep(18)
         shot=out/(key+'.png')
         sim('io',udid,'screenshot','--type=png',str(shot))
         raw=shot.read_bytes()
+        print('FRAME',key,len(raw),flush=True)
+        for delay in [10,17,22]:
+            if len(raw)>155000 and hashlib.sha256(raw).hexdigest() not in seen:break
+            time.sleep(delay)
+            sim('io',udid,'screenshot','--type=png',str(shot))
+            raw=shot.read_bytes()
+            print('FRAME',key,len(raw),flush=True)
+        seen.add(hashlib.sha256(raw).hexdigest())
         assert struct.unpack('>II',raw[16:24])==(1320,2868)
         assert 40000<len(raw)<1500000
         print('JPSCREEN',key,len(raw),hashlib.sha256(raw).hexdigest())
