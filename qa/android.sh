@@ -36,7 +36,7 @@ adb shell settings put global animator_duration_scale 0
 sleep 22
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb install "$out"
-adb shell am start -W -n app.kotoriwa.learner.beta/app.kotoriwa.preview.MainActivity
+# Start this fixture only after the first display configuration is applied.
 sleep 7
 pkg=app.kotoriwa.learner.beta
 main="$pkg/app.kotoriwa.preview.MainActivity"

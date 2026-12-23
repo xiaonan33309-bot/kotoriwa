@@ -1,4 +1,4 @@
-name: Android session restart with settled form navigation
+name: Android cold launch and saved session recovery from a clean simulator
 on:
   workflow_dispatch:
   push:

@@ -93,6 +93,8 @@ for n,w,h in [('S',320,568),('L',440,956)]:
                     reached=True
                     break
                 time.sleep(.55)
-            assert reached,'Timeout at '+n+str(i)
+            if not reached:
+                screenshot(n+'-T'+str(i))
+                raise RuntimeError('Timeout at '+n+str(i)+' '+str(re.findall(r'KW-[A-Za-z0-9-]+',events)[-7:]))
         time.sleep(2)
     print('NATIVE session persistence and logout '+n+' 6 OK.',flush=True)
