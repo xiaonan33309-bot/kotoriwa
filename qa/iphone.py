@@ -57,6 +57,28 @@ def photo(step):
         sim('io',udid,'screenshot',str(out/(k+'-'+step+'.png')),seconds=105)
         snapshots.add(step)
     except Exception as e:event('screenshot delayed '+step+' '+type(e).__name__)
+def visible(name,row):
+    # Some simulator hosts respond to DOM probes before the compositor draws.
+    # Retain any initial blank in the job's temporary directory for diagnosis.
+    frame=out/(k+'-'+name+'.png')
+    for attempt,delay in enumerate((0,5,12,20)):
+        if delay:
+            if frame.is_file():frame.replace(tmp/('prior-'+name+'-'+str(attempt)+'.png'))
+            snapshots.discard(name)
+            time.sleep(delay)
+        photo(name)
+        if frame.is_file():
+            code=sp.run(['node','qa/visible.cjs',str(frame),json.dumps(row)],timeout=45).returncode
+            if code==2:raise RuntimeError('invalid screenshot probe')
+            if code==0:
+                row['paintAttempt']=attempt+1
+                save()
+                return True
+        event('no visible button '+name+' capture '+str(attempt+1))
+    row['paintAttempt']=0
+    snapshots.discard(name)
+    save()
+    return False
 def step(name,timeout,keep=True):
     # The app writes atomic measurement responses to this disposable simulator's private container.
     action=doc/'kw-next'
@@ -80,7 +102,9 @@ def step(name,timeout,keep=True):
     report['readings'].append(row)
     print('NATIVE measurement',k,json.dumps(row),flush=True)
     save()
-    if keep:photo(name)
+    if keep and (os.environ.get('CHECK_IOS_PAINT')=='1'):
+        if not visible(name,row):return {}
+    elif keep:photo(name)
     return row
 def hidden(row,key='send'):
     box=row.get(key)
@@ -103,6 +127,7 @@ def verify():
         sim('terminate',udid,bid,check=False,seconds=50)
         for f in doc.iterdir():
             if re.fullmatch(r'diag-[A-Za-z0-9-]+|kw-action|kw-1-Start.json',f.name):f.unlink(missing_ok=True)
+        snapshots.discard('1-Start')
         first=begin()
         if k=='L':photo('1-Warm')
     if first.get('page')!='A01':return False
