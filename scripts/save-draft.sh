@@ -5,8 +5,8 @@ test "$GITHUB_REF" = refs/heads/main
 test "$GITHUB_REPOSITORY" = xiaonan33309-bot/kotoriwa
 path="repos/$GITHUB_REPOSITORY/releases"
 case "$1" in
-  android) build=6; file=Kotoriwa-Android-1.0-6.apk ;;
-  ios) build=7; file=Kotoriwa-iOS-1.0-7-unsigned.zip ;;
+  android) build=8; file=Kotoriwa-Android-1.0-8.apk ;;
+  ios) build=8; file=Kotoriwa-iOS-1.0-8-unsigned.zip ;;
   *) exit 1 ;;
 esac
 tag="kotoriwa-1.0-$build-$1"

@@ -6,7 +6,7 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:
 export ANDROID_USER_HOME="$HOME/.android" ANDROID_EMULATOR_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 bash scripts/android-beta.sh
-out=Kotoriwa-Android-1.0-6.apk
+out=Kotoriwa-Android-1.0-8.apk
 img='system-images;android-35;google_apis;x86_64'
 sudo chmod 660 /dev/kvm
 sudo chown root:"$(id -gn)" /dev/kvm

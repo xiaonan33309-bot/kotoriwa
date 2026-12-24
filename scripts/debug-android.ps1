@@ -34,7 +34,7 @@ try {
   if (!$html.Contains('<meta name="kotoriwa-reader"') -or !$xml.Contains('android.permission.INTERNET')) {
     throw 'Generate the learning client before building the app.'
   }
-  $header = '<manifest package="app.kotoriwa.preview.connected" android:versionName="1.0" android:versionCode="6" xmlns:'
+  $header = '<manifest package="app.kotoriwa.preview.connected" android:versionName="1.0" android:versionCode="8" xmlns:'
   $xml.Replace('<manifest xmlns:', $header).Replace('<application android:', '<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/><application android:debuggable="true" android:') | Set-Content -LiteralPath 'AndroidManifest.xml' -Encoding utf8
   Copy-Item -LiteralPath (Join-Path $main 'res') -Destination (Join-Path $stage 'res') -Recurse
   $suffix = 'Test'

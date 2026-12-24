@@ -39,7 +39,7 @@ jobs:
           git ls-tree -lr HEAD | awk '{size+=$4} END{print "TRACKED_BYTES",size}'
           echo 'Staging package inputs verified'
   android:
-    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.platform == 'android'
+    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.platform == 'android') || startsWith(github.event.head_commit.message, 'Build mobile 1.0 (8)'))
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     permissions:
@@ -62,7 +62,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/save-draft.sh android
   ios:
-    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.platform == 'ios') || startsWith(github.event.head_commit.message, 'Build iOS 1.0 (7)'))
+    if: github.repository == 'xiaonan33309-bot/kotoriwa' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.platform == 'ios') || startsWith(github.event.head_commit.message, 'Build mobile 1.0 (8)'))
     runs-on: macos-15-intel
     timeout-minutes: 22
     permissions:
