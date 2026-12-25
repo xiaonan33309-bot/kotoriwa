@@ -67,7 +67,7 @@ async function app(browser){
        children:courses.filter(c=>c.parent===id).map(c=>c.id),
        lessons:titles.slice(0,node.count).map((title,i)=>({position:i+1,id:100+i,title}))}});
    }
-   if(action==='results')return ok({results:{minutes:noData?0:422,calculatedAt:now,prediction:noData?null:{level:'N3',overall:62,vocabulary:78,reading:54,listening:48}}});
+   if(action==='results')return ok({results:{minutes:noData?0:125,calculatedAt:now,prediction:noData?null:{level:'N3',overall:60,vocabulary:70,reading:50,listening:65}}});
    if(action==='dataConsent'){if(data.value&&data.acceptSharing)shared=true;granted=data.value;return ok({consent:granted})}
    if(action==='close')return ok({requestId:'DEMO-0001',providerPending:pending,authPending:false});
    if(action==='study')return ok({href:'https://provider.invalid/sso/login?ticket=fixture',studyOrigin:'https://provider.invalid',expiresAt:now-1,until:now+60000});
@@ -99,11 +99,13 @@ async function app(browser){
  const logout=async()=>{await key('U01');await key('D01');await key('logout');check(await screen()==='A01','logout')};
  try{
    await p.goto('https://kotoriwa.invalid/client.html');await state('A01');
+   check(!await p.locator('[data-go=liveCatalog],[data-go=hostedStudy],[data-go=register],[data-go=purchase]').count(),'A01-02 no unverified entries');
    await key('A06');await state('A06');await key('set-ja');await state('A01','JA01');
    await key('A02');await state('A02','JA02');await key('A07');await state('A07','JA07');await back();await back();
    await key('A06');await key('set-zh');await key('P01');await state('P01');
    await p.evaluate(()=>{const v=document.querySelector('.view');v.scrollTop=v.scrollHeight});await state('P01','P01-end');
-   await back();await key('A02');await state('A02');
+   check((await p.innerText('.view')).length>100,'A01-03 bundled notice');
+   await back();check(await screen()==='A01','A01-03 returns to start');await key('A02');await state('A02');
    await key('send');await assertAlert('E-email');check(!calls.length,'invalid address stays local');
    await field(p,'email',address);await key('A06');await key('set-zh');
    check(await p.inputValue('[name=email]')===address,'email retained across language change');
@@ -111,7 +113,8 @@ async function app(browser){
    await key('resend');await assertAlert('E-resend');nextError='LIMIT';await key('resend');await assertAlert('E-limit');
    await field(p,'authLink','invalid');await key('verified');await assertAlert('E-link');
    check(!calls.includes('verify'),'bad link stays local');
-   await key('A02');await field(p,'email',address);await key('send');
+   await key('A02');await field(p,'email','change@example.invalid');await key('send');
+   check((await p.innerText('.view')).includes('change@example.invalid'),'A02-06 changed address');
    const link='https://demo-kotoriwa.firebaseapp.com/__/auth/action?mode=signIn&oobCode=example';
    await field(p,'authLink',link);nextError='REGISTER';await key('verified');await assertAlert('E-register');
    await key('A02');await field(p,'email',address);await key('send');
@@ -145,8 +148,11 @@ async function app(browser){
    check(calls.filter(c=>c==='courses').length===1&&calls.filter(c=>c==='course').length===4,'cache nested course after retry');
    await key('launchCourse');nextError='COURSE';await key('accept');await assertAlert('E-course');
    await key('liveStats');await state('L06');
+   check(!calls.includes('results'),'L06-01 no stats request until consent');
    await key('allowStats');await state('L06','L-results');
    check(granted&&shared&&await p.locator('progress').count()===4,'optional statistics');
+   check((await p.locator('progress').evaluateAll(ps=>ps.map(p=>p.value))).join(',')==='60,70,50,65','L06-02 predicted scores');
+   check((await p.innerText('.view')).includes('N3')&&/2\s*小时\s*5\s*分/.test(await p.innerText('.view')),'L06-02 125 minutes N3');
    noData=true;await key('liveRetry');await state('L06','L-nodata');check(!await p.locator('progress').count(),'no stale prediction');
    nextError='UNAVAILABLE';await key('liveRetry');await state('L06','L-error');
    await key('liveRetry');await key('withdrawStats');await state('L06','L-off');
@@ -187,6 +193,16 @@ async function app(browser){
     await field(p,'email',address);await field(p,'password',randomUUID());
     await p.focus('[data-go=passwordSignIn]');await p.keyboard.press('Enter');await ready();
     check(await screen()==='H01','keyboard activates focused password submit');
+    const beforeCache=calls.filter(x=>x==='courses').length;
+    await p.evaluate(t=>{Date.now=()=>t},now);
+    await key('liveCatalog');await back();
+    await p.evaluate(t=>{Date.now=()=>t},now+899000);
+    await key('liveCatalog');await back();
+    check(calls.filter(x=>x==='courses').length===beforeCache+1,'C01-07 899s cache hit');
+    await p.evaluate(t=>{Date.now=()=>t},now+900000);
+    await key('liveCatalog');await back();
+    check(calls.filter(x=>x==='courses').length===beforeCache+2,'C01-07 900s cache miss');
+    await p.evaluate(t=>{Date.now=()=>t},now);
     await logout();await key('A02');await field(p,'email',address);
     let done;defer=new Promise(r=>done=r);
     const sends=calls.filter(a=>a==='send').length;

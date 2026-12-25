@@ -1,7 +1,7 @@
-name: Offline learner, H5 and membership acceptance
+name: Kotoriwa functional verification
 on:
   push:
-    branches: ['qa/nordic-portal-plans']
+    branches: ['qa/kotoriwa-functional-1226']
 permissions:
   contents: read
 env:
@@ -23,7 +23,15 @@ jobs:
         run: |
           npm --prefix functions ci --ignore-scripts --no-audit --no-fund
           cd functions
-          node --test test/*.test.mjs
+          node --test --test-reporter=tap test/*.test.mjs
+      - name: Compile both client bundles, verify static pages and run learner unit tests
+        if: always()
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+          npm run build
+          npm run build:pages
+          node --test --test-reporter=tap test/learner.test.cjs
       - name: Test email, transactions, Firestore isolation and expiry in disposable emulators
         if: always()
         env:
@@ -64,13 +72,14 @@ jobs:
           fi
           sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
       - name: Check member journeys and capture samples
-        run: node qa/nordic.cjs ${{ matrix.engine }}
+        run: node qa/nordic.cjs ${{ matrix.engine }} | grep -v "^KWT"
+        shell: bash
       - name: Offline checkout and sign-in fixtures
         if: always()
         run: node qa/portal-exceptions.cjs ${{ matrix.engine }}
       - name: Inspect nine locales and phone sizes
         if: always()
-        run: node qa/screens.cjs ${{ matrix.engine }} --portal-only
+        run: node qa/screens.cjs ${{ matrix.engine }}
 
       - name: Check H5 and app scenarios
         if: always()
@@ -83,3 +92,78 @@ jobs:
       - name: Verify login-only navigation and resumptions
         if: always() && matrix.engine == 'chromium'
         run: node test/web-membership.cjs
+
+      - name: Verify keyboard inset and invalid links
+        if: always()
+        run: node qa/link-keyboard.cjs ${{ matrix.engine }}
+      - name: Cross-check device restarts and expiry
+        if: always()
+        run: node qa/session-return.cjs ${{ matrix.engine }}
+      - name: Assigned login input and device locales
+        if: always() && matrix.engine == 'chromium'
+        run: node qa/assigned.cjs
+  devices:
+    env:
+      CI: true
+      CHECK_IOS_PAINT: "1"
+    name: ${{ matrix.area }}
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [android, iphone-small, iphone-large]
+    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15-intel' || 'ubuntu-24.04' }}
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check isolated test setup
+        run: |
+          mkdir -p evidence
+          node --check qa/accept.cjs
+          node --check qa/visible.cjs
+          bash -n scripts/android-beta.sh
+          node --check qa/screens.cjs
+          node --check qa/review.cjs
+          python3 -m py_compile qa/phone.py qa/iphone.py
+          bash -n qa/iphone.sh
+          bash -n qa/android.sh
+      - name: Bundle the learning client for synthetic data
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
+      - name: Test the trusted native host channel in a disposable simulator build
+        if: matrix.area == 'android' || startsWith(matrix.area, 'iphone-')
+        run: |
+          mkdir "$RUNNER_TEMP/bridge-test"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/bridge-test"
+          cd "$RUNNER_TEMP/bridge-test"
+          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
+          node qa/bridge.cjs
+          npm run build
+          ln -s "$GITHUB_WORKSPACE/evidence" evidence
+      - name: Android test APK offline with resized display and soft keyboard
+        if: matrix.area == 'android'
+        env:
+          CHECK_BRIDGE: '1'
+        run: cd "$RUNNER_TEMP/bridge-test" && bash qa/android.sh
+      - name: Prepare screenshot inspection for iOS
+        if: startsWith(matrix.area, 'iphone-')
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
+      - name: iPhone simulators and UI tests without developer credentials
+        if: startsWith(matrix.area, 'iphone-')
+        env:
+          PHONE_SIZE: ${{ matrix.area }}
+          CHECK_BRIDGE: '1'
+        run: cd "$RUNNER_TEMP/bridge-test" && bash qa/iphone.sh
+      - name: Prepare a screenshot index
+        if: always()
+        run: |
+          if compgen -G "evidence/*.png" >/dev/null;then
+            test -d node_modules/sharp || npm install --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sharp@0.34.5
+            node qa/review.cjs ${{ matrix.area }}
+          fi

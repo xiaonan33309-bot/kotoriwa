@@ -15,7 +15,7 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  const p=await browser.newPage({viewport:{width:369,height:622},locale:'zh-CN',isMobile:true,hasTouch:true,deviceScaleFactor:1,serviceWorkers:'block'});
  p.setDefaultTimeout(5500);
  await p.addInitScript(t=>{Date.now=()=>t},now);
- let profile=sample,orders=states,error='',checkout,awaiting=false;
+  let profile=sample,orders=states,error='',checkout,awaiting=false;
  const errors=[],calls=[];
  p.on('pageerror',err=>errors.push(err.message));p.on('console',m=>{if(m.type()==='error'&&!error&&!/Failed to load resource/.test(m.text()))errors.push(m.text().slice(0,120))});
  await p.route('**/*',async r=>{
@@ -30,7 +30,7 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
   if(error)return r.fulfill({status:400,json:{code:error}});
   if(action==='send')return r.fulfill({json:{ok:true}});
   if(action==='verify'||action==='profile')return r.fulfill({json:profile});
-  if(action==='orders')return r.fulfill({json:orders});
+  if(action==='orders')return r.fulfill({json:typeof orders==='function'?orders(data):orders});
   if(action==='squareCheckout'){
     checkout=data;
     assert(!Object.hasOwn(data,'amount'));
@@ -65,7 +65,9 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await size(390,844);await click('#lang');await shot('Language',false);await dismiss();
  await fill('email',address);await fill('name','林');await fill('nick','小林');await p.check('[name=consent]');
  await language('ja');assert.equal(await p.inputValue('[name=nick]'),'小林');assert.equal(await p.isChecked('[name=consent]'),false);
- await language('zh');await p.check('[name=consent]');await submit();await state('verify');await shot('Verify');
+ await language('zh');await submit();await state('register');assert.equal(calls.length,0);
+ console.log('CASE W01-02 required registration consent: 0 requests');
+ await p.check('[name=consent]');await submit();await state('verify');await shot('Verify');
  await fill('link','bad');await submit();await state('verify');assert.equal(calls.includes('verify'),false);await p.fill('[name=link]','');await shot('BadLink');
  await fill('link','https://kotoriwa-staging.firebaseapp.com/__/auth/action?mode=signIn&oobCode=demo');await submit();
  await state('account');await size(369,622);await shot('Account');
@@ -81,7 +83,14 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
   if(n===6)await shot('Six');
  }
  assert.deepEqual(calls,['send','verify']);
+ for(const n of [3,6,12,1,3,6,1,3,12,1])await length(n);
+ assert.deepEqual(calls,['send','verify']);
+ console.log('CASE OP-10 changes 10 requests 0');
+ assert.ok(await p.isVisible('#availability'));assert.ok((await p.innerText('#availability')).trim().length);
+ console.log('CASE W04-10 JP storefront URL + availability text');
  await length(3);await act('select0');await state('review');await shot('Review');await submit();assert.equal(calls.includes('squareCheckout'),false);await state('review');
+ assert.equal(await p.getAttribute('#panel a[href="/terms.html"]','target'),'_blank');
+ console.log('CASE W02-11 confirmation unchecked: no purchase call');
  await p.check('[name=consent]');await shot('Accepted');await submit();await p.waitForURL('https://square.link/**');
  assert.deepEqual(checkout,{period:'2026-12',duration:3,accept:true});
  profile={...sample,checkoutState:'checking',pendingPeriod:'2026-12',pendingPlans};
@@ -119,7 +128,25 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await size(390,844);
  orders={items:[{period:'2026-12',duration:3,ref:'KT-2612-0535',state:'paid',yen:3000,timestamp:now},...items.map((x,i)=>({...x,state:['refunded','cancelled','squarePending'][i]}))]};
  await act('refresh');await state('orders');await shot('Mixed');await click('[data-detail="0"]');await shot('Detail',false);await dismiss();
- orders={items:[]};await act('refresh');await state('orders');await shot('Empty');await act('account');
+ assert.equal(await p.locator('.order').count(),4);
+ await click('[data-detail="0"]');
+ const detail=await p.innerText('dialog[open]');
+ for(const str of ['3,000','2026','12','2027','KT-2612-0535','已支付'])assert.ok(detail.includes(str),str);
+ await dismiss();await state('orders');assert.equal(await p.locator('.order').count(),4);
+ console.log('CASE W04-02 W04-03 single order details, paid amount, period, reference, list retained');
+ const many=Array.from({length:13},(_,i)=>({...items[0],period:new Date(Date.UTC(2026,11-i,1)).toISOString().slice(0,7),ref:'fixture-'+i}));
+ orders=data=>data.before==='cursor-12'?{items:many.slice(12)}:{items:many.slice(0,12),before:'cursor-12'};
+ await act('refresh');await state('orders');assert.equal(await p.locator('.order').count(),12);
+ const original=await p.locator('.order').allTextContents();
+ await act('more');await state('orders');await p.waitForSelector('[data-detail="12"]');
+ const appended=await p.locator('.order').allTextContents();
+ assert.deepEqual(appended.slice(0,12),original);assert.equal(appended.length,13);
+ assert.equal(new Set(appended).size,13);assert.equal(await p.locator('[data-action=more]').count(),0);
+ console.log('CASE W04-04 orders 12+1=13 distinct retained');
+ orders={items:[]};await act('refresh');await state('orders');await shot('Empty');
+ assert.ok((await p.innerText('.empty')).trim());assert.equal(await p.locator('.order').count(),0);
+ console.log('CASE W04-01 empty state and no orders');
+ await act('account');
  await act('logout');await shot('Logout',false);await dismiss();await state('account');
  for(const reason of ['cancelled','refunded','review']){
   profile={...sample,checkoutState:reason,...(reason==='review'?{reviewPeriods:['2026-12','2027-01'],pendingPlans}: {})};
@@ -146,6 +173,8 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await fill('email',address);error='offline';await submit();await state('login');await shot('Offline');
  error='LIMIT';await submit();await state('login');await shot('Limit');error='';
  await p.goto(url+'/terms.html');await shot('Terms');
+ assert.match(await p.innerText('main'),/特定商取引法/);assert.match(await p.innerText('main'),/12,000/);
+ console.log('CASE W02-12 readable Japanese terms and 12-month price');
  assert.deepEqual(errors,[]);
  console.log('PROBE',name,'member states, all durations with immediate start, receipts, downloads, dialogs, negative paths and recovery OK');
  }finally{await browser.close()}

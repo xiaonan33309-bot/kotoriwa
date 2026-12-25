@@ -22,17 +22,20 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
   page.on('pageerror',e=>errors.push(e.name));
   await page.route('**/*',async r=>{
    const u=new URL(r.request().url());
-   if(u.origin!=='https://demo.web.app')return r.abort();
+   if(u.origin!=='https://demo.web.app'){state.outgoing=(state.outgoing||0)+1;return r.abort()}
    if(/^\/icons\/[\w-]+\.svg$/.test(u.pathname)||['/','/member.css','/member.js','/labels.js','/terms.html'].includes(u.pathname))return r.fulfill({path:'member'+(u.pathname==='/'?'/index.html':u.pathname)});
    if(u.pathname!=='/api')return r.abort();
    const {action:a,data:d}=r.request().postDataJSON(); calls.push({a,d});
+   if(a==='send'&&state.limited)return r.fulfill({status:429,json:{code:'LIMIT'}});
    if(a==='send')return r.fulfill({json:{ok:true}});
+   if(a==='verify'&&state.verifyError)return r.fulfill({status:400,json:{code:state.verifyError}});
    if(a==='verify')return r.fulfill({json:state.profile});
    if(a==='profile'){
     if(state.code)return r.fulfill({status:401,json:{code:state.code}});
     return r.fulfill({json:state.profile});
    }
    if(a==='orders')return r.fulfill({json:{items:state.items,before:state.before||null}});
+   if(a==='squareCheckout'&&state.reply)return r.fulfill({json:state.reply});
    if(a==='squareCheckout')return r.fulfill({status:409,json:{code:state.attempt}});
    return r.abort();
   });
@@ -163,6 +166,74 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
    assert.equal(await any('select0'),0);
    assert.equal(await page.locator('#plan a[href^="mailto:"]').count(),1);
    assert.equal(count('squareCheckout'),1);
+  });
+  for(const [key,bad] of [['period','2027-02'],['duration',12],['totalJPY',1000],['url','https://wrong.invalid/']]){
+    await check('reject-checkout-'+key,async({state,goto,page,tap,submit,count})=>{
+      state.reply={period,duration:3,totalJPY:3000,url:'https://square.link/u/fixture',[key]:bad};
+      await goto();await tap('select0');await page.check(fields('consent'));await submit();
+      assert.equal(count('squareCheckout'),1);assert.equal(state.outgoing||0,0);
+      assert.equal(await page.locator('.active').count(),0);
+      assert.equal(new URL(page.url()).origin,new URL(endpoint).origin);
+    });
+  }
+  for(const err of ['REGISTER','LINK','AUTH','LIMIT'])await check('email-verification-'+err,async({state,goto,fill,submit,page,count})=>{
+    state.session=false;state.verifyError=err;await goto();
+    await fill('email',email);await submit();
+    await fill('link','https://demo.firebaseapp.com/__/auth/action?mode=signIn&oobCode=sample');await submit();
+    assert.equal(count('verify'),1);assert.equal(await page.locator('#install a[href]').count(),0);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('session')),null);
+    assert.equal(await page.locator('[data-action=orders]').count(),0);
+    assert.ok((await page.innerText('#status')).trim());
+  });
+  await check('retention-tab-only',async({state,goto,fill,submit,tap,page,count})=>{
+    state.session=false;state.profile={...account,refreshToken:'rotation-fixture'};await goto();
+    await fill('email',email);await submit();
+    await fill('link','https://demo.firebaseapp.com/__/auth/action?mode=signIn&oobCode=sample');await submit();
+    assert.equal(count('verify'),1);
+    assert.equal(await page.evaluate(()=>JSON.stringify([sessionStorage,localStorage]).includes('rotation-fixture')),false);
+    assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('fixture')),false);
+    await page.reload();await page.waitForSelector('[data-action=orders]');
+    const other=await page.context().newPage();
+    await other.route('**/*',r=>r.fulfill({body:'local only'}));
+    await other.goto(endpoint);assert.equal(await other.evaluate(()=>sessionStorage.getItem('session')),null);
+    await other.close();
+    await page.evaluate(()=>sessionStorage.setItem('period','2026-12'));
+    await tap('logout');await page.click('[data-confirm-logout]');await page.waitForSelector('[data-action=register]');
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('period')||sessionStorage.getItem('session')),null);
+    assert.equal(await page.locator('#install a[href]').count(),0);
+  });
+  for(const mode of ['retry','limit','change'])await check('verify-back-'+mode,async({state,page,calls,goto,tap,fill,submit,count})=>{
+    state.session=false;await goto();await fill('email',email);await submit();
+    await tap('login');state.limited=mode==='limit';
+    if(mode==='retry')await page.evaluate(()=>{const t=Date.now()+61000;Date.now=()=>t});
+    const address=mode==='change'?'revised@example.invalid':email;
+    await fill('email',address);await submit();
+    assert.equal(count('send'),2);assert.equal(calls.at(-1).d.email,address);
+    assert.equal(count('verify'),0);
+    if(state.limited)assert.ok((await page.innerText('#status')).trim());
+    else assert.equal(await page.innerText('.intro'),address);
+    assert.equal(await page.locator('#install a[href]').count(),0);
+  });
+  await check('OP-12-idle-300s',async({page,calls,goto})=>{
+    await page.clock.install({time:new Date(fixed)});
+    await goto();const before=calls.length;
+    await page.clock.fastForward(300000);
+    assert.equal(calls.length,before);
+  });
+  await check('UI-17-18-nine-locales',async({page,goto})=>{
+    await goto();
+    for(const lang of ['zh','de','es','bn','ja','en','vi','th','ko']){
+      await page.click('#lang');await page.click('[data-language="'+lang+'"]');
+      await page.reload();await page.waitForSelector('[data-action=orders]');
+      assert.equal(await page.getAttribute('html','lang'),lang);
+      assert.match(await page.innerText('.month:visible .price'),/¥3,000/);
+      const expected=await page.evaluate(language=>{
+        if(['zh','ja'].includes(language))return '2026年12月31日 – 2027年2月28日';
+        const dt=new Intl.DateTimeFormat(language,{calendar:'gregory',timeZone:'UTC',year:'numeric',month:'short',day:'numeric'});
+        return dt.formatRange?dt.formatRange(new Date('2026-12-31'),new Date('2027-02-28')):'2026-12-31 – 2027-02-28';
+      },lang);
+      assert.equal((await page.textContent('.month:visible .dates span')).trim(),expected);
+    }
   });
   await check('expired-session-while-refreshing',async({state,goto,tap,page,any})=>{
    await goto();state.code='AUTH';await tap('refresh');
