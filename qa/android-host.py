@@ -28,7 +28,9 @@ replace('study.setWebViewClient(new WebViewClient() {','''study.setWebViewClient
                 if(req.isForMainFrame() && "/sso/login".equals(u.getPath()))
                     android.util.Log.i("KWProbe","HOST-ISSUE-"+probe.substring(2));
                 int status="qa3".equals(probe)&&req.isForMainFrame()?500:200;
-                String html="<html><meta name='viewport' content='width=device-width'><body>Offline course</body></html>";
+                String next="/sso/login".equals(u.getPath())?"lesson":"unit";
+                String html="<html><meta name='viewport' content='width=device-width'><body style='margin:0'>"
+                    +"<a style='display:block;height:90vh;width:100vw' href='https://course.invalid/"+next+"'>Offline course</a></body></html>";
                 return new android.webkit.WebResourceResponse("text/html","UTF-8",status,status==500?"Fixture error":"OK",
                     java.util.Collections.singletonMap("Cache-Control","no-store"),
                     new java.io.ByteArrayInputStream(html.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
@@ -38,15 +40,19 @@ replace('study.setWebViewClient(new WebViewClient() {','''study.setWebViewClient
                 if("qa2".equals(probe)){android.util.Log.i("KWProbe","HOST-DEADLINE");return;}
                 if(!"qa1".equals(probe))return;
                 String path=Uri.parse(url).getPath();
-                if("/sso/login".equals(path))v.evaluateJavascript("location.href='https://course.invalid/lesson'",null);
+                if("/sso/login".equals(path))android.util.Log.i("KWProbe","HOST-TAP-1");
                 else if("/lesson".equals(path)){
-                    if(++lessons==1)v.evaluateJavascript("location.href='https://course.invalid/unit'",null);
+                    if(++lessons==1)android.util.Log.i("KWProbe","HOST-TAP-2");
                     else android.util.Log.i("KWProbe","HOST-BACK");
                 } else if("/unit".equals(path))v.evaluateJavascript("location.href='https://other.invalid/'",null);
             }''')
 replace('return System.currentTimeMillis() >= end || (req.isForMainFrame() && !permitted(req.getUrl()));','''boolean deny=System.currentTimeMillis() >= end || (req.isForMainFrame() && !permitted(req.getUrl()));
                 if("other.invalid".equals(req.getUrl().getHost())){
                     boolean ok=deny && req.isForMainFrame() && System.currentTimeMillis()<end && webView.getUrl().endsWith("/unit");
+                    android.webkit.WebBackForwardList history=webView.copyBackForwardList();
+                    int idx=history.getCurrentIndex();
+                    if(webView.canGoBack() && idx>0 && "/lesson".equals(Uri.parse(history.getItemAtIndex(idx-1).getUrl()).getPath()))
+                        android.util.Log.i("KWProbe","HOST-READY-"+idx);
                     android.util.Log.i("KWProbe",ok?"HOST-BLOCKED":"HOST-ERR-POLICY");
                     return true; // The offline fallback never permits this navigation.
                 }
@@ -60,6 +66,8 @@ replace('viewer = null;','''viewer = null;
             android.util.Log.i("KWProbe","HOST-DISMISS-"+signal);
             if("expire".equals(signal)&&qaInBackground)qaWaitingResume=true;
             else if(client!=null)client.evaluateJavascript("void window.qaSignal?.('"+signal+"')",null);''')
+replace('if (viewer != sheet) return;', '''if(viewer==sheet)android.util.Log.i("KWProbe", "HOST-KEY-"+study.copyBackForwardList().getCurrentIndex());
+        if (viewer != sheet) return;''')
 replace('client.onPause();','''qaInBackground=true;
         if(viewer!=null)android.util.Log.i("KWProbe","HOST-PAUSE");
         client.onPause();''')
@@ -85,10 +93,18 @@ def wait(label,timeout=70):
   time.sleep(.5)
  print('QA-NATIVE HOST FAIL',label,re.findall(r'(?:HOST-|KW-FLOW-|KW-BRIDGE-)[A-Za-z0-9-]+',events())[-20:],flush=True)
  raise AssertionError(label)
-wait('HOST-BLOCKED')
+for i in [1,2]:
+ wait('HOST-TAP-'+str(i),32)
+ time.sleep(1.5)
+ w,h=map(int,re.findall(r'([0-9]+)x([0-9]+)',sh('wm','size'))[-1])
+ sh('input','tap',str(w//2),str(h//2))
+wait('HOST-BLOCKED',28)
+wait('HOST-READY-',4)
+time.sleep(1)
+print('QA-NATIVE OS-05 Android 2 physical taps, path unit, canGoBack=true previous lesson, index',re.findall(r'HOST-READY-([0-9]+)',events())[-1],flush=True)
 print('QA-NATIVE OS-04 Android external top-level blocked',flush=True)
 sh('input','keyevent','KEYCODE_BACK')
-wait('HOST-BACK')
+wait('HOST-BACK',14)
 assert events().count('HOST-ISSUE-1')==1
 print('QA-NATIVE OS-05 Android unit to lesson, one sign-in request',flush=True)
 sh('input','keyevent','KEYCODE_BACK')
