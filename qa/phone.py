@@ -85,6 +85,8 @@ def run(n,w,h,scale):
             time.sleep(1)
         print('BRIDGE Android',n,states,flush=True)
         r['bridge']=bool(states and states[-1]=='yes')
+        if r['bridge']:print('QA-NATIVE Android',n,'20 screen states and dialogs',flush=True)
+        else:print('QA-NATIVE failed step',re.findall(r'KW-FLOW-[A-Z][0-9][0-9]',events),flush=True)
     r['loginBounds']=b
     tap(b);screenshot(n+'-2-Login')
     field=find('EditText');r['fieldBounds']=field
@@ -93,6 +95,8 @@ def run(n,w,h,scale):
         tap(field);time.sleep(2)
         if not shown():
             tap(field);time.sleep(1.4)
+        sh('input','text','kwtest')
+        r['typed']=bool(find('EditText','kwtest'))
         screenshot(n+'-3-Keyboard')
         r['ime']=shown()
         r['submitWithKeyboard']=find('Button','send|送信')
@@ -117,6 +121,7 @@ def run(n,w,h,scale):
         if shown():sh('input','keyevent','KEYCODE_BACK')
     rotate(0)
     r['afterReturn']=screenshot(n+'-7-Back')
+    r['retained']=bool(find('EditText','kwtest'))
     r['stillRunning']=bool(sh('pidof',pkg))
     return r
 rows=[]
@@ -127,6 +132,7 @@ for n,w,h,s in [('S',320,568,1),('L',440,956,1),('T',320,568,1.3)]:
     (out/'android.json').write_text(json.dumps(rows,indent=2))
 if any('error' in r or r.get('bridge') is False or not r.get('fieldBounds') or not r.get('ime') or r['physical']!=[i*2 for i in r['dp']] for r in rows):raise SystemExit(1)
 for r in rows:
+    if not r.get('typed') or not r.get('retained'):raise SystemExit(1)
     b=r.get('submitWithKeyboard')
     if not b or b[3]-b[1]<80 or not r.get('stillRunning'):raise SystemExit(1)
     if r['scale']==1 and not (r.get('imeRotated') and r.get('sendRotated')):raise SystemExit(1)

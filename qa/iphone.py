@@ -58,28 +58,28 @@ def photo(step):
         snapshots.add(step)
     except Exception as e:event('screenshot delayed '+step+' '+type(e).__name__)
 def visible(name,row):
-    # Some simulator hosts respond to DOM probes before the compositor draws.
-    # Retain any initial blank in the job's temporary directory for diagnosis.
+    # Keep each failing capture beside the report, including the last cold frame.
     frame=out/(k+'-'+name+'.png')
     for attempt,delay in enumerate((0,5,12,20)):
-        if delay:
-            if frame.is_file():frame.replace(tmp/('prior-'+name+'-'+str(attempt)+'.png'))
-            snapshots.discard(name)
-            time.sleep(delay)
+        if delay:time.sleep(delay)
         photo(name)
         if frame.is_file():
             code=sp.run(['node','qa/visible.cjs',str(frame),json.dumps(row)],timeout=45).returncode
-            if code==2:raise RuntimeError('invalid screenshot probe')
             if code==0:
                 row['paintAttempt']=attempt+1
                 save()
                 return True
+            failed=frame.with_name(frame.stem+'-Failed-'+str(attempt+1)+'.png')
+            frame.replace(failed)
+            snapshots.discard(name)
+            row.setdefault('failedFrames',[]).append(failed.name)
+            if code!=1:raise RuntimeError('invalid screenshot probe')
         event('no visible button '+name+' capture '+str(attempt+1))
     row['paintAttempt']=0
     snapshots.discard(name)
     save()
     return False
-def step(name,timeout,keep=True):
+def step(name,timeout,keep=True,capture=None):
     # The app writes atomic measurement responses to this disposable simulator's private container.
     action=doc/'kw-next'
     action.write_text(name)
@@ -96,51 +96,60 @@ def step(name,timeout,keep=True):
         if name.startswith('6-') and ('read-'+name) in report['timings']:
             event('landscape input response still pending')
         event('no response at '+name)
-        photo(name+'-Missing')
+        photo((capture or name)+'-Missing')
         return {}
     row=json.loads(result.read_text())
+    if capture:row['capture']=capture
     report['readings'].append(row)
     print('NATIVE measurement',k,json.dumps(row),flush=True)
     save()
-    if keep and (os.environ.get('CHECK_IOS_PAINT')=='1'):
-        if not visible(name,row):return {}
-    elif keep:photo(name)
+    if keep and (name=='1-Start' or os.environ.get('CHECK_IOS_PAINT')=='1'):
+        if not visible(capture or name,row):
+            event('paint not confirmed for '+(capture or name))
+            return {}
+    elif keep:photo(capture or name)
     return row
 def hidden(row,key='send'):
     box=row.get(key)
     return not box or box[0]<0 or box[1]>row.get('h',0) or not box[2]
-def begin():
+def begin(warm=False):
     global wall_start
     wall_start=time.time()
     event('launch requested')
     sim('launch',udid,bid,'-AppleLanguages','(en)','-AppleLocale','en_US',seconds=220)
     event('launch returned')
-    first=step('1-Start',245,True)
+    first=step('1-Start',245,True,'1-Warm' if warm else '1-Start')
     inspect_times()
     print('NATIVE load seconds',k,json.dumps(report['timings']),flush=True)
-    if not first.get('interactive'):
+    if first and not first.get('interactive'):
         event('first page did not become interactive')
         return {}
     return first
 def verify():
     first=begin()
-    print('NATIVE cold-start', k, 'PASS' if first.get('page')=='A01' else 'UNRESOLVED',flush=True)
-    if first.get('page')!='A01' and time.monotonic()-started<1050:
+    cold=first.get('page')=='A01'
+    report['coldStartPassed']=cold
+    print('NATIVE cold-start', k, 'PASS' if cold else 'FAIL',flush=True)
+    if not cold and time.monotonic()-started<1050:
         report['firstAttempt']=report.get('timings',{}).copy()
         event('checking warm launch after an unresolved cold start')
         sim('terminate',udid,bid,check=False,seconds=50)
         for f in doc.iterdir():
             if re.fullmatch(r'diag-[A-Za-z0-9-]+|kw-action|kw-1-Start.json',f.name):f.unlink(missing_ok=True)
-        snapshots.discard('1-Start')
-        first=begin()
+        first=begin(warm=True)
+        report['warmStartPassed']=first.get('page')=='A01'
         print('NATIVE warm-start',k,'PASS' if first.get('page')=='A01' else 'UNRESOLVED',flush=True)
-        if k=='L':photo('1-Warm')
     if first.get('page')!='A01':return False
     if os.environ.get('CHECK_BRIDGE')=='1':
         if first.get('bridge')!='yes':
             event('provider bridge unavailable')
             return False
         event('provider bridge acknowledged offline course host')
+        flows=step('1-Flow',120,False)
+        if flows.get('bridge')!='yes' or flows.get('flow')!='passed' or flows.get('page')!='A01':
+            print('QA-NATIVE',k,'FAIL at',flows.get('flow','no response'),flush=True)
+            return False
+        print('QA-NATIVE',k,'PASS 20 screen states and dialogs',flush=True)
     login=step('2-Login',135,True)
     if login.get('page')!='A02':return False
     ok=True
@@ -157,7 +166,7 @@ def verify():
     horiz=step('6-LandscapeKey',180)
     if horiz and hidden(horiz):step('6-Scroll',90)
     back=step('7-Back',140)
-    return bool(ok and not hidden(horiz) and not hidden(horiz,'field') and horiz.get('ime',0)>0 and horiz.get('windowWidth',0)>horiz.get('windowHeight',0)
+    return bool(cold and ok and vertical.get('entry') and horiz.get('entry') and back.get('entry') and not hidden(horiz) and not hidden(horiz,'field') and horiz.get('ime',0)>0 and horiz.get('windowWidth',0)>horiz.get('windowHeight',0)
         and horiz.get('page')=='A02' and back.get('page')=='A02'
         and back.get('windowHeight',0)>back.get('windowWidth',0))
 passed=False

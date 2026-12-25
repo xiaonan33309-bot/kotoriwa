@@ -51,6 +51,7 @@ let stage='launch';
    await check('switch '+tag,(await lang())===tag&&await at('A01'));
    await open();await check('manual selection across relaunch '+tag,(await lang())===tag&&await at('A01'));
   }
+  await key('A06');await key('set-en');await check('English before language reset',(await lang())==='en-US');
   await key('A06');await key('set-auto');await open();
   await check('reset locale restores system language without requests',(await lang())==='ja-JP'&&!calls.length);
   for(const [name,invalid] of [['corrupt','{'],['wrong project',good.replace('demo-kotoriwa','another-demo')],['past deadline',JSON.stringify({...JSON.parse(good),deadline:now-1})],['missing refresh',JSON.stringify({...JSON.parse(good),refresh:''})]]){
@@ -73,6 +74,8 @@ let stage='launch';
   status='outage';releaseRestore();await p.waitForSelector('[role=alert]');
   await check('restore failure removes progress and allows retry',await at('A01')&&
     !await p.locator('[role=status],[aria-busy=true]').count()&&value===good);
+  stage='after outage';status='ok';calls=[];await open();
+  await check('retry same saved identity after outage',await at('H01')&&calls.join(',')==='profile');
   stage='refund';value=good;status='refund';calls=[];await open();await wake();
   await check('refund returns to membership gate',await at('H02')&&calls.length===1&&!await p.locator('[data-go=liveCatalog]').count());
   stage='valid';value=good;status='ok';calls=[];await open();

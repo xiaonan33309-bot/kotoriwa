@@ -95,7 +95,12 @@ private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
 }
 
 final class LearnerController: UIViewController, WKNavigationDelegate {
-    private lazy var webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+    private lazy var webView: WKWebView = {
+        let config = WKWebViewConfiguration()
+        // The client is one local, self-contained document. Present it as one unit.
+        config.suppressesIncrementalRendering = true
+        return WKWebView(frame: .zero, configuration: config)
+    }()
     private let deviceSession = DeviceSession()
     private weak var study: StudyController?
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -105,8 +110,15 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     private var mounted = false
     private var appeared = false
     private var needsReload = false
-    private var retriedFirstLoad = false
     private var startupNavigation: WKNavigation?
+    private var awaitingDisplay = false
+    private var displayLink: CADisplayLink?
+    private var firstTick = false
+
+    private var visibleScene: Bool {
+        guard appeared, let window = viewIfLoaded?.window, !window.isHidden else { return false }
+        return window.windowScene?.activationState == .foregroundActive
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -114,7 +126,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         let guide = view.safeAreaLayoutGuide
         retry.isHidden = true
         spinner.startAnimating()
-        NotificationCenter.default.addObserver(self, selector: #selector(resume),
+        NotificationCenter.default.addObserver(self, selector: #selector(resume(_:)),
             name: UIScene.didActivateNotification, object: nil)
         spinner.hidesWhenStopped = true
         let titles = ["zh":"重新加载","ja":"再読み込み","vi":"Tải lại","ko":"다시 로드","bn":"আবার লোড করুন",
@@ -150,6 +162,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
 
     override func viewWillDisappear(_ animated: Bool) {
         appeared = false
+        stopDisplayWait()
         super.viewWillDisappear(animated)
     }
 
@@ -162,10 +175,10 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     // Initializing WebKit before the scene is visible can leave a cold window
     // empty even when JavaScript can already query its document.
     private func mountWhenVisible() {
-        guard appeared, let window = viewIfLoaded?.window, !window.isHidden,
-              window.windowScene?.activationState == .foregroundActive else { return }
+        guard visibleScene else { return }
         if mounted {
             if needsReload { loadClient() }
+            else if awaitingDisplay { requestDisplay() }
             return
         }
         mounted = true
@@ -198,6 +211,40 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         retry.isHidden = false
     }
 
+    // A DOM layout and two WebKit animation frames do not guarantee a UIKit
+    // display update. Invalidate the existing view, then allow a full display
+    // interval before removing the native loading UI. Never sample page pixels.
+    private func requestDisplay() {
+        guard visibleScene, displayLink == nil else { return }
+        view.layoutIfNeeded()
+        webView.setNeedsDisplay()
+        webView.scrollView.setNeedsDisplay()
+        let link = CADisplayLink(target: self, selector: #selector(displayTick(_:)))
+        firstTick = true
+        displayLink = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    private func stopDisplayWait() {
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+
+    @objc private func displayTick(_ link: CADisplayLink) {
+        guard link === displayLink else { return }
+        if firstTick { firstTick = false; return }
+        stopDisplayWait()
+        guard awaitingDisplay, visibleScene, webView.window === view.window,
+              !webView.bounds.isEmpty else { return }
+        awaitingDisplay = false
+        startupNavigation = nil
+        webView.isUserInteractionEnabled = true
+        clientReady = true
+        startup?.invalidate()
+        spinner.stopAnimating()
+        retry.isHidden = true
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let navigation = navigation, navigation === startupNavigation else { return }
         let rendered = """
@@ -212,13 +259,8 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
                 self.failedStartup()
                 return
             }
-            self.startupNavigation = nil
-            self.webView.isUserInteractionEnabled = true
-            self.clientReady = true
-            self.startup?.invalidate()
-            self.spinner.stopAnimating()
-            self.retry.isHidden = true
-            self.webView.setNeedsLayout()
+            self.awaitingDisplay = true
+            self.requestDisplay()
         }
     }
 
@@ -231,6 +273,8 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     }
 
     private func loadClient() {
+        stopDisplayWait()
+        awaitingDisplay = false
         needsReload = false
         clientReady = false
         webView.isUserInteractionEnabled = false
@@ -239,15 +283,9 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         spinner.startAnimating()
         startup = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
             guard let self = self, !self.clientReady else { return }
-            // A fresh install may retry its local file once. Never repeat a
-            // saved-session check or replace a page after interaction began.
-            if !self.retriedFirstLoad, !self.deviceSession.hasLocalSession,
-               self.view.window?.windowScene?.activationState == .foregroundActive {
-                self.retriedFirstLoad = true
-                self.retryStartup()
-            } else {
-                self.failedStartup()
-            }
+            // A slow navigation may still complete. Offer explicit recovery
+            // without cancelling it or replaying the client's session restore.
+            self.failedStartup()
         }
         guard let page = Bundle.main.url(forResource: "client", withExtension: "html") else {
             failedStartup()
@@ -263,14 +301,17 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         }
     }
 
-    @objc private func resume() {
+    @objc private func resume(_ note: Notification) {
+        guard let scene = note.object as? UIScene, scene === viewIfLoaded?.window?.windowScene else { return }
         study?.checkDeadline()
-        if !mounted || needsReload { mountWhenVisible(); return }
-        guard clientReady else { return }
+        if !clientReady || needsReload { mountWhenVisible(); return }
+        webView.setNeedsDisplay()
         webView.evaluateJavaScript("window.kotoriwaResume?.()", completionHandler: nil)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        stopDisplayWait()
+        awaitingDisplay = false
         startupNavigation = nil
         guard clientReady || !appeared else { failedStartup(); return }
         // A remote lesson can stay on screen while the underlying client is
