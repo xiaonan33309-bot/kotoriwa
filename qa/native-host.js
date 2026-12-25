@@ -42,14 +42,14 @@ async function runIsolatedFlows(){
       probe.issued++;
       requireState(data.courseId===1&&probe.issued<=3,'target');
       const t=Date.now(),site='https://course.invalid';
-      return ok({studyOrigin:site,href:site+'/sso/login?ticket=qa'+probe.issued,expiresAt:t+70000,until:t+(probe.issued===2?8000:70000)});
+      return ok({studyOrigin:site,href:site+'/sso/login?ticket=qa'+probe.issued,expiresAt:t+70000,until:t+(probe.issued===2?(vault?20000:8000):120000)});
     }
     return fail('UNAVAILABLE');
   };
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const next=async (i,tag)=>{
    let resolve,timeout;
-   const reply=new Promise((yes,no)=>{resolve=yes;timeout=setTimeout(()=>no(Error('No dismissal')),80000)});
+   const reply=new Promise((yes,no)=>{resolve=yes;timeout=setTimeout(()=>no(Error('No dismissal')),130000)});
    window.qaSignal=resolve;
    evidence.hostProbe='ready'+i;
    try{

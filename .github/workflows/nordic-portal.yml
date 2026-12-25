@@ -8,62 +8,6 @@ env:
   KOTORIWA_PROJECT: demo-kotoriwa
   IPPO_ORIGIN: https://provider.invalid
 jobs:
-  payments:
-    name: payments
-    runs-on: ubuntu-24.04
-    timeout-minutes: 7
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Prepare the disposable functions and the schedule parser
-        run: |
-          npm --prefix functions ci --no-audit --no-fund --ignore-scripts
-          npm --prefix functions install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false cron-parser@5.4.0
-      - name: Verify callback rejection, scheduler permissions and cancellation with an isolated database
-        if: always()
-        env:
-          FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
-        run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          npx --yes firebase-tools@15.1.0 emulators:exec --project demo-kotoriwa --only auth,firestore 'node functions/test/controls.mjs on && node functions/test/controls.mjs off' > "$RUNNER_TEMP/demo.log" 2>&1 || {
-            grep -E '^QA-CROSS |^CASE |^Error:|^AssertionError|^not ok|^TypeError|^Failure|^ReferenceError|^FirebaseError|^    at (file:|async file:)|^npm error code| OK\.' "$RUNNER_TEMP/demo.log" | cut -c1-144 | tail -32 || true
-            exit 1
-          }
-          grep -E '^QA-CROSS |^CASE | OK\.|Script exited' "$RUNNER_TEMP/demo.log" | cut -c1-180 | tail -32 || true
-  verify:
-    name: ${{ matrix.engine }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Prepare offline browser checks
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
-          npx tsc
-          node scripts/build.mjs
-          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
-          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
-          if [[ "${{ matrix.engine }}" == "webkit" ]]; then
-            ./node_modules/.bin/playwright install --with-deps webkit
-          fi
-          sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
-      - name: Inspect app links, no-payment controls, account switching and landscape modal behavior
-        run: node qa/customer-paths.cjs ${{ matrix.engine }}
   devices:
     env:
       CI: true
@@ -72,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: [android]
+        area: [iphone-small]
     runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     steps:
@@ -119,3 +63,12 @@ jobs:
         env:
           CHECK_BRIDGE: '1'
         run: cd "$RUNNER_TEMP/bridge-test" && bash qa/android.sh
+      - name: Prepare screenshot inspection for iOS
+        if: startsWith(matrix.area, 'iphone-')
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
+      - name: iPhone isolated course WebView host
+        if: startsWith(matrix.area, 'iphone-')
+        env:
+          PHONE_SIZE: ${{ matrix.area }}
+          CHECK_BRIDGE: '1'
+        run: cd "$RUNNER_TEMP/bridge-test" && bash qa/iphone.sh

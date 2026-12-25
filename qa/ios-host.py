@@ -26,14 +26,16 @@ require(bool(sep), 'no StudyController')
 study = once(study, 'browser = WKWebView(frame:',
     'QAOffline.install(config, login, end)\n        browser = WKWebView(frame:')
 study = once(study, 'URLRequest(url: login,', 'URLRequest(url: QAOffline.mapped(login),')
+study = once(study, 'host = login.host', 'host = "127.0.0.1"')
+study = once(study, 'url.port == 443', 'url.port == 443 || QAOffline.local(url)')
 study = once(study, 'url.scheme == "https" else {',
-    '(url.scheme == "https" || (url.scheme == "kwqa" && url.host == "course.invalid")) else {')
+    '(url.scheme == "https" || QAOffline.local(url)) else {')
 # Record the product decision before the independent transport guard.
 study = once(study, 'decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {', '''
                  decisionHandler transport: @escaping (WKNavigationActionPolicy) -> Void) {
         let decisionHandler: (WKNavigationActionPolicy) -> Void = { answer in
             QAOffline.policy(action, answer)
-            transport(action.request.url?.scheme == "kwqa" ? answer : .cancel)
+            transport(QAOffline.local(action.request.url) ? answer : .cancel)
         }''')
 study = once(study, 'if response.isForMainFrame,', 'QAOffline.response(response)\n        if response.isForMainFrame,')
 study = once(study, 'closing = true', 'QAOffline.ended(failed)\n        closing = true')
@@ -47,6 +49,12 @@ driver = once(driver, 'let limit = cmd == "1-Start" ? 58 : 14',
 driver = once(driver, 'flow:document.documentElement.dataset.flow', 'probe:document.documentElement.dataset.hostProbe||"none",flow:document.documentElement.dataset.flow')
 driver += '\n' + read('qa/StudyProbe.swift')
 
+# Only the disposable simulator app needs the loopback fixture.
+import plistlib
+plist=Path('ios/Kotoriwa/Info.plist')
+settings=plistlib.loads(plist.read_bytes())
+settings.setdefault('NSAppTransportSecurity',{})['NSAllowsLocalNetworking']=True
+plist.write_bytes(plistlib.dumps(settings))
 shell = read('qa/iphone.sh')
 shell = once(shell, 'defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false',
              '''export PHONE_SIZE=iphone-small CHECK_BRIDGE=1
@@ -58,6 +66,31 @@ run = read('qa/iphone.py')
 run = once(run, "devices=listing('devices')", "devices={}  # only a new disposable simulator")
 run = once(run, "if not dtype:continue", "if not dtype or n!='iPhone SE (3rd generation)':continue")
 run = once(run, "def step(name,timeout,keep=True,capture=None):", '''
+import http.server,threading
+class Course(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*args): pass
+    def do_GET(self):
+        m=re.fullmatch(r'/sso/login[?]ticket=qa([123])',self.path)
+        if not m or self.client_address[0]!='127.0.0.1':
+            self.send_response(404)
+            self.end_headers()
+            return
+        n=m.group(1)
+        mark=doc/('host-request'+n)
+        if mark.exists():mark=doc/'host-duplicate'
+        tmp=mark.with_suffix('.tmp')
+        tmp.write_text(str(time.time()))
+        tmp.replace(mark)
+        body=('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><h1 id="course">Offline course '+n+'</h1><a id="external" href="https://other.invalid/" target="_blank" rel="noopener">Outside</a>').encode()
+        self.send_response(500 if n=='3' else 200)
+        self.send_header('Content-Type','text/html; charset=utf-8')
+        self.send_header('Content-Length',str(len(body)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Content-Security-Policy',"default-src 'none';base-uri 'none';form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+srv=http.server.ThreadingHTTPServer(('127.0.0.1',18796),Course)
+threading.Thread(target=srv.serve_forever,daemon=True).start()
 stamps={}
 def collect():
     for f in doc.glob('host-*'):
@@ -87,7 +120,7 @@ def pump():
     save()
 def judge(flows):
     collect()
-    print('QA-NATIVE iOS isolated WKURLSchemeHandler responses; times in Unix seconds; synthetic tickets only',flush=True)
+    print('QA-NATIVE iOS isolated loopback HTTP server responses; times in Unix seconds; synthetic tickets only',flush=True)
     def seq(*keys):
         return all(k in stamps for k in keys) and all(stamps[a]<=stamps[b] for a,b in zip(keys,keys[1:]))
     def shot(key):return 'Host-'+key in snapshots
@@ -107,7 +140,7 @@ def judge(flows):
         results[key]=safe and results[key]
         print('QA-NATIVE',key,'PASS' if results[key] else 'UNCONFIRMED',flush=True)
     report['studyChecks']=results
-    report['studyTransport']='WKURLSchemeHandler (offline responses, no live service)'
+    report['studyTransport']='loopback HTTP server (offline responses, no live service)'
     save()
     return all(results.values()) and flows.get('probe')=='done'
 def step(name,timeout,keep=True,capture=None):''')
