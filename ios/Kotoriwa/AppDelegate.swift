@@ -103,6 +103,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     }()
     private let deviceSession = DeviceSession()
     private weak var study: StudyController?
+    private let startupCover = UIView()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let retry = UIButton(type: .system)
     private var startup: Timer?
@@ -123,8 +124,21 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .white
-        let guide = view.safeAreaLayoutGuide
+        // Keep WebKit rendering under an opaque, touch-blocking native view.
+        startupCover.backgroundColor = .white
+        startupCover.isOpaque = true
+        startupCover.accessibilityViewIsModal = true
+        startupCover.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(startupCover)
+        NSLayoutConstraint.activate([
+            startupCover.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            startupCover.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            startupCover.topAnchor.constraint(equalTo: view.topAnchor),
+            startupCover.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        let guide = startupCover.safeAreaLayoutGuide
         retry.isHidden = true
+        spinner.color = .darkGray
         spinner.startAnimating()
         NotificationCenter.default.addObserver(self, selector: #selector(resume(_:)),
             name: UIScene.didActivateNotification, object: nil)
@@ -133,17 +147,26 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
                       "th":"โหลดอีกครั้ง","es":"Volver a cargar","de":"Neu laden","en":"Reload"]
         let locale = Locale.preferredLanguages.compactMap { $0.split(separator: "-").first.map(String.init) }
             .first { titles[$0] != nil } ?? "en"
-        retry.setTitle(titles[locale], for: .normal)
-        retry.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
+        var button = UIButton.Configuration.filled()
+        button.title = titles[locale]
+        button.image = UIImage(systemName: "arrow.clockwise")
+        button.imagePadding = 10
+        button.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24)
+        button.titleLineBreakMode = .byWordWrapping
+        button.baseForegroundColor = .white
+        button.baseBackgroundColor = UIColor(white: 0.13, alpha: 1)
+        button.cornerStyle = .large
+        retry.configuration = button
         retry.addTarget(self, action: #selector(retryStartup), for: .touchUpInside)
         for item in [spinner as UIView, retry as UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(item)
+            startupCover.addSubview(item)
             NSLayoutConstraint.activate([
                 item.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
                 item.centerYAnchor.constraint(equalTo: guide.centerYAnchor),
-                item.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
-                item.widthAnchor.constraint(greaterThanOrEqualToConstant: 100)
+                item.heightAnchor.constraint(greaterThanOrEqualToConstant: 52),
+                item.widthAnchor.constraint(greaterThanOrEqualToConstant: 144),
+                item.widthAnchor.constraint(lessThanOrEqualTo: guide.widthAnchor, constant: -40)
             ])
         }
         // Show recovery even if activation and appearance arrive out of order.
@@ -204,11 +227,18 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         loadClient()
     }
 
+    private func coverClient() {
+        startupCover.isHidden = false
+        webView.isUserInteractionEnabled = false
+        webView.accessibilityElementsHidden = true
+    }
+
     private func failedStartup() {
         guard !clientReady else { return }
         startup?.invalidate()
         spinner.stopAnimating()
         retry.isHidden = false
+        if visibleScene { UIAccessibility.post(notification: .layoutChanged, argument: retry) }
     }
 
     // A DOM layout and two WebKit animation frames do not guarantee a UIKit
@@ -238,6 +268,8 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
               !webView.bounds.isEmpty else { return }
         awaitingDisplay = false
         startupNavigation = nil
+        startupCover.isHidden = true
+        webView.accessibilityElementsHidden = false
         webView.isUserInteractionEnabled = true
         clientReady = true
         startup?.invalidate()
@@ -277,7 +309,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         awaitingDisplay = false
         needsReload = false
         clientReady = false
-        webView.isUserInteractionEnabled = false
+        coverClient()
         startup?.invalidate()
         retry.isHidden = true
         spinner.startAnimating()
@@ -317,6 +349,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         // A remote lesson can stay on screen while the underlying client is
         // reclaimed. Defer its single restore until the reader is visible.
         clientReady = false
+        coverClient()
         needsReload = true
         mountWhenVisible()
     }
