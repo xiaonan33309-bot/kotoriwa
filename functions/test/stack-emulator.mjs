@@ -90,4 +90,6 @@ try{
  assert.equal(new Set(seen).size,16);
  assert.equal(seen[0],'P1');assert.equal(seen[1],'P0');
  console.log('Archive cursor and mixed monthly payments in Firestore OK.');
+ const {default:journey}=await import('../../qa/checkout-journey.cjs');
+ await journey({gateway,db,service,shop,now,orders,settle,advance:ms=>{time+=ms}});
 }finally{await db.terminate();await deleteApp(app)}

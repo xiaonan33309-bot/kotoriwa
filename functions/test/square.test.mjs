@@ -138,3 +138,37 @@ for(const scenario of ['wrongTotal','partialRefund','foreignMoney','late'])test(
   await f.notify();
   for(const key of ['2026-12','2027-01','2027-02'])assert.equal(f.record(key).state,'review');
 });
+
+
+test('OP-04 incompatible live mode never calls provider',()=>{
+ let sent=0;
+ assert.throws(()=>square({},{...cfg,mode:'production'},()=>time,()=>sent++),/CONFIG/);assert.equal(sent,0);
+});
+for(const variant of ['otherMerchant','unavailable','unconfirmed','late','wrongOrder']){
+ test('Square payment boundary '+variant,async()=>{
+  const {rows,checkout,record}=fixture();await checkout('2026-12',1);
+  const tx={getAll:async(...refs)=>refs.map(key=>({exists:rows.has(key),data:()=>rows.get(key)})),set:(key,v)=>rows.set(key,v),update:(key,v)=>rows.set(key,{...rows.get(key),...v})};
+  const db={doc:k=>k,runTransaction:f=>f(tx)};let attempts=0;
+  const initial=JSON.stringify(record());
+  const receivedAt=Date.parse('2027-01-01T00:05:00+09:00');
+  const paidAt=Date.parse('2026-12-31T23:59:00+09:00');
+  const s=square(db,cfg,()=>receivedAt,async (url,opt)=>{
+   attempts++;
+   if(variant==='unavailable')return new Response('',{status:503});
+   if(opt.method==='DELETE')return Response.json({cancelled_order_id:'other'});
+   if(url.includes('/orders/'))return Response.json({order:{id:'O1',location_id:'shop',state:'OPEN',tenders:[]}});
+   return Response.json({payment:{id:'P1',location_id:'shop',order_id:variant==='wrongOrder'?'O2':'O1',status:variant==='unconfirmed'?'FAILED':'COMPLETED',
+    amount_money:{currency:'JPY',amount:1000},created_at:new Date(paidAt).toISOString(),updated_at:new Date(receivedAt).toISOString()}});
+  });
+  const notify=()=>s.notify({type:'payment.updated',merchant_id:variant==='otherMerchant'?'unrelated':'demo',data:{object:{payment:{id:'P1'}}}});
+  if(variant==='unconfirmed')await assert.rejects(notify(),/PENDING/);
+  else if(variant==='unavailable')await assert.rejects(notify(),/UNAVAILABLE/);
+  else await notify();
+  if(variant==='late'){
+   await notify();assert.equal(record().state,'paid');assert.equal(record().period,'2026-12');
+   assert.equal(record().orderId,'P1');assert.equal(record('2027-01'),undefined);
+  }else assert.equal(JSON.stringify(record()),initial);
+  if(variant==='otherMerchant')assert.equal(attempts,0);
+  if(variant==='unconfirmed')assert.equal(attempts,3);
+ });
+}
