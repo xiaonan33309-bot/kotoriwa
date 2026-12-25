@@ -72,18 +72,16 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await size(390,844);await shot('Three');
  assert.match(await p.innerText('.month:visible .price'),/3,000/);
  const length=n=>click('.month:visible [data-length="'+n+'"]');
- const tab=n=>click('[data-tab="'+n+'"]');
- for(const i of [0,1]){
-  await tab(i);
-  for(const n of [1,3,6,12]){
-    await length(n);assert.match(await p.innerText('.month:visible .price'),new RegExp(n+',000'));
-    if(i===0&&n===1){await size(369,622);await shot('One');await size(390,844)}
-    if(i===1&&n===12)await shot('Year');
-    if(i===0&&n===6)await shot('Six');
-  }
+ assert.equal(await p.locator('[data-tab], [data-action=select1]').count(),0);
+ for(const n of [1,3,6,12]){
+  await length(n);assert.match(await p.innerText('.month:visible .price'),new RegExp(n+',000'));
+  assert.match(await p.innerText('.month:visible .dates'),new RegExp(({1:'12月31日',3:'2月28日',6:'5月31日',12:'11月30日'})[n]));
+  if(n===1)await shot('One');
+  if(n===12)await shot('Year');
+  if(n===6)await shot('Six');
  }
  assert.deepEqual(calls,['send','verify']);
- await tab(0);await length(3);await act('select0');await state('review');await shot('Review');
+ await length(3);await act('select0');await state('review');await shot('Review');
  await p.check('[name=consent]');await shot('Accepted');await submit();await p.waitForURL('https://square.link/**');
  assert.deepEqual(checkout,{period:'2026-12',duration:3,accept:true});
  profile={...sample,checkoutState:'checking',pendingPeriod:'2026-12',pendingPlans};
@@ -100,10 +98,15 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await act('logout');await shot('Logout',false);await dismiss();await state('account');
  for(const reason of ['cancelled','refunded','review']){
   profile={...sample,checkoutState:reason,...(reason==='review'?{reviewPeriods:['2026-12']}: {})};
-  await p.evaluate(()=>sessionStorage.setItem('period','2026-12'));await go();await state('account');await shot(reason);
+  await p.evaluate(()=>sessionStorage.setItem('period','2026-12'));await go();await state('account');await shot('State'+reason);
  }
  profile={...sample,upcoming:{...paid,period:'2027-01',duration:1,termStart:'2027-01',termSince:now+7*86400000,totalJPY:1000}};
  await go();await state('account');await shot('Overlap');assert.equal(await p.locator('[data-action=select0]').count(),0);
+ 
+ profile={...sample,order:{...paid,termStart:'2026-12',duration:1,totalJPY:1000}};
+ await go();await state('account');await shot('Renew');await act('select1');await state('review');await shot('RenewReview');await act('account');
+ profile={...sample,checkoutState:'open',pendingPeriod:'2026-12',pendingPlans};
+ await go();await state('account');await act('refresh');await state('account');await shot('Resume');
  profile=sample;await go();await state('account');await language('ja');await shot('Japan');
  await size(320,568);await shot('Small');await size(1280,850);await shot('Desktop');
  await size(390,844);await language('zh');
@@ -112,6 +115,6 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  error='LIMIT';await submit();await state('login');await shot('Limit');error='';
  await p.goto(url+'/terms.html');await shot('Terms');
  assert.deepEqual(errors,[]);
- console.log('PROBE',name,'member states, all month and duration choices, receipts, downloads, dialogs, negative paths and recovery OK');
+ console.log('PROBE',name,'member states, all durations with immediate start, receipts, downloads, dialogs, negative paths and recovery OK');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

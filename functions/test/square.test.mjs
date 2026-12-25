@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { Timestamp } from 'firebase-admin/firestore';
 import { square, authenticated, checkoutURL } from '../square.mjs';
 import { receipt } from '../access.mjs';
 const who={uid:'demo',email:'demo@example.invalid'};
 const time=Date.parse('2026-12-31T14:57:00Z');
 const cfg={site:'https://demo.web.app',mode:'sandbox',token:'fixture',merchant:'demo',location:'shop'};
-function fixture(){
+function fixture(amount=1000){
   const rows=new Map([['profiles/demo',{email:who.email}]]);
   const tx={getAll:async(...refs)=>refs.map(key=>({exists:rows.has(key),data:()=>rows.get(key)})),
     set:(key,x)=>rows.set(key,x),update:(key,x)=>rows.set(key,{...rows.get(key),...x})};
   const db={doc:key=>key,runTransaction:f=>f(tx)};
-  const payment={id:'P1',location_id:'shop',order_id:'O1',status:'COMPLETED',amount_money:{amount:1000,currency:'JPY'},
+  const payment={id:'P1',location_id:'shop',order_id:'O1',status:'COMPLETED',amount_money:{amount,currency:'JPY'},
     created_at:new Date(time).toISOString(),updated_at:new Date(time).toISOString()};
   const calls=[];
   const backend=square(db,cfg,()=>time,async(url,options)=>{
@@ -20,11 +21,11 @@ function fixture(){
     if(options.method==='GET')return Response.json({payment});
     const b=JSON.parse(options.body);
     assert.equal(b.idempotency_key,b.order.reference_id);
-    assert.deepEqual(b.order.line_items[0].base_price_money,{amount:1000,currency:'JPY'});
+    assert.deepEqual(b.order.line_items[0].base_price_money,{amount,currency:'JPY'});
     return Response.json({payment_link:{url:'https://square.link/u/demo',order_id:'O1',id:'link'}});
   });
   const notify=()=>backend.notify({type:'payment.updated',merchant_id:'demo',data:{object:{payment:{id:'P1'}}}});
-  return {rows,payment,notify,checkout:period=>backend.prepare(who,period),calls,
+  return {rows,payment,notify,checkout:(period,duration)=>backend.prepare(who,period,duration),calls,
     record:(period='2026-12')=>rows.get('memberships/demo/months/'+period)};
 }
 test('signature binds the exact body and URL',()=>{
@@ -51,7 +52,11 @@ test('current month, duplicate checkout, replay and refund',async()=>{
   assert.equal(receipt(f.record(),time),null);
 });
 test('next month stays locked until Tokyo midnight',async()=>{
-  const f=fixture();await f.checkout('2027-01');await f.notify();
+  const f=fixture();
+  await assert.rejects(f.checkout('2027-01'),/PERIOD/);
+  f.rows.set('memberships/demo/months/2026-12',{store:'square',mode:'sandbox',period:'2026-12',paymentVerified:true,
+    state:'paid',currency:'JPY',amountJPY:1000,orderId:'prior',paidAt:Timestamp.fromMillis(time-1000)});
+  await f.checkout('2027-01');await f.notify();
   assert.equal(f.rows.get('profiles/demo').nextPeriod,'2027-01');
   assert.equal(receipt(f.record('2027-01'),time),null);
   assert.equal(receipt(f.record('2027-01'),time+180000).period,'2027-01');
@@ -73,3 +78,63 @@ for(const [label,patch] of Object.entries({amount:{amount_money:{amount:2,curren
     assert.notEqual(f.record().state,'paid');
   });
 }
+
+for(const n of [1,3,6,12])test('one order for '+n+' calendar months, immediate start, bounded access and full refund',async()=>{
+  const f=fixture(n*1000);
+  const link=await f.checkout('2026-12',n);
+  assert.deepEqual(link,{url:'https://square.link/u/demo',period:'2026-12',duration:n,totalJPY:n*1000});
+  assert.deepEqual(await f.checkout('2026-12',n),link);
+  assert.equal(f.calls.length,1);
+  const at=i=>Date.UTC(2026,11+i,1)-9*3600000;
+  const key=i=>new Date(at(i)+9*3600000).toISOString().slice(0,7);
+  for(let i=0;i<n;i++)assert.equal(receipt(f.record(key(i)),Math.max(time,at(i))),null);
+  await f.notify();await f.notify();
+  for(let i=0;i<n;i++){
+    const r=f.record(key(i));
+    const start=Math.max(at(i),time);
+    assert.equal(receipt(r,start-1),null);
+    const access=receipt(r,start);
+    assert.equal(access.start,start);
+    assert.equal(access.yen,1000);
+    assert.equal(r.totalJPY,1000*n);
+    assert.equal(r.termEnd,key(n-1));
+    assert.equal(receipt(r,at(i+1)),null);
+  }
+  assert.equal(f.record(key(n)),undefined);
+  await assert.rejects(f.checkout('2026-12',n),/ALREADY|OVERLAP/);
+  f.payment.refunded_money={amount:n*1000,currency:'JPY'};
+  await f.notify();await f.notify();
+  for(let i=0;i<n;i++){
+    const r=f.record(key(i));
+    assert.equal(r.state,'refunded');
+    assert.equal(receipt(r,Math.max(time,at(i))),null);
+  }
+});
+test('only allowed durations, no future starts or conflicting payment links',async()=>{
+  const f=fixture(3000);
+  for(const n of [0,2,-3,5,13,1.5,'3',false,null,{}])await assert.rejects(f.checkout('2026-12',n),/PERIOD/);
+  await assert.rejects(f.checkout('2027-01',3),/PERIOD/);
+  assert.equal(f.calls.length,0);
+  await f.checkout('2026-12',3);
+  await assert.rejects(f.checkout('2026-12',12),/OVERLAP/);
+  await assert.rejects(f.checkout('2026-12',1),/PENDING/);
+  assert.equal(f.calls.length,1);
+  assert.equal(f.record('2027-03'),undefined);
+});
+test('do not partially reserve a duration that overlaps another paid month',async()=>{
+  const f=fixture(12000);
+  f.rows.set('memberships/demo/months/2027-04',{state:'paid',orderId:'prior'});
+  await assert.rejects(f.checkout('2026-12',12),/OVERLAP/);
+  assert.equal(f.calls.length,0);assert.equal(f.record(),undefined);
+});
+for(const scenario of ['wrongTotal','partialRefund','foreignMoney','late'])test('all three months held for review on '+scenario,async()=>{
+  const f=fixture(3000);await f.checkout('2026-12',3);
+  if(scenario==='wrongTotal')f.payment.amount_money.amount=1000;
+  if(scenario==='partialRefund'){
+    await f.notify();f.payment.refunded_money={amount:1000,currency:'JPY'};
+  }
+  if(scenario==='foreignMoney')f.payment.amount_money.currency='USD';
+  if(scenario==='late')f.payment.created_at='2026-12-31T15:01:00Z';
+  await f.notify();
+  for(const key of ['2026-12','2027-01','2027-02'])assert.equal(f.record(key).state,'review');
+});

@@ -144,6 +144,7 @@ export const kotoriwa = onRequest(
           SYNCING: 409,
           TRANSACTION: 400,
           PERIOD: 400,
+          OVERLAP: 409,
           ALREADY: 409,
           PENDING: 409,
           EXPIRED: 410,

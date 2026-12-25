@@ -55,7 +55,7 @@ const fs=require('node:fs');
   await page.click('[type=submit]');
   await page.waitForSelector('[data-action=select0]');
   await checkAppLinks(true);
-  assert.equal(await page.locator('section').count(),2);
+  assert.equal(await page.locator('section').count(),1);
   assert.match(await page.locator('section').first().innerText(),/¥3,000\s*税込/);
   await page.click('[data-length="1"]:visible');
   assert.match(await page.locator('section').first().innerText(),/¥1,000\s*税込/);
@@ -74,7 +74,7 @@ const fs=require('node:fs');
   await page.click('#sheet .primary');
   await checkAppLinks(true);
   await page.click('[data-action=account]');
-  await page.click('[data-tab="1"]');await page.click('[data-action=select1]');await page.waitForSelector('[name=consent]');
+  await page.click('[data-action=select1]');await page.waitForSelector('[name=consent]');
   console.log('H5: nine languages, registration, confirmation, return without grant, refresh and renewal OK');
   await page.addInitScript(()=>{
     if(location.hostname!=='kotoriwa.invalid')return;

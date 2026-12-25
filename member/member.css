@@ -68,12 +68,19 @@ p{color:var(--sub);font-size:15px}
 .note{margin:9px 0 18px;font-size:14px}
 #plan,.review-price{padding:17px 18px 19px;background:var(--wash);border-radius:19px}
 #plan{padding-inline:13px}
-.switch,.lengths{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:24px;background:var(--bg)}
-.switch button,.lengths button{padding:6px 4px;border-radius:23px;justify-content:center;line-height:1.32}
-.switch [aria-pressed=true]{background:var(--ink);color:white}
-.lengths{margin:10px 0 2px;grid-template-columns:repeat(4,minmax(0,1fr));font-size:14px;background:transparent;gap:5px}
-.lengths button{border:1px solid #adc6b6;border-radius:10px;font-size:inherit}
-.lengths [aria-pressed=true]{background:var(--bg);border:2px solid var(--ink);padding:5px 3px}
+.lengths{display:grid;border-radius:26px;background:var(--bg)}
+.lengths button{padding:6px 4px;border-radius:23px;justify-content:center;line-height:1.32}
+.lengths [aria-pressed=true]{background:var(--ink);color:white}
+.lengths{margin:0 0 5px;grid-template-columns:repeat(4,minmax(0,1fr));font-size:15px;gap:1px}
+.active{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
+.active+.month{margin-top:16px}
+.note:empty{display:none}
+.between:has(+ .note:empty){margin-bottom:14px}
+@media(max-width:370px){.lengths{font-size:14px}}
+@media(max-width:345px){.lengths{font-size:13px}.lengths button{padding-inline:1px}}
+@media(max-width:460px){
+  :is(:lang(vi),:lang(th),:lang(bn),:lang(es),:lang(de)) .lengths{grid-template-columns:repeat(2,minmax(0,1fr));border-radius:19px}
+}
 .dates{display:flex;gap:9px;font-size:15px;padding:13px 0 11px;line-height:1.45}
 .sum{flex-wrap:wrap;gap:1px 10px;margin-bottom:15px}
 .price{color:var(--ink);gap:9px;align-items:baseline;flex-wrap:wrap;line-height:1.35;font-size:14px}
@@ -96,6 +103,7 @@ p{color:var(--sub);font-size:15px}
 header:has(+ main form:is([data-screen=orders],[data-screen=review])){padding-bottom:9px}
 [data-screen=orders] h1{margin:0 0 10px}
 .order{border-bottom:1px solid var(--line)}
+[data-screen=orders]+#install{margin-top:clamp(15px,6vh,54px)}
 .order button{padding:14px 0 13px;min-height:77px;width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;text-align:left;font-weight:400}
 .order span{display:grid;gap:3px}
 .order span+span{justify-items:end;text-align:right;max-width:140px}

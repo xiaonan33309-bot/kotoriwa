@@ -96,7 +96,7 @@ async function portal(browser){
   await web(p,'refresh');await p.waitForSelector('.active');await shot(p,'W07-Confirmed');
   await web(p,'orders');await p.waitForSelector('.order [data-detail="0"]');await shot(p,'W08-Orders');
   note('orders',{items:await p.locator('section').count(),open:await p.getAttribute('#open','href')});
-  await web(p,'account');await p.click('[data-tab="1"]');await web(p,'select1');await shot(p,'W09-Renewal');
+  await web(p,'account');await web(p,'select1');await shot(p,'W09-Renewal');
   await p.reload();await p.waitForSelector('[data-action=logout]');
   assert.equal(await p.locator('[data-action=register]').count(),0);
   note('portal-after-reload',{newLoginVisible:await p.locator('[data-action=register]').count()});

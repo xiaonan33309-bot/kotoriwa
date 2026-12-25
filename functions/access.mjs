@@ -71,7 +71,7 @@ export function receipt(r, now, project = process.env.GCLOUD_PROJECT) {
     r.revoked === true
   )
     return null;
-  const start = Math.max(first, Math.floor((millis(r.paidAt) + japan) / day) * day - japan);
+  const start = Math.max(first,r.store==='square'?millis(r.paidAt):Math.floor((millis(r.paidAt)+japan)/day)*day-japan);
   if (!Number.isFinite(start) || now < start || now >= end) return null;
   return {
     start,
@@ -79,7 +79,11 @@ export function receipt(r, now, project = process.env.GCLOUD_PROJECT) {
     period: month(now),
     id: r.orderId,
     yen: r.amountJPY,
-    days: (end - start) / day,
+    ...(r.store==='square'&&r.duration>1?{
+      termStart:r.termStart, termEnd:r.termEnd, duration:r.duration, totalJPY:r.totalJPY,
+      termSince:Math.max(Date.parse(r.termStart+'-01T00:00:00+09:00'),millis(r.paidAt))
+    }:{}),
+    days: Math.ceil((end - start) / day),
     daysInMonth: (end - first) / day,
   };
 }
@@ -149,10 +153,13 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       const next = bounds(now())[1];
       // An unpaid order is a display hint only. It must never grant access.
       const nextPeriod = month(next);
-      const nextRow = old?.nextPeriod === nextPeriod || old?.pendingNext === nextPeriod
+      const nextRow = old?.nextPeriod === nextPeriod || old?.pendingNext === nextPeriod || b.data()?.termEnd >= nextPeriod
         ? (await tx.get(db.doc(root + who.uid + '/months/' + nextPeriod))).data()
         : null;
       const upcoming = receipt(nextRow, next);
+      const pendingPlans = [b.data(),nextRow].filter(r=>r?.state==='squarePending'||r?.state==='review')
+        .map(r=>({period:r.period,termStart:r.termStart??r.period,duration:r.duration??1,totalJPY:r.totalJPY??1000}));
+
       const record = old ?? {
         email,
         name: cleanName(data.name),
@@ -166,6 +173,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         profile: { name: record.name, nick: record.nick, email },
         order,
         upcoming,
+        ...(pendingPlans.length?{pendingPlans}:{}),
         ...((b.data()?.state==='review' || nextRow?.state==='review') ? {
           reviewPeriods:[b.data()?.state==='review'?paid.id:null,nextRow?.state==='review'?nextPeriod:null].filter(Boolean)
         } : {}),
@@ -338,7 +346,8 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
           (scope!==null && !Array.isArray(bound.visible))) throw new Failure('SYNCING');
       if(scope!==null && courseId!==undefined && !bound.visible.includes(courseId)) throw new Failure('COURSE');
       const current = access(a.data(), b.data(), now());
-      if (final && !a.data().seat && a.data().nextPeriod === month(current.end)) {
+      if (final && !a.data().seat &&
+          (a.data().nextPeriod===month(current.end)||b.data()?.termEnd>=month(current.end))) {
         const future = await db.doc(root + uid + '/months/' + month(current.end)).get();
         const follow = receipt(future.data(), current.end);
         // Never extend the viewer across a change in course scope.

@@ -15,7 +15,7 @@ const pref=stored('localStorage','lang');
 let locale=Object.hasOwn(languages,pref)?pref:auto;
 let orders,links,copy;
 const durations=[1,3,6,12];
-let duration=3, startIndex=0;
+let duration=3;
 const sheet=$('sheet');
 const sessionActions=$('session-actions');
 let t, busy=false, user, details, chosen, screen='login';
@@ -80,7 +80,7 @@ function chooseLanguage(language){
   $('app-hint').textContent='';
 }
 function reset(){
-  duration=3;startIndex=0;
+  duration=3;
   if(sheet.open)sheet.close();
   token=''; user=details=chosen=orders=expected=undefined;
   stored('sessionStorage','period',null);
@@ -146,39 +146,37 @@ function months(){
     const order=[user?.order,user?.upcoming].find(x=>x?.period===period);
     const review=user?.reviewPeriods?.includes(period)||(i===0&&user?.accessState==='review'&&!user?.reviewPeriods?.length);
     const pendingPlan=user?.pendingPlans?.find(x=>x.period===period);
-    const pending=!order&&(review||expected===period||!!pendingPlan);
+    const retry=!order&&!review&&!expected&&user?.checkoutState==='open'&&pendingPlan?.termStart===period;
+    const pending=!retry&&!order&&(review||expected===period||!!pendingPlan);
     const data=order||pendingPlan;
     const first=data?.termStart||period;
     const n=data?.duration||(pending?1:duration);
     const start=order?dateISO(order.termSince??order.start):first===today.slice(0,7)?today:first+'-01';
     const end=endDay(first,n);
-    return {i,period,paid:!!order,pending,n,start,end,total:data?.totalJPY??order?.yen??n*1000};
+    return {i,period,paid:!!order,pending,retry,n,start,end,total:data?.totalJPY??order?.yen??n*1000};
   });
 }
 function overlaps(m,plans){
-  return !m.paid&&!m.pending&&plans.some(x=>x.period!==m.period&&x.period>=m.period&&x.period<=m.end.slice(0,7)&&(x.paid||x.pending));
+  return !m.paid&&!m.pending&&!m.retry&&plans.some(x=>x.period!==m.period&&x.period>=m.period&&x.period<=m.end.slice(0,7)&&(x.paid||x.pending));
 }
 const dateLine=m=>'<div class="dates">'+icon('calendar')+'<span>'+range(m.start,m.end)+'</span></div>';
 const termsLine=m=>'<div class="unit">'+amount(1000)+' × '+term(m.n)+'</div>';
 function planCard(){
-  const plans=months();
-  const tabs='<div class="switch" role="group" aria-label="'+copy.start+'">'+plans.map(m=>
-    '<button type="button" data-tab="'+m.i+'" aria-pressed="'+(startIndex===m.i)+'">'+t[14+m.i]+'</button>').join('')+'</div>';
-  return tabs+plans.map(m=>{
-    const locked=m.paid||m.pending;
-    const selector=locked?'':'<div class="lengths" role="group" aria-label="'+copy.duration+'">'+durations.map(n=>
-      '<button type="button" data-length="'+n+'" aria-pressed="'+(m.n===n)+'">'+term(n)+'</button>').join('')+'</div>';
-    const action=m.paid?'<b class="settled">'+icon('tick')+copy.paid+'</b>':
-      m.pending?'<b role="status">'+links[5]+'</b>':
-      overlaps(m,plans)?'<p role="status" class="warning">'+copy.overlap+'</p>':
-      button((m.i&&user.order?t[25]:t[18])+icon('next'),'select'+m.i,'primary');
-    return '<section class="month'+(m.paid?' active':'')+'"'+(m.i===startIndex?'':' hidden')+'>'+
-      selector+dateLine(m)+'<div class="sum">'+total(m)+(m.total===m.n*1000?termsLine(m):'')+'</div>'+action+'</section>';
-  }).join('');
-}
-function changePlan(tab,length){
-  startIndex=tab;duration=length;
-  $('plan').innerHTML=planCard();
+  const plans=months(),current=plans[0],next=plans[1];
+  // Always start today for a new member. Renew only after existing paid coverage.
+  const m=current.paid?next:current;
+  const active=current.paid?'<div class="active"><span class="settled">'+icon('tick')+copy.paid+
+    '</span><span>'+copy.until+' '+(next.paid?next.end:current.end)+'</span></div>':'';
+  if(current.paid&&next.paid)return active+'<div class="entitled">'+dateLine(next)+
+    '<div class="sum">'+total(next)+(next.total===next.n*1000?termsLine(next):'')+'</div></div>';
+  const locked=m.pending||m.retry;
+  const selector=locked?'':'<div class="lengths" role="group" aria-label="'+copy.duration+'">'+durations.map(n=>
+    '<button type="button" data-length="'+n+'" aria-pressed="'+(m.n===n)+'">'+term(n)+'</button>').join('')+'</div>';
+  const action=m.pending?'<b role="status">'+links[5]+'</b>':
+    overlaps(m,plans)?'<p role="status" class="warning">'+copy.overlap+'</p>':
+    button((m.retry?copy.retry:m.i?t[25]:t[18])+icon('next'),'select'+m.i,'primary');
+  return active+'<section class="month" data-period="'+m.period+'" data-start="'+m.start+'">'+
+    selector+dateLine(m)+'<div class="sum">'+total(m)+(m.total===m.n*1000?termsLine(m):'')+'</div>'+action+'</section>';
 }
 const orderState=row=>({paid:copy.paid,refunded:links[4],pending:links[3],squarePending:links[3],cancelled:links[9]})[row.state]||links[5];
 function periodTitle(row){
@@ -234,6 +232,7 @@ function render(view){
   document.title='Kotoriwa · '+t[1];
   $('privacy').textContent=t[11];
   $('privacy').href='https://xiaonan33309-bot.github.io/kotoriwa/privacy/'+(locale==='ja'?'':locale+'/');
+  status.dataset.tone='';
   screen=view;
   form.dataset.screen=view;
   status.textContent=view==='account'&&expected?t[21]:'';
@@ -255,12 +254,12 @@ function render(view){
   if(view==='account'){
     form.innerHTML=(expected?button(t[20],'refresh','primary pending-refresh'):'')+
       '<div class="between">'+head(t[1])+button(links[0]+icon('next'),'orders','orders-link')+'</div>'+
-      '<p class="note">'+t[17]+'</p><div id="plan">'+planCard()+'</div>';
+      '<p class="note">'+(user.order?(user.upcoming?'':copy.extend):t[17])+'</p><div id="plan">'+planCard()+'</div>';
   }
   if(view==='review')
     form.innerHTML=button(icon('previous')+copy.edit,'account','back')+head(t[18])+
       '<p>'+esc(user.profile.email)+'</p><section class="review-price">'+termsLine(chosen)+dateLine(chosen)+total(chosen)+'</section>'+
-      '<p>'+t[17]+'</p><p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">'+legal[locale]+'</a>'+
+      '<p>'+(chosen.i?copy.extend:t[17])+'</p><p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">'+legal[locale]+'</a>'+
       agree(23)+primary(t[19]);
   if(changed)window.scrollTo(0,0);
 }
@@ -274,17 +273,23 @@ async function refresh(manual=false){
   }
   if(period && !active && ['checking','review'].includes(user.checkoutState))expected=period;
   if((!probe||!expected)&&user.pendingPeriod&&probe!==user.pendingPeriod)expected=user.pendingPeriod;
-  if(probe)startIndex=months().findIndex(m=>m.period===period)===1?1:0;
+
   render('account');
+  status.dataset.tone=active?'good':'';
   if(probe)status.textContent=active?t[16]:user.checkoutState==='cancelled'?links[9]:user.checkoutState==='refunded'?links[4]:!expected?'':t[21];
 }
 async function run(fn){
   if(busy)return;
-  busy=true; picker.disabled=true; form.inert=true; sessionActions.inert=true;status.textContent='…';
+  busy=true;status.dataset.tone=''; picker.disabled=true; form.inert=true; sessionActions.inert=true;status.textContent='…';
   try{await fn();if(status.textContent==='…')status.textContent='';}
   catch(e){
     const verify=screen==='verify';
     if(['DENIED','REGISTER'].includes(e.message)||(!verify&&e.message==='AUTH'))reset();
+    if(screen==='review' && e.message==='OVERLAP'){
+      await refresh().catch(()=>render('account'));
+      status.textContent=copy.overlap;
+      return;
+    }
     if(screen==='review' && ['PENDING','ALREADY','PERIOD'].includes(e.message)){
       expected=chosen.period;
       stored('sessionStorage','period',expected);
@@ -304,11 +309,11 @@ async function run(fn){
 document.querySelector('main').onclick=e=>{
   const b=e.target.closest('button');
   if(!b||busy)return;
-  const {action,tab,length,detail}=b.dataset;
-  if(tab!==undefined||length!==undefined){
-    changePlan(tab===undefined?startIndex:Number(tab),length===undefined?duration:Number(length));
-    const target=tab===undefined?'[data-length="'+length+'"]':'[data-tab="'+tab+'"]';
-    $('plan').querySelector(target).focus({preventScroll:true});
+  const {action,length,detail}=b.dataset;
+  if(length!==undefined&&durations.includes(Number(length))){
+    duration=Number(length);
+    $('plan').innerHTML=planCard();
+    $('plan').querySelector('[data-length="'+length+'"]').focus({preventScroll:true});
     return;
   }
   if(detail!==undefined)return orderDetail(orders.items[Number(detail)]);
@@ -326,7 +331,9 @@ document.querySelector('main').onclick=e=>{
     }
     if(a.startsWith('select')){
       const plans=months(),i=Number(a.at(-1));
-      if(i!==startIndex||plans[i].paid||plans[i].pending||overlaps(plans[i],plans))return;
+      const preview=b.closest('.month').dataset;
+      if(preview.period!==plans[i].period||preview.start!==plans[i].start)return refresh();
+      if(i!==(plans[0].paid?1:0)||plans[i].paid||plans[i].pending||overlaps(plans[i],plans))return;
       chosen=plans[i];
       render('review');
       return;
@@ -356,7 +363,7 @@ form.onsubmit=e=>{
       user={profile:result.profile,order:result.order,upcoming:result.upcoming,pendingPeriod:result.pendingPeriod,accessState:result.accessState,reviewPeriods:result.reviewPeriods};
       if(result.pendingPlans)user.pendingPlans=result.pendingPlans;
       expected=result.pendingPeriod;
-      startIndex=months().findIndex(m=>m.period===expected)===1?1:0;
+
       stored('sessionStorage','period',null);
       details=undefined;
       render('account');

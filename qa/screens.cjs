@@ -179,7 +179,7 @@ async function portal(p,l){
   await p.goto('https://demo.web.app/?return=1');await step('W06','[data-action=refresh]');
   order={period:chosen,start:Date.now(),yen:1000};await web('refresh');await step('W07','.active');
   await web('orders');await step('W08','.order [data-detail="0"]');
-  await web('account');await p.click('[data-tab="1"]');await web('select1');await step('W09','[name=consent]');if(l==='ja'){await p.goto('https://demo.web.app/terms.html');await observe(p,'W10',l)}
+  await web('account');await web('select1');await step('W09','[name=consent]');if(l==='ja'){await p.goto('https://demo.web.app/terms.html');await observe(p,'W10',l)}
 }
 function output(){
   fs.writeFileSync(folder+'/screens.json',JSON.stringify(measurements));

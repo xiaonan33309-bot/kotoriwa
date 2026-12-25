@@ -8,6 +8,22 @@ env:
   KOTORIWA_PROJECT: demo-kotoriwa
   IPPO_ORIGIN: https://provider.invalid
 jobs:
+  payments:
+    name: payments
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Exercise billing, calendar periods and refund lifecycle offline
+        run: |
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+          cd functions
+          node --test test/*.test.mjs
   verify:
     name: ${{ matrix.engine }}
     runs-on: ubuntu-24.04
