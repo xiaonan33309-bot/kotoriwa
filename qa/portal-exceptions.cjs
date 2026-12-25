@@ -15,12 +15,13 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
  const browser=await (engine==='webkit'?webkit:chromium).launch(engine==='webkit'?{}:{channel:'chrome'});
  let ok=0,failed=0;
  async function check(key,fn) {
-  const page=await browser.newPage(browserOptions);
-  page.setDefaultTimeout(4500);
+  const context=await browser.newContext(browserOptions);
+  context.setDefaultTimeout(4500);
+  const page=await context.newPage();
   const calls=[],errors=[];
   const state={profile:account,items:[],attempt:'ALREADY',code:null,session:true,expected:null};
-  page.on('pageerror',e=>errors.push(e.name));
-  await page.route('**/*',async r=>{
+  context.on('weberror',()=>errors.push('pageerror'));
+  await context.route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.origin!=='https://demo.web.app'){state.outgoing=(state.outgoing||0)+1;return r.abort()}
    if(/^\/icons\/[\w-]+\.svg$/.test(u.pathname)||['/','/member.css','/member.js','/labels.js','/terms.html'].includes(u.pathname))return r.fulfill({path:'member'+(u.pathname==='/'?'/index.html':u.pathname)});
@@ -63,12 +64,12 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
    failed++;
    const line=String(e.stack).split('\n').find(l=>/portal-exceptions\.cjs:\d+/.test(l))?.match(/cjs:(\d+)/)?.[1];
    console.log('PORTAL FAIL '+key+' '+e.name+' at '+line);
-  }finally{await page.close()}
+  }finally{await context.close()}
  }
  try{
   for(const key of ['name','nick'])await check('trim-'+key,async({page,state,goto,tap,submit,fill,count})=>{
    state.session=false;await goto();await tap('register');await fill('email',email);
-   await fill('name','Test');await fill('nick','Test');await fill(key,'　   ');
+   await fill('name','Test');await fill('nick','Test');await fill(key,key==='name'?'\u3000':'   ');
    await page.check(fields('consent'));await submit();
    assert.equal(count('send'),0);
    assert.equal(await page.getAttribute('#panel','data-screen'),'register');
@@ -167,13 +168,17 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
    assert.equal(await page.locator('#plan a[href^="mailto:"]').count(),1);
    assert.equal(count('squareCheckout'),1);
   });
-  for(const [key,bad] of [['period','2027-02'],['duration',12],['totalJPY',1000],['url','https://wrong.invalid/']]){
-    await check('reject-checkout-'+key,async({state,goto,page,tap,submit,count})=>{
+  for(const [key,bad] of [['period','2027-01'],['duration',6],['totalJPY',6000],['url','https://wrong.invalid/']]){
+    await check('reject-checkout-'+key,async({state,goto,page,tap,submit,count,calls})=>{
       state.reply={period,duration:3,totalJPY:3000,url:'https://square.link/u/fixture',[key]:bad};
-      await goto();await tap('select0');await page.check(fields('consent'));await submit();
+      await goto();await tap('select0');
+      assert.match(await page.innerText('#panel'),/¥3,000/);
+      await page.check(fields('consent'));await submit();
       assert.equal(count('squareCheckout'),1);assert.equal(state.outgoing||0,0);
+      assert.deepEqual(calls.find(c=>c.a==='squareCheckout').d,{period,duration:3,accept:true});
       assert.equal(await page.locator('.active').count(),0);
       assert.equal(new URL(page.url()).origin,new URL(endpoint).origin);
+      if(key!=='url')console.log('PORTAL DATA request=2026-12/3/3000 response '+key+'='+bad+' redirects=0');
     });
   }
   for(const err of ['REGISTER','LINK','AUTH','LIMIT'])await check('email-verification-'+err,async({state,goto,fill,submit,page,count})=>{
@@ -192,15 +197,27 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
     assert.equal(count('verify'),1);
     assert.equal(await page.evaluate(()=>JSON.stringify([sessionStorage,localStorage]).includes('rotation-fixture')),false);
     assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('fixture')),false);
+    assert.deepEqual(await page.evaluate(()=>Object.keys(sessionStorage)),['session']);
+    assert.ok(await page.evaluate(()=>Object.keys(localStorage).every(k=>k==='lang')));
+    console.log('PORTAL DATA W01-15 session only in tab, no persistent identity');
     await page.reload();await page.waitForSelector('[data-action=orders]');
+    const before=count('profile');
     const other=await page.context().newPage();
-    await other.route('**/*',r=>r.fulfill({body:'local only'}));
-    await other.goto(endpoint);assert.equal(await other.evaluate(()=>sessionStorage.getItem('session')),null);
+    await other.goto(endpoint);
+    await other.waitForSelector('#panel[data-screen=login] input[name=email]');
+    assert.equal(await other.evaluate(()=>sessionStorage.getItem('session')),null);
+    assert.equal(await other.locator('[data-action=orders], [data-action=logout], #install a[href]').count(),0);
+    assert.equal(await other.locator('#install').isVisible(),false);
+    assert.equal(count('profile'),before);
+    console.log('PORTAL DATA W01-14 independent login, no session, profile requests=0 install links=0');
     await other.close();
     await page.evaluate(()=>sessionStorage.setItem('period','2026-12'));
+    assert.equal(await page.evaluate(()=>!!sessionStorage.getItem('session')&&sessionStorage.getItem('period')==='2026-12'),true);
     await tap('logout');await page.click('[data-confirm-logout]');await page.waitForSelector('[data-action=register]');
-    assert.equal(await page.evaluate(()=>sessionStorage.getItem('period')||sessionStorage.getItem('session')),null);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('period')),null);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('session')),null);
     assert.equal(await page.locator('#install a[href]').count(),0);
+    console.log('PORTAL DATA W01-22 logout period=null session=null install links=0');
   });
   for(const mode of ['retry','limit','change'])await check('verify-back-'+mode,async({state,page,calls,goto,tap,fill,submit,count})=>{
     state.session=false;await goto();await fill('email',email);await submit();

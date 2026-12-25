@@ -233,6 +233,7 @@ test('A02-12 W01-20 wrong verified recipient rejected on both surfaces',async()=
  for(const audience of [undefined,'learner']){
    await assert.rejects(go({action:'verify',data:{audience,email:'mismatch@example.invalid',code:'sample'}}),/AUTH/);
  }
+ await assert.rejects(go({action:'verify',data:{register:true,name:'Name',nick:'Nick',email:'mismatch@example.invalid',code:'sample'}}),/AUTH/);
  assert.equal(reads,0);
 });
 test('A04-15 anonymous access never calls protected APIs',async()=>{

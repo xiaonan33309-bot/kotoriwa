@@ -75,12 +75,22 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  assert.match(await p.innerText('.month:visible .price'),/3,000/);
  const length=n=>click('.month:visible [data-length="'+n+'"]');
  assert.equal(await p.locator('[data-tab], [data-action=select1]').count(),0);
+ assert.equal(await p.getAttribute('[data-length="3"]','aria-pressed'),'true');
+ assert.ok((await p.innerText('.month .price')).includes('含税'));
+ console.log('CASE W02-01 3 months active by default with tax and no start selector');
  for(const n of [1,3,6,12]){
   await length(n);assert.match(await p.innerText('.month:visible .price'),new RegExp(n+',000'));
   assert.match(await p.innerText('.month:visible .dates'),new RegExp(({1:'12月31日',3:'2月28日',6:'5月31日',12:'11月30日'})[n]));
   if(n===1)await shot('One');
   if(n===12)await shot('Year');
   if(n===6)await shot('Six');
+  await act('select0');await state('review');
+  assert.match(await p.innerText('.review-price .price'),new RegExp(n+',000'));
+  const dates={1:'12月31日',3:'2027年2月28日',6:'2027年5月31日',12:'2027年11月30日'};
+  const text=await p.innerText('.review-price .dates');
+  assert.ok(text.includes('2026年12月25日')&&text.includes(dates[n]));
+  await act('account');await state('account');
+  console.log('CASE W02 selected and confirmed months',n,'yen',n*1000);
  }
  assert.deepEqual(calls,['send','verify']);
  for(const n of [3,6,12,1,3,6,1,3,12,1])await length(n);
@@ -107,6 +117,10 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await shot('Stack');
  await length(12);assert.match(await p.innerText('.expiry'),/2028年2月29日/);await shot('StackYear');
  await length(3);await act('select1');await state('review');await shot('StackReview');
+ assert.ok((await p.innerText('.review-price')).includes('2027年2月28日'));
+ assert.ok((await p.innerText('.review-price')).includes('2027年5月31日'));
+ assert.match(await p.innerText('.review-price .price'),/3,000/);
+ console.log('CASE W02-16 both expiry dates and price');
  assert.equal(await p.locator('.expiry').count(),2);await p.check('[name=consent]');await submit();
  await p.waitForURL('https://square.link/**');assert.deepEqual(checkout,{period:'2027-03',duration:3,accept:true});
  const basePaid=profile;
@@ -115,6 +129,8 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  assert.equal(await p.locator('[data-action^=select]').count(),0);await shot('StackWaiting');
  profile={...basePaid,paidThrough:'2027-05',lastPurchase:{period:'2027-03',duration:3,totalJPY:3000}};
  await act('refresh');await state('account');assert.match(await p.innerText('.active'),/2027年5月31日/);
+ assert.match(await p.innerText('#status'),/3,000/);
+ console.log('CASE W02-17 active through May and amount');
  await shot('StackPaid');await act('extend');await length(1);assert.match(await p.innerText('.expiry'),/2027年6月30日/);
  await shot('StackAgain');await act('select1');await state('review');await p.check('[name=consent]');await submit();
  await p.waitForURL('https://square.link/**');assert.deepEqual(checkout,{period:'2027-06',duration:1,accept:true});
@@ -124,13 +140,21 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  orders={items:[{period:'2027-06',duration:1,ref:'KT-2612-0537',state:'paid',yen:1000,timestamp:now},
    {period:'2027-03',duration:3,ref:'KT-2612-0536',state:'paid',yen:3000,timestamp:now},
    {period:'2026-12',duration:3,ref:'KT-2612-0535',state:'paid',yen:3000,timestamp:now}]};
- await act('orders');await state('orders');await shot('StackOrders');orders=states;await act('refresh');await state('orders');await size(369,622);await shot('Orders');
+ await act('orders');await state('orders');await shot('StackOrders');
+ const stacked=[{period:'2027-07',duration:6,ref:'KT-2612-0538',state:'paid',yen:6000,timestamp:now},...orders.items];
+ orders=data=>data.before==='previous'?{items:stacked.slice(3)}:{items:stacked.slice(0,3),before:'previous'};
+ await act('refresh');await state('orders');assert.equal(await p.locator('.order').count(),3);
+ await act('more');await state('orders');await p.waitForSelector('[data-detail="3"]');
+ assert.deepEqual(await p.locator('.order button > span:last-child b').allInnerTexts(),['¥6,000','¥1,000','¥3,000','¥3,000']);
+ console.log('CASE W04-18 four rows in two pages, no repeated continuation months');
+ orders=states;await act('refresh');await state('orders');await size(369,622);await shot('Orders');
  await size(390,844);
  orders={items:[{period:'2026-12',duration:3,ref:'KT-2612-0535',state:'paid',yen:3000,timestamp:now},...items.map((x,i)=>({...x,state:['refunded','cancelled','squarePending'][i]}))]};
  await act('refresh');await state('orders');await shot('Mixed');await click('[data-detail="0"]');await shot('Detail',false);await dismiss();
  assert.equal(await p.locator('.order').count(),4);
  await click('[data-detail="0"]');
  const detail=await p.innerText('dialog[open]');
+ assert.match(detail,/2027\s*年\s*2\s*月/);
  for(const str of ['3,000','2026','12','2027','KT-2612-0535','已支付'])assert.ok(detail.includes(str),str);
  await dismiss();await state('orders');assert.equal(await p.locator('.order').count(),4);
  console.log('CASE W04-02 W04-03 single order details, paid amount, period, reference, list retained');
@@ -148,6 +172,19 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  console.log('CASE W04-01 empty state and no orders');
  await act('account');
  await act('logout');await shot('Logout',false);await dismiss();await state('account');
+ const options=async(t,n,start,end)=>{
+  await p.evaluate(t=>{Date.now=()=>t},Date.parse(t+'T12:00:00+09:00'));
+  await act('refresh');await state('account');await length(n);
+  assert.equal(await p.getAttribute('.month','data-start'),start);
+  assert.ok((await p.innerText('.month .dates')).includes(end));
+  assert.ok((await p.innerText('.month .price')).includes(n+',000'));
+ };
+ profile=sample;
+ await options('2028-02-01',1,'2028-02-01','2月29日');
+ await options('2026-12-31',1,'2026-12-31','12月31日');
+ await options('2027-03-15',3,'2027-03-15','5月31日');
+ await p.evaluate(t=>{Date.now=()=>t},now);
+ console.log('CASE W02-06 W02-13 W02-22 leap date, last day full price, lapsed rejoin');
  for(const reason of ['cancelled','refunded','review']){
   profile={...sample,checkoutState:reason,...(reason==='review'?{reviewPeriods:['2026-12','2027-01'],pendingPlans}: {})};
   await p.evaluate(()=>sessionStorage.setItem('period','2026-12'));await go();await state('account');await shot('State'+reason);

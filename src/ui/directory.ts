@@ -32,8 +32,12 @@ export function directory(u:DirectoryView, page:string){
     const r=data.results;
     if(!r) return heading+actions(act('recheck','liveRetry'),act('statsOff','withdrawStats','bare'));
     const p=r.prediction;
-    const score=(key:string,n:number)=>'<div class="score-line"><div class="between"><span>'+T(key)+
-      '</span><strong>'+fmt(n)+'%</strong></div><progress max="100" value="'+n+'"></progress></div>';
+    const score=(key:'totalPred'|'vocab'|'reading'|'listen',n:number)=>{
+      const labelId='l06-score-'+key;
+      return '<div class="score-line"><div class="between"><span id="'+labelId+'">'+T(key)+
+        '</span><strong>'+fmt(n)+'%</strong></div><progress max="100" value="'+n+
+        '" aria-labelledby="'+labelId+'"></progress></div>';
+    };
     const hours=Math.floor(r.minutes/60);
     const duration=(hours?'<b>'+fmt(hours)+'</b> '+T('hourUnit')+'　':'')+
       '<b>'+fmt(r.minutes%60)+'</b> '+T('minutes');

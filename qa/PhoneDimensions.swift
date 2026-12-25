@@ -6,6 +6,14 @@ private final class PhoneDimensions: NSObject {
     private static var trial: PhoneDimensions?
     private weak var view: WKWebView?
     private var attempts = 0
+    private var usedKeyInput = false
+    private static func inputTarget(_ view: UIView) -> UIKeyInput? {
+        if view.isFirstResponder, let text = view as? UIKeyInput { return text }
+        for child in view.subviews {
+            if let result = inputTarget(child) { return result }
+        }
+        return nil
+    }
     private var last = ""
     private var timer: Timer?
     private var keyboard = CGRect.zero
@@ -50,6 +58,8 @@ private final class PhoneDimensions: NSObject {
         PhoneDimensions.mark("read-" + cmd)
         last=cmd
         switch cmd {
+        case "1-Flow":
+            web.evaluateJavaScript("void window.dispatchEvent(new Event('qaFlow'))")
         case "2-Login":
             web.evaluateJavaScript("document.querySelector('[data-go=A02]')?.click()")
         case "3-Keyboard","6-LandscapeKey":
@@ -67,10 +77,17 @@ private final class PhoneDimensions: NSObject {
         DispatchQueue.main.asyncAfter(deadline:.now() + 2.1) { [weak self] in
             guard let runner=self,let w=runner.view else {return}
             PhoneDimensions.mark("observe-" + cmd)
+            if cmd == "3-Keyboard" && !runner.usedKeyInput && runner.keyboard.height > 0,
+               let target = PhoneDimensions.inputTarget(w) {
+                target.insertText("kwtest")
+                runner.usedKeyInput = true
+                runner.last = ""
+                return
+            }
             if w.isLoading { PhoneDimensions.mark("loading") }
             if w.estimatedProgress >= 1 { PhoneDimensions.mark("progress-complete") }
             let js = """
-            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
+            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {entry:document.querySelector("input[name=email]")?.value==="kwtest",flow:document.documentElement.dataset.flow||"not-run",bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
             """
             w.evaluateJavaScript(js) { value,error in
                 PhoneDimensions.mark("response-" + cmd)
@@ -85,8 +102,10 @@ private final class PhoneDimensions: NSObject {
                     needsTime = !w.isUserInteractionEnabled || page != "A01" || !(rec["login"] is [Any]) ||
                         (rec["bridge"] as? String) == "connected" || (rec["bridge"] as? String) == "waiting"
                     if !needsTime { PhoneDimensions.mark("login-visible") }
+                case "1-Flow": needsTime = (rec["bridge"] as? String) == "running"
                 case "2-Login": needsTime = page != "A02"
-                case "3-Keyboard","6-LandscapeKey": needsTime = runner.keyboard.height == 0
+                case "3-Keyboard": needsTime = runner.keyboard.height == 0 || (rec["entry"] as? Bool) != true
+                case "6-LandscapeKey": needsTime = runner.keyboard.height == 0
                 case "4-Hide": needsTime = runner.keyboard.height > 0
                 case "5-Rotate": needsTime = width <= height
                 case "7-Back": needsTime = width >= height
@@ -100,6 +119,7 @@ private final class PhoneDimensions: NSObject {
                 }
                 runner.attempts = 0
                 rec["interactive"]=w.isUserInteractionEnabled
+                rec["keyInput"]=runner.usedKeyInput
                 rec["step"]=cmd
                 rec["ime"]=Int(runner.keyboard.height)
                 rec["windowWidth"]=Int(w.window?.bounds.width ?? 0)

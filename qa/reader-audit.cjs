@@ -138,11 +138,16 @@ async function app(browser){
    await state('C09','C-return');await key('node-2');await state('C09');
    check(await p.locator('.lesson-list li').count()===8&&!await p.locator('.lesson-list a,.lesson-list button').count(),'course only no fake lesson targets');
    await p.evaluate(()=>{const v=document.querySelector('.view');v.scrollTop=v.scrollHeight});await state('C09','C-end');
-   await key('launchCourse');await state('D05');await key('accept');await assertAlert('E-ticket');await back();
+   const documentCheck=await p.locator('.lesson-list li').allTextContents();check(titles.every((t,i)=>documentCheck[i]?.includes(t)),'C01-02 lesson order and titles');
+   await key('launchCourse');await state('D05');await key('accept');await assertAlert('E-ticket');
+   const words=require('../src/locales/zh.json');
+   check((await p.innerText('[role=alert]')).includes(words.again),'D05-04 expiry copy');
+   await back();
    check(await screen()==='C09','cancel from detail');
    await p.evaluate(()=>window.kotoriwaStudyUnavailable?.());
    check(!!await p.locator('[role=alert]').count(),'native network failure reaches user');
    if(!before)await assertAlert('E-native');
+   check((await p.innerText('[role=alert]')).includes(words.unavailable),'D05-06 native error');
    await back();await back();await key('node-8');await state('C09','C-empty');check(!await exists('launchCourse'),'no launch empty leaf');
    await back();await back();await key('liveCatalog');await key('node-1');await key('node-2');
    check(calls.filter(c=>c==='courses').length===1&&calls.filter(c=>c==='course').length===4,'cache nested course after retry');
@@ -151,9 +156,17 @@ async function app(browser){
    check(!calls.includes('results'),'L06-01 no stats request until consent');
    await key('allowStats');await state('L06','L-results');
    check(granted&&shared&&await p.locator('progress').count()===4,'optional statistics');
+   const labels=await p.locator('progress').evaluateAll(bars=>bars.map(b=>{
+    const reference=b.getAttribute('aria-labelledby');
+    const match=document.getElementById(reference);
+    return !!reference&&match?.textContent.trim()&&match.closest('.score-line')===b.closest('.score-line')&&document.querySelectorAll('[id="'+reference+'"]').length===1?reference:null;
+   }));
+   check(labels.every(Boolean)&&new Set(labels).size===4,'L06-02 four labelled progress indicators');
+   console.log('CASE L06-02 unique translated names for all four indicators PASS');
    check((await p.locator('progress').evaluateAll(ps=>ps.map(p=>p.value))).join(',')==='60,70,50,65','L06-02 predicted scores');
    check((await p.innerText('.view')).includes('N3')&&/2\s*小时\s*5\s*分/.test(await p.innerText('.view')),'L06-02 125 minutes N3');
    noData=true;await key('liveRetry');await state('L06','L-nodata');check(!await p.locator('progress').count(),'no stale prediction');
+   check((await p.innerText('body')).includes(words.needPractice),'L06-03 practice hint');
    nextError='UNAVAILABLE';await key('liveRetry');await state('L06','L-error');
    await key('liveRetry');await key('withdrawStats');await state('L06','L-off');
    check(!granted&&!await p.locator('progress').count(),'withdraw clears chart');
@@ -187,6 +200,7 @@ async function app(browser){
     await wait(p,'[role=alert]');await picture(p,'E-activation');
     await shift(3*86400000+800);check(calls.length===n+1,'failed activation not retried on every resume');
     await key('recheck');check(await screen()==='H01','activation manual recovery');
+    check(calls.length===n+2,'A03-04 only one extra manual request');
     await shift(8*86400000+100);check(await screen()==='S02','deadline after delayed activation');
     await p.reload();await ready();mode='active';
     await key('A02');await key('A07');

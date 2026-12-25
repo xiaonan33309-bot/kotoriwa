@@ -172,3 +172,19 @@ for(const variant of ['otherMerchant','unavailable','unconfirmed','late','wrongO
   if(variant==='unconfirmed')assert.equal(attempts,3);
  });
 }
+
+
+test('SQ-01 invalid duration and SQ-06 blocked middle month leave zero partial reservations',async()=>{
+ const f=fixture(3000);await assert.rejects(f.checkout('2026-12',2),/PERIOD/);
+ assert.equal(f.rows.size,1);
+ const existing={state:'paid',orderId:'prior'};
+ f.rows.set('memberships/demo/months/2027-01',existing);
+ await assert.rejects(f.checkout('2026-12',3),/OVERLAP/);
+ assert.equal(f.calls.length,0);assert.equal(f.record(),undefined);
+ assert.equal(f.record('2027-02'),undefined);assert.deepEqual(f.record('2027-01'),existing);
+});
+test('SQ-25 partial refund ten yen holds full term for review',async()=>{
+ const f=fixture();await f.checkout('2026-12',1);await f.notify();
+ f.payment.refunded_money={amount:10,currency:'JPY'};await f.notify();
+ assert.equal(f.record().state,'review');assert.equal(receipt(f.record(),time),null);
+});

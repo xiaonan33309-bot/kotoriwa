@@ -15,7 +15,11 @@ const app=initializeApp({projectId}),db=getFirestore(app);
 let time=Date.parse('2026-12-25T16:05:00+09:00');
 const now=()=>time;
 const email='u'+randomUUID()+'@example.invalid',user={uid:randomUUID(),email,authTime:now()};
-const service=makeService(db,{create:async()=>123,enter:async()=>({href:'https://provider.invalid/sso/login?ticket=fixture',expiresAt:now()+60000})},now);
+const tickets=[];
+const service=makeService(db,{create:async()=>123,enter:async()=>{
+ tickets.push(now());
+ return {href:'https://provider.invalid/sso/login?ticket=fixture',expiresAt:now()+60000};
+}},now);
 const orders=new Map(),pay=new Map();
 const request=async(url,init)=>{
  const id=url.split('/').at(-1);
@@ -91,5 +95,7 @@ try{
  assert.equal(seen[0],'P1');assert.equal(seen[1],'P0');
  console.log('Archive cursor and mixed monthly payments in Firestore OK.');
  const {default:journey}=await import('../../qa/checkout-journey.cjs');
- await journey({gateway,db,service,shop,now,orders,settle,advance:ms=>{time+=ms}});
+ // Independent synthetic user and clock for the noon checkout scenario.
+ time=Date.parse('2026-12-25T11:58:59+09:00');
+ await journey({gateway,db,service,shop,now,orders,settle,tickets,advance:ms=>{time+=ms}});
 }finally{await db.terminate();await deleteApp(app)}

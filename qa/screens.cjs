@@ -68,8 +68,16 @@ function simulate(){
   };
 }
 
-const show=new Set(['A01','A02','A04','A06','H01','H02','C01','C09','D05','L06','L06-results','U01','U11','U12','S01','S02','D01','D02','D03','P01','W01','W02','W03','W04','W05','W06','W07','W08','W09','W10']);
+const show=new Set(['A01','A02','A07','A04','A06','H01','H02','C01','C09','D05','L06','L06-results','U01','U11','U12','S01','S02','D01','D02','D03','P01','W01','W02','W03','W04','W05','W06','W07','W08','W09','W10']);
 async function observe(p,key,locale){
+  if(key==='L06-results'){
+    for(const [k,v] of [['totalPred',57],['vocab',84],['reading',52],['listen',45]]){
+      const bar=p.getByRole('progressbar',{name:copy[locale][k],exact:true});
+      if(await bar.count()!==1||await bar.getAttribute('max')!=='100'||Number(await bar.getAttribute('value'))!==v)
+        throw Error('L06-02 '+locale+' '+k+' accessible name or value');
+    }
+    console.log('CASE L06-02 progressbar accessible names, values and max PASS',locale);
+  }
   {
     const text=await p.locator('body').innerText();
     if(key==='A02'&&!text.includes(copy[locale].emailhint))throw Error('Missing email guidance');
@@ -130,7 +138,7 @@ async function learner(p,l){
   await go(p,'A06');await go(p,'set-'+l);await inspectState('A01');
   await go(p,'A06');await inspectState('A06');await go(p,'back');
   await go(p,'P01');await inspectState('P01');await go(p,'back');
-  await go(p,'A02');await inspectState('A02');await field(p,'email','sample.learner.2026.sizecheck@example.invalid');await go(p,'send');
+  await go(p,'A02');await inspectState('A02');await go(p,'A07');await inspectState('A07');await go(p,'back');await field(p,'email','sample.learner.2026.sizecheck@example.invalid');await go(p,'send');
   await inspectState('A04');await field(p,'authLink','https://demo-kotoriwa.firebaseapp.com/__/auth/action?mode=signIn&oobCode=fixture');
   await go(p,'verified');await inspectState('H02');await go(p,'recheck');await inspectState('H01');
   await go(p,'liveCatalog');await wait(p,'[data-go=node-1]');await inspectState('C01');await go(p,'node-1');await wait(p,'[data-go=launchCourse]');await inspectState('C09');

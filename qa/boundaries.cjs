@@ -65,6 +65,18 @@ assert.ok(html.includes('data-project="demo-kotoriwa"')&&html.includes(origin));
   }catch(e){console.log('CASE '+id+' FAIL '+e.name+' '+(String(e.stack).match(/boundaries.cjs:\d+/)?.[0]||''));failed++}
   finally{await p.close()}
  }
+ await run('A03-05-A03-07-recheck',async({login,d,k,show,text,has})=>{
+  d.mode='inactive';await login();
+  for(const [mode,label] of [['revoked','accessRevoked'],['review','accessReview']]){
+   d.mode=mode;await k('recheck');await show('H02');await text(copy[label]);
+   assert.ok(await has('U11'));assert.ok(!await has('liveCatalog')&&!await has('hostedStudy'));
+  }
+ });
+ await run('L06-01-A03-06-denied',async({login,d,k,count,show,text,has,back})=>{
+  await login();await k('liveStats');await back();await k('hostedStudy');await show('D05');
+  d.code='DENIED';await k('accept');await show('H02');await text(copy.accessDenied);
+  assert.equal(count('results'),0);assert.equal(count('study'),1);assert.ok(!await has('liveCatalog'));
+ });
  await run('A02-01',async({p,k,count})=>{
   await k('A02');await p.fill('[name=email]','abc');await k('send');
   assert.equal(count('send'),0);assert.ok(await p.locator('[role=alert]').count());
@@ -125,6 +137,8 @@ assert.ok(html.includes('data-project="demo-kotoriwa"')&&html.includes(origin));
  });
  await run('U01-01-U01-02-U01-03-U01-04',async({p,login,k,text,back})=>{
   await login();await k('U01');for(const s of ['FirstName','FirstNick',email])await text(s);
+  const pairs=await p.locator('.pair').evaluateAll(a=>a.map(x=>[x.querySelector('span').textContent,x.querySelector('b').textContent]));
+  assert.deepEqual(pairs,[[copy.name,'FirstName'],[copy.nick,'FirstNick'],[copy.email,email]]);
   await k('U11');assert.match(await p.getAttribute('a[href^=mailto]','href'),/^mailto:[^?]+\?subject=Kotoriwa$/);
   await p.evaluate(()=>window.kotoriwaMailUnavailable());await text(copy.noMail);await back();await k('U12');await k('S01');await text(email);await text(copy.logouthelp);
  });
@@ -134,7 +148,8 @@ assert.ok(html.includes('data-project="demo-kotoriwa"')&&html.includes(origin));
   d.code='UNAVAILABLE';await k('liveRetry');await k('liveRetry');await text('N3');
   assert.equal(await p.locator('[role=alert]').count(),0);
   await back();await logout();d.identity='second@example.invalid';d.consent=false;
-  await login();await k('U01');await text('SecondNick');assert.ok(!(await body()).includes('FirstName'));
+  await login();await k('U01');await text('SecondNick');await text('SecondName');await text(d.identity);
+  for(const value of ['FirstName','FirstNick',email])assert.ok(!(await body()).includes(value));
   await k('home');await k('liveCatalog');await text('SecondCourse');assert.ok(!(await body()).includes('FirstCourse'));
   await back();await k('liveStats');await show('L06');assert.ok(!(await body()).includes('N3'));
  });

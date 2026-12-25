@@ -7,6 +7,7 @@ const dir=fs.realpathSync('.');
 assert.ok(process.env.GITHUB_ACTIONS==='true'&&process.env.KOTORIWA_PROJECT==='demo-kotoriwa');
 assert.equal(dir,fs.realpathSync(path.join(process.env.RUNNER_TEMP,'bridge-test')));
 const entry='scripts/learner.cjs';
+fs.appendFileSync(entry,'\n'+fs.readFileSync('qa/native-flow.js','utf8')+'\n');
 fs.appendFileSync(entry,`
 (async()=>{
   if(project!=='demo-kotoriwa')return;
@@ -20,8 +21,13 @@ fs.appendFileSync(entry,`
   state('connected');
   try{
     await authorizeStudy('https://course.invalid');
+    if(vault)window.addEventListener('qaFlow',()=>{
+      state('running');
+      runIsolatedFlows().then(()=>state('yes'),()=>state('rejected'));
+    },{once:true});
+    else await runIsolatedFlows();
     state('yes');
-  }catch{state('rejected')}
+  }catch{if(!vault)console.log('KW-FLOW-'+document.documentElement.dataset.flow);state('rejected')}
 })();
 `);
 // Only export the status of the synthetic WebMessagePort exchange. Avoid
@@ -33,7 +39,7 @@ assert.equal(src.split(hook).length,2);
 fs.writeFileSync(java,src.replace(hook,`client.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage event) {
                 String label=event.message();
-                if(label.matches("KW-BRIDGE-(waiting|unavailable|connected|yes|rejected)"))
+                if(label.matches("KW-FLOW-[A-Z][0-9][0-9]")||label.matches("KW-BRIDGE-(waiting|unavailable|connected|yes|rejected)"))
                     android.util.Log.i("KWProbe",label);
                 return true;
             }

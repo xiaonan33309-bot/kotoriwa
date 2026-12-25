@@ -78,7 +78,7 @@ test('course ancestors do not expose siblings and scoped provisioning confirms e
 test('provider errors are specific to each operation',async()=>{
   for(const [status,op,reason] of [[404,x=>x.detail(3),'COURSE'],[400,x=>x.enter(2,3),'COURSE'],
       [403,x=>x.enter(2),'DISABLED'],[403,x=>x.results(2),'CONSENT'],[404,x=>x.results(2),'UNBOUND'],
-      [429,x=>x.courses(),'LIMIT'],[500,x=>x.courses(),'UNCERTAIN']]){
+      [429,x=>x.courses(),'LIMIT'],[500,x=>x.courses(),'UNCERTAIN'],[500,x=>x.detail(3),'UNCERTAIN']]){
     const client=ippo({origin:'https://provider.invalid',token:'fixture',request:async()=>({status})});
     await assert.rejects(op(client),e=>e.message===reason);
   }
@@ -140,6 +140,9 @@ test('a failed identity cleanup is retried only with the matching closure lock',
   db.doc=(()=>{const old=db.doc;return path=>{const d=old(path);d.set=v=>rows.set(path,v);return d}})();
   const deleted=[];
   const service=makeService(db,{changes:async()=>({learners:[],cursor:null})},()=>clock,async id=>{deleted.push(id)});
+  profile.closure='another';
+  await service.midnight();assert.deepEqual(deleted,[]);
+  profile.closure='t1';
   await service.midnight();await service.midnight();
   assert.deepEqual(deleted,['fixture']);assert.equal(rows.get('closureRequests/fixture').authPending,false);
 });
@@ -293,6 +296,29 @@ test('bad password attempts are limited before the identity service is called',a
   await assert.rejects(sign(),/LIMIT/);assert.equal(tries,5);
 });
 
+test('A07-08 expired retry window allows a correct assigned seat at 60 seconds',async()=>{
+  const {db,rows}=fixture();
+  rows.clear();
+  let t=clock,attempts=0;
+  const origin='https://provider.invalid';
+  const service=makeService(db,{origin},()=>t);
+  const identity={password:async()=>{if(++attempts<=5)throw new Failure('AUTH');return {idToken:'fixture'}}};
+  const auth={verifyIdToken:async()=>({uid:who.uid,email:who.email,auth_time:t/1000,
+    firebase:{sign_in_provider:'password'},kwSeat:{uid:who.uid,email:who.email,origin}})};
+  const gate=gateway({db,service,identity,auth,studyOrigin:origin,now:()=>t});
+  const sign=()=>gate({action:'password',ip:'local',data:{audience:'learner',email:who.email,password:'fixture'}});
+  for(let i=0;i<5;i++)await assert.rejects(sign(),/AUTH/);
+  t=clock+59999;await assert.rejects(sign(),/LIMIT/);assert.equal(attempts,5);
+  t=clock+60000;const r=await sign();assert.ok(r.windows[0].end>t);assert.equal(attempts,6);
+});
+test('A02-08 missing account is not registered by App verification',async()=>{
+ const {db,rows}=fixture();rows.clear();
+ const service=makeService(db,{},()=>clock);
+ const gate=gateway({db,service,now:()=>clock,identity:{verify:async()=>({idToken:'fixture'})},
+   auth:{verifyIdToken:async()=>({uid:who.uid,email:who.email,email_verified:true,auth_time:clock/1000})}});
+ await assert.rejects(gate({action:'verify',data:{email:who.email,audience:'learner',code:'example',register:true}}),/REGISTER/);
+ assert.equal(rows.size,0);
+});
 test('same project cutover accepts only verified receipts for the selected mode',()=>{
   const before=process.env.KOTORIWA_BILLING_MODE;
   try {
@@ -521,4 +547,57 @@ test('do not start checkout on a blocked or mismatched IPPO link, allow normal r
   rows.set('ippoBindings/fixture',{...active,providerStatus:'suspended'});
   await shop.prepare(who,'2026-12',3);
   assert.equal(calls,1);
+});
+
+
+test('D02-12 deleting an account preserves a verified payment',async()=>{
+ const {db,rows}=fixture();
+ const original=record();rows.set(current,original);
+ const service=makeService(db,{},()=>clock);
+ await service.close(who,async()=>{});
+ assert.equal(rows.get('profiles/fixture').blocked,true);
+ assert.deepEqual(rows.get(current),record());
+});
+test('W02-15 expires after January and does not issue automatic charges',async()=>{
+ const {db,buy,charges}=prepaidFixture();
+ await buy('2026-12',1);await buy('2027-01',1);
+ assert.equal(charges.size,2);
+ const end=makeService(db,{},()=>Date.parse('2027-02-01T00:00:00+09:00'));
+ assert.ok(!(await end.profile(who)).order);assert.equal(charges.size,2);
+});
+test('W04-17 same-month history 14 plus active, and OP-02 restricted response',async()=>{
+ const {db,gate,rows}=fixture();
+ rows.get('profiles/fixture').hasOrderHistory=true;
+ rows.set(current,{...record(),squareLink:'fixture',token:'fixture'});
+ const expected=['example'];
+ for(let i=14;i>=1;i--){
+  const id='X'+String(i).padStart(2,'0');
+  rows.set('memberships/fixture/history/2026-12.1700000000000.'+id,{period:'2026-12',state:'refunded',orderId:id});
+  expected.push(id);
+ }
+ const api=gate(makeService(db,{},()=>clock));
+ const list=before=>api({action:'orders',token:'fixture',data:{before,uid:'another'}});
+ const a=await list(),b=await list(a.before);
+ assert.equal(a.items.length,12);assert.equal(b.items.length,3);assert.equal(b.before,null);
+ assert.deepEqual([...a.items,...b.items].map(x=>x.ref),expected);
+ assert.deepEqual(Object.keys(a.items[0]).sort(),['duration','period','ref','state','timestamp','yen']);
+});
+test('W04-18 all four separate receipts',async()=>{
+ const {db,buy,list,charges}=prepaidFixture();
+ await buy('2026-12',3);await buy('2027-03',3);await buy('2027-06',1);await buy('2027-07',6);
+ const p=await list(),q=await list(p.before);
+ assert.deepEqual([p.items.length,q.items.length],[3,1]);assert.equal(q.before,null);
+ const entries=[];let before;
+ do{const next=await list(before);entries.push(...next.items);before=next.before}while(before&&entries.length<12);
+ assert.equal(entries.length,4);assert.equal(new Set(entries.map(x=>x.ref)).size,4);
+ assert.deepEqual(entries.map(x=>x.yen),[6000,1000,3000,3000]);
+ assert.equal(charges.size,4);
+ const end=makeService(db,{},()=>Date.parse('2028-01-01T00:00:00+09:00'));
+ assert.ok(!(await end.profile(who)).order);assert.equal(charges.size,4);
+});
+test('W04-19 a refunded term is distinguishable from a repurchase',async()=>{
+ const {buy,refund,list}=prepaidFixture();await buy('2026-12',3);await refund(1);await buy('2026-12',3);
+ const {items}=await list();
+ assert.equal(items.length,2);assert.deepEqual(items.map(x=>x.state),['paid','refunded']);
+ assert.notEqual(items[0].ref,items[1].ref);
 });
