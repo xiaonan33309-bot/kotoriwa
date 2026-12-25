@@ -110,6 +110,25 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
    await submit();assert.equal(count('squareCheckout'),0);assert.equal(await any('select0'),0);
    assert.equal(await page.locator('.active').count(),1);
   });
+  await check('prepaid-tail-retry-after-login',async({page,state,goto,any,tap,calls})=>{
+   state.profile={...account,order,paidThrough:'2027-11',pendingPeriod:'2027-12',
+      pendingPlans:[{period:'2027-12',termStart:'2027-12',duration:6,totalJPY:6000}],checkoutState:'open'};
+   await goto();assert.equal(await any('select1'),0);
+   await tap('refresh');assert.equal(calls.at(-1).d.reconcile,'2027-12');
+   assert.equal(await any('select1'),1);
+   await tap('select1');
+   assert.match(await page.locator('#panel').innerText(),/6,000/);
+   assert.match(await page.locator('#panel').innerText(),/2028年5月31日/);
+  });
+  await check('stale-extension-never-silently-moves',async({page,state,goto,any,tap,submit,count})=>{
+   state.profile={...account,order,paidThrough:'2027-02'};
+   await goto();await tap('select1');await page.check(fields('consent'));
+   state.attempt='OVERLAP';state.profile={...account,order,paidThrough:'2027-05'};
+   await submit();assert.equal(count('squareCheckout'),1);assert.equal(await any('select1'),1);
+   assert.match(await page.locator('.active').innerText(),/2027年5月31日/);
+   await tap('select1');assert.equal(await page.isChecked(fields('consent')),false);
+   assert.equal(count('squareCheckout'),1);
+  });
   await check('pending-next-and-order-paging',async({page,state,goto,tap,any,calls})=>{
    state.profile={...account,order,pendingPeriod:next};await goto();
    assert.equal(await any('select1'),0);assert.equal(await page.locator('.active').count(),1);

@@ -166,7 +166,7 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
       const who = await principal(tokens.idToken);
       if (who.assigned || who.email !== email) throw new Failure('AUTH');
       const learner=data.audience==='learner';
-      const result=await service.profile(who,learner?{}:data);
+      const result=await service.profile(who,learner?{}:data,!learner);
       return { ...tokens, ...(learner?learningView(result):result) };
     }
     if (!token && !data.refreshToken) throw new Failure('AUTH');
@@ -230,7 +230,7 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
         {
           const state = data.audience!=='learner' && data.reconcile && checkout
             ? await checkout().reconcile(who,data.reconcile) : null;
-          result=await service.profile(who);
+          result=await service.profile(who,{},data.audience!=='learner');
           if (state) result.checkoutState=state;
         }
         if(data.audience==='learner') result=learningView(result);

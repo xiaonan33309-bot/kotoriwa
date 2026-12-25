@@ -74,7 +74,13 @@ p{color:var(--sub);font-size:15px}
 .lengths [aria-pressed=true]{background:var(--ink);color:white}
 .lengths{margin:0 0 5px;grid-template-columns:repeat(4,minmax(0,1fr));font-size:15px;gap:1px}
 .active{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
-.active+.month{margin-top:16px}
+.active+.month,.extend{margin-top:16px}
+.extend{color:var(--ink);background:var(--bg);font-size:16px}
+.expiry{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;margin:14px 0;font-size:15px}
+.expiry span{color:var(--sub)}
+.expiry+.expiry{padding-top:12px;border-top:1px solid #bed2c4}
+.expiry+.expiry b{color:var(--ink);font-size:17px}
+.expiry b,.active b{font-variant-numeric:tabular-nums}
 .note:empty{display:none}
 .between:has(+ .note:empty){margin-bottom:14px}
 @media(max-width:370px){.lengths{font-size:14px}}

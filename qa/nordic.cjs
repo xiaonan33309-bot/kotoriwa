@@ -88,11 +88,34 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await p.goto(url+'/?return=1');await state('account');await shot('Waiting');
  assert.equal(await p.locator('[data-action^=select]').count(),0);
  await size(568,320);await shot('Landscape',false);await size(390,844);
- profile={...sample,order:paid,upcoming:{...paid,period:'2027-01'}};
+ profile={...sample,order:paid,upcoming:{...paid,period:'2027-01'},paidThrough:'2027-02',lastPurchase:{period:'2026-12',duration:3,totalJPY:3000}};
  await act('refresh');await state('account');await shot('Paid');
  await p.evaluate(()=>document.querySelector('#open').addEventListener('click',e=>e.preventDefault(),{once:true}));
  await click('#open');await p.waitForFunction(()=>document.querySelector('#app-hint').textContent.length>0);await shot('Hint');await p.evaluate(()=>document.querySelector('#app-hint').textContent='');
- await act('orders');await state('orders');await size(369,622);await shot('Orders');
+ await act('extend');await state('account');
+ assert.match(await p.innerText('.active'),/2027年2月28日/);
+ assert.match(await p.innerText('.expiry'),/2027年5月31日/);
+ await shot('Stack');
+ await length(12);assert.match(await p.innerText('.expiry'),/2028年2月29日/);await shot('StackYear');
+ await length(3);await act('select1');await state('review');await shot('StackReview');
+ assert.equal(await p.locator('.expiry').count(),2);await p.check('[name=consent]');await submit();
+ await p.waitForURL('https://square.link/**');assert.deepEqual(checkout,{period:'2027-03',duration:3,accept:true});
+ const basePaid=profile;
+ profile={...basePaid,checkoutState:'checking',pendingPeriod:'2027-03',pendingPlans:[{period:'2027-03',termStart:'2027-03',duration:3,totalJPY:3000}]};
+ await p.goto(url+'/?return=1');await state('account');
+ assert.equal(await p.locator('[data-action^=select]').count(),0);await shot('StackWaiting');
+ profile={...basePaid,paidThrough:'2027-05',lastPurchase:{period:'2027-03',duration:3,totalJPY:3000}};
+ await act('refresh');await state('account');assert.match(await p.innerText('.active'),/2027年5月31日/);
+ await shot('StackPaid');await act('extend');await length(1);assert.match(await p.innerText('.expiry'),/2027年6月30日/);
+ await shot('StackAgain');await act('select1');await state('review');await p.check('[name=consent]');await submit();
+ await p.waitForURL('https://square.link/**');assert.deepEqual(checkout,{period:'2027-06',duration:1,accept:true});
+ profile={...basePaid,paidThrough:'2027-06',lastPurchase:{period:'2027-06',duration:1,totalJPY:1000}};
+ await p.goto(url+'/?return=1');await state('account');assert.match(await p.innerText('.active'),/2027年6月30日/);
+ assert.match(await p.innerText('#status'),/1,000/);await shot('StackDone');
+ orders={items:[{period:'2027-06',duration:1,ref:'KT-2612-0537',state:'paid',yen:1000,timestamp:now},
+   {period:'2027-03',duration:3,ref:'KT-2612-0536',state:'paid',yen:3000,timestamp:now},
+   {period:'2026-12',duration:3,ref:'KT-2612-0535',state:'paid',yen:3000,timestamp:now}]};
+ await act('orders');await state('orders');await shot('StackOrders');orders=states;await act('refresh');await state('orders');await size(369,622);await shot('Orders');
  await size(390,844);
  orders={items:[{period:'2026-12',duration:3,ref:'KT-2612-0535',state:'paid',yen:3000,timestamp:now},...items.map((x,i)=>({...x,state:['refunded','cancelled','squarePending'][i]}))]};
  await act('refresh');await state('orders');await shot('Mixed');await click('[data-detail="0"]');await shot('Detail',false);await dismiss();
