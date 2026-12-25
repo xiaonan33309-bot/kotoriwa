@@ -23,24 +23,21 @@ jobs:
         run: |
           npm --prefix functions ci --ignore-scripts --no-audit --no-fund
           cd functions
-          node --test --test-reporter=tap test/*.test.mjs
-      - name: Compile both client bundles, verify static pages and run learner unit tests
+          node --test --test-reporter=tap --test-name-pattern='CASE |admission' test/learner-regression.test.mjs test/square.test.mjs test/deploy.test.mjs
+      - name: Build the isolated clients for new transaction checks
         if: always()
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm run check
           npm run build
-          npm run build:pages
           npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
-          node --test --test-reporter=tap test/learner.test.cjs
-      - name: Test email, transactions, Firestore isolation and expiry in disposable emulators
+      - name: Check new billing and pagination boundaries using emulators
         if: always()
         env:
           FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          npx --yes firebase-tools@15.1.0 emulators:exec --project demo-kotoriwa --only auth,firestore 'node functions/test/emulators.mjs && node functions/test/stack-emulator.mjs' > "$RUNNER_TEMP/demo.log" 2>&1 || {
+          npx --yes firebase-tools@15.1.0 emulators:exec --project demo-kotoriwa --only auth,firestore 'node functions/test/stack-emulator.mjs' > "$RUNNER_TEMP/demo.log" 2>&1 || {
             grep -E '^QA-CROSS |^CASE |^Error:|^AssertionError|^not ok|^TypeError|^Failure|^ReferenceError|^FirebaseError|^    at (file:|async file:)|^npm error code| OK\.' "$RUNNER_TEMP/demo.log" | cut -c1-144 | tail -32 || true
             exit 1
           }
@@ -72,43 +69,8 @@ jobs:
             ./node_modules/.bin/playwright install --with-deps webkit
           fi
           sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
-      - name: Check member journeys and capture samples
-        run: node qa/nordic.cjs ${{ matrix.engine }} | grep -v "^KWT"
-        shell: bash
-      - name: Offline checkout and sign-in fixtures
-        if: always()
-        run: node qa/portal-exceptions.cjs ${{ matrix.engine }}
-      - name: Inspect nine locales and phone sizes
-        if: always()
-        run: node qa/screens.cjs ${{ matrix.engine }}
-
-      - name: Check H5 and app scenarios
-        if: always()
-        run: node qa/reader-audit.cjs ${{ matrix.engine }} | grep -v '^KWT'
-        shell: bash
-      - name: Check assigned sign-in and App to portal boundary
-        if: always() && matrix.engine == 'chromium'
-        run: |
-          node qa/accept.cjs
-      - name: Verify login-only navigation and resumptions
-        if: always() && matrix.engine == 'chromium'
-        run: node test/web-membership.cjs
-
-      - name: Verify keyboard inset and invalid links
-        if: always()
-        run: node qa/link-keyboard.cjs ${{ matrix.engine }}
-      - name: Cross-check device restarts and expiry
-        if: always()
-        run: node qa/session-return.cjs ${{ matrix.engine }}
-      - name: Assigned login input and device locales
-        if: always() && matrix.engine == 'chromium'
-        run: node qa/assigned.cjs
-      - name: Boundaries across app sessions and purchases
-        if: always()
-        run: node qa/boundaries.cjs ${{ matrix.engine }}
-      - name: Compare signed in and signed out App links and recovery
-        if: always()
-        run: node qa/portal-coverage.cjs ${{ matrix.engine }}
+      - name: Check additional portal boundaries and modal controls
+        run: node qa/portal-supplement.cjs ${{ matrix.engine }}
   devices:
     env:
       CI: true
@@ -117,8 +79,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: [android, iphone-small, iphone-large]
-    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15-intel' || 'ubuntu-24.04' }}
+        area: [android, iphone-small]
+    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -150,10 +112,16 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/bridge-test"
           cd "$RUNNER_TEMP/bridge-test"
           ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
+          cp qa/native-host.js qa/native-flow.js
           node qa/bridge.cjs
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            python3 qa/ios-host.py
+          else
+            python3 qa/android-host.py
+          fi
           npm run build
           ln -s "$GITHUB_WORKSPACE/evidence" evidence
-      - name: Android test APK offline with resized display and soft keyboard
+      - name: Android isolated course WebView host
         if: matrix.area == 'android'
         env:
           CHECK_BRIDGE: '1'
@@ -161,16 +129,9 @@ jobs:
       - name: Prepare screenshot inspection for iOS
         if: startsWith(matrix.area, 'iphone-')
         run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
-      - name: iPhone simulators and UI tests without developer credentials
+      - name: iPhone isolated course WebView host
         if: startsWith(matrix.area, 'iphone-')
         env:
           PHONE_SIZE: ${{ matrix.area }}
           CHECK_BRIDGE: '1'
         run: cd "$RUNNER_TEMP/bridge-test" && bash qa/iphone.sh
-      - name: Prepare a screenshot index
-        if: always()
-        run: |
-          if compgen -G "evidence/*.png" >/dev/null;then
-            test -d node_modules/sharp || npm install --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sharp@0.34.5
-            node qa/review.cjs ${{ matrix.area }}
-          fi

@@ -98,4 +98,85 @@ try{
  // Independent synthetic user and clock for the noon checkout scenario.
  time=Date.parse('2026-12-25T11:58:59+09:00');
  await journey({gateway,db,service,shop,now,orders,settle,tickets,advance:ms=>{time+=ms}});
+
+ // R2 ledger probe. Keep the pre-existing browser journey and order indices untouched.
+ {
+  const {receipt}=await import('../access.mjs');
+  async function actor(){
+   const uid=randomUUID(),who={uid,email:uid+'@example.invalid',authTime:now()};
+   await service.profile(who,{register:true,name:'Demo',nick:'Tests'});
+   const invoke=gateway({db,service,auth:{verifyIdToken:async()=>({...who,email_verified:true,auth_time:now()/1000})},
+      checkout:()=>shop,now});
+   const call=(action,data={})=>invoke({action,data,token:'local-only'});
+   const months=db.collection('memberships/'+uid+'/months');
+   return {uid,months,call,read:async p=>(await months.doc(p).get()).data(),
+    buy:(period,duration=1)=>call('squareCheckout',{period,duration,accept:true})};
+  }
+  time=Date.parse('2026-12-25T12:00:00+09:00');
+  const race=await actor(),prior=orders.size;
+  assert.equal((await race.months.get()).size,0);
+  const submissions=await Promise.allSettled([3,6].map(n=>race.buy('2026-12',n)));
+  const winners=submissions.filter(x=>x.status==='fulfilled');
+  assert.equal(winners.length,1);
+  assert.equal(submissions.find(x=>x.status==='rejected').reason.message,'OVERLAP');
+  assert.equal(orders.size,prior+1);
+  const span=winners[0].value.duration;
+  const reserved=(await race.months.get()).docs.map(x=>x.data());
+  assert.ok(span===3||span===6);
+  assert.deepEqual(reserved.map(x=>x.period).sort(),['2026-12','2027-01','2027-02','2027-03','2027-04','2027-05'].slice(0,span));
+  assert.equal(new Set(reserved.map(x=>x.key)).size,1);
+  assert.ok(reserved.every(x=>x.state==='squarePending' && x.duration===span &&
+    x.squareOrder===[...orders.values()][prior].order_id && !receipt(x,time)));
+  console.log('CASE SQ-05 first concurrent orders 3 vs 6, winner months',span,'one checkout, no orphan reservations');
+
+  time=Date.parse('2026-12-31T23:59:00+09:00');
+  const late=await actor(),pos=orders.size;
+  await late.buy('2026-12');
+  const oid=(await late.read('2026-12')).squareOrder;
+  assert.equal(oid,[...orders.values()][pos].order_id);
+  time=Date.parse('2027-01-01T00:01:00+09:00');
+  await settle(pos);
+  const dec=await late.read('2026-12'),jan=await late.read('2027-01');
+  const stored=(await db.doc('squareOrders/'+oid).get()).data();
+  assert.equal(stored.uid,late.uid);assert.equal(stored.state,'review');
+  assert.equal(stored.paymentId,dec.orderId);assert.equal(dec.orderId,'P'+pos);
+  assert.equal(dec.state,'review');assert.equal(dec.paymentVerified,false);
+  assert.equal(dec.paidAt.toMillis(),time);assert.equal(receipt(dec,time-120000),null);
+  assert.equal(jan,undefined);assert.equal(receipt(jan,time),null);
+  assert.equal((await late.call('profile',{audience:'learner'})).windows.length,0);
+  console.log('CASE SQ-19 same December order paid January 1 00:01 JST, review, neither month entitled');
+
+  time=Date.parse('2027-01-02T12:00:00+09:00');
+  const gap=await actor();
+  await gap.buy('2027-01');await settle(orders.size-1);
+  const feb=Date.parse('2027-02-01T00:00:00+09:00');
+  const old=await gap.read('2027-01');
+  assert.ok(receipt(old,feb-1));assert.equal(receipt(old,feb),null);
+  time=Date.parse('2027-03-15T12:00:00+09:00');
+  assert.equal((await gap.call('profile',{audience:'learner'})).windows.length,0);
+  const renewal=await gap.buy('2027-03');assert.equal(renewal.totalJPY,1000);
+  await settle(orders.size-1);
+  const march=await gap.read('2027-03'),apr=Date.parse('2027-04-01T00:00:00+09:00');
+  assert.equal(await gap.read('2027-02'),undefined);assert.equal(await gap.read('2027-04'),undefined);
+  assert.equal(receipt(march,time-1),null);assert.equal(receipt(march,time).start,time);
+  assert.ok(receipt(march,apr-1));assert.equal(receipt(march,apr),null);
+  assert.equal((await gap.call('profile')).paidThrough,'2027-03');
+  console.log('CASE W02-22 January expiry, February gap, March 15 noon JST through month end only, JPY 1000');
+
+  const list=await actor(),batch=db.batch();
+  const history=db.collection('memberships/'+list.uid+'/history');
+  batch.update(db.doc('profiles/'+list.uid),{hasOrderHistory:true});
+  batch.set(list.months.doc('2027-03'),{period:'2027-03',orderId:'Now',duration:1,amountJPY:1000,state:'paid'});
+  const expected=['Now'];
+  for(let n=1;n<=12;n++){
+   const month=new Date(Date.UTC(2027,2-n,1)).toISOString().slice(0,7);
+   const orderId='Past'+n;expected.push(orderId);
+   batch.set(history.doc(month+'.1700000000000.'+orderId),{period:month,orderId,duration:1,amountJPY:1000,state:'refunded'});
+  }
+  await batch.commit();
+  const a=await list.call('orders');assert.ok(a.before);assert.equal(a.items.length,12);
+  const b=await list.call('orders',{before:a.before});assert.equal(b.items.length,1);assert.equal(b.before,null);
+  assert.deepEqual([...a.items,...b.items].map(x=>x.ref),expected);
+  console.log('CASE W04-04 Firestore current + 12 archived single-month orders, 12+1 ordered unique references (API only)');
+ }
 }finally{await db.terminate();await deleteApp(app)}

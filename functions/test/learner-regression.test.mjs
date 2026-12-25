@@ -601,3 +601,31 @@ test('W04-19 a refunded term is distinguishable from a repurchase',async()=>{
  assert.equal(items.length,2);assert.deepEqual(items.map(x=>x.state),['paid','refunded']);
  assert.notEqual(items[0].ref,items[1].ref);
 });
+
+// R2 ledger probe
+test('CASE D02-10 and IP-08 scheduler keeps unresolvable and foreign-tenant deletions pending',async()=>{
+ const {db,rows}=fixture();
+ const origin='https://same.invalid',tenant='new';
+ const row={providerPending:true,providerOrigin:origin,providerTenant:tenant};
+ rows.set('closureRequests/missing',{...row});
+ rows.set('closureRequests/other',{...row,providerTenant:'old',learnerId:36});
+ rows.set('ippoJobs/bootstrap:new',{});
+ const collection=db.collection,doc=db.doc;
+ db.collection=name=>({where(key,_,val){this.key=key;this.val=val;return this},orderBy(){return this},limit(){return this},
+  async get(){if(name==='ippoBindings')return {empty:true,docs:[]};
+   const docs=(await collection(name).get()).docs.filter(d=>d.data()[this.key]===this.val);
+   return {docs:docs.map(d=>({...d,ref:d}))}}});
+ db.doc=path=>Object.assign(doc(path),{set:v=>rows.set(path,v)});
+ const removed=[];
+ const service=makeService(db,{origin,tenant,changes:async()=>({learners:[],cursor:null}),
+  remove:async id=>removed.push(id)},()=>clock);
+ await service.midnight();
+ assert.deepEqual(removed,[]);
+ assert.deepEqual(rows.get('closureRequests/missing'),{...row,needsReview:true,reason:'missingLearnerId'});
+ console.log('CASE D02-10 pending without learner ID flagged for manual review; zero automatic deletions');
+ assert.deepEqual(rows.get('closureRequests/other'),{...row,providerTenant:'old',learnerId:36});
+ rows.set('closureRequests/control',{...row,learnerId:37});
+ await service.midnight();
+ assert.deepEqual(removed,[37]);assert.equal(rows.get('closureRequests/other').providerPending,true);
+ console.log('CASE IP-08 same host, foreign tenant skipped, eligible control deletion executed once');
+});

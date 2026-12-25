@@ -1,0 +1,132 @@
+"""Instrument only an ephemeral iOS simulator checkout after qa/bridge.cjs."""
+import os
+from pathlib import Path
+
+def require(value, reason):
+    if not value:
+        raise SystemExit(reason)
+
+require(os.environ.get("GITHUB_ACTIONS") == "true" and
+        os.environ.get("KOTORIWA_PROJECT") == "demo-kotoriwa", "CI fixture only")
+root = Path(os.environ["RUNNER_TEMP"]).resolve() / "bridge-test"
+require(Path.cwd().resolve() == root and not root.is_symlink(), "unexpected checkout")
+def read(name):
+    path = Path(name)
+    require(path.resolve() == root / name and path.is_file(), "unsafe input " + name)
+    return path.read_text()
+def once(code, old, new):
+    require(code.count(old) == 1, "source drift: " + old[:54])
+    return code.replace(old, new, 1)
+
+entry = read('scripts/learner.cjs')
+require('qaFlow' in entry and 'qaSignal' in entry and 'hostProbe' in entry, 'missing offline client')
+path = 'ios/Kotoriwa/AppDelegate.swift'
+top, sep, study = read(path).partition('final class StudyController:')
+require(bool(sep), 'no StudyController')
+study = once(study, 'browser = WKWebView(frame:',
+    'QAOffline.install(config, login, end)\n        browser = WKWebView(frame:')
+study = once(study, 'URLRequest(url: login,', 'URLRequest(url: QAOffline.mapped(login),')
+study = once(study, 'url.scheme == "https" else {',
+    '(url.scheme == "https" || (url.scheme == "kwqa" && url.host == "course.invalid")) else {')
+# Record the product decision before the independent transport guard.
+study = once(study, 'decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {', '''
+                 decisionHandler transport: @escaping (WKNavigationActionPolicy) -> Void) {
+        let decisionHandler: (WKNavigationActionPolicy) -> Void = { answer in
+            QAOffline.policy(action, answer)
+            transport(action.request.url?.scheme == "kwqa" ? answer : .cancel)
+        }''')
+study = once(study, 'if response.isForMainFrame,', 'QAOffline.response(response)\n        if response.isForMainFrame,')
+study = once(study, 'closing = true', 'QAOffline.ended(failed)\n        closing = true')
+study = once(study, 'dismiss(animated: true, completion: callback)',
+    'dismiss(animated: true) { callback?(); QAOffline.dismissed() }')
+
+driver = read('qa/PhoneDimensions.swift')
+driver = once(driver, 'runner.view = web', 'runner.view = web\n        QAOffline.client = web')
+driver = once(driver, 'let limit = cmd == "1-Start" ? 58 : 14',
+              'let limit = cmd == "1-Flow" ? 145 : (cmd == "1-Start" ? 58 : 14)')
+driver = once(driver, 'flow:document.documentElement.dataset.flow', 'probe:document.documentElement.dataset.hostProbe||"none",flow:document.documentElement.dataset.flow')
+driver += '\n' + read('qa/StudyProbe.swift')
+
+shell = read('qa/iphone.sh')
+shell = once(shell, 'defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false',
+             '''export PHONE_SIZE=iphone-small CHECK_BRIDGE=1
+test "$PWD" = "$RUNNER_TEMP/bridge-test"
+study_tmp="$(mktemp -d "$RUNNER_TEMP/ios-study.XXXXXXXX")"
+export RUNNER_TEMP="$study_tmp"
+mkdir -p evidence''')
+run = read('qa/iphone.py')
+run = once(run, "devices=listing('devices')", "devices={}  # only a new disposable simulator")
+run = once(run, "if not dtype:continue", "if not dtype or n!='iPhone SE (3rd generation)':continue")
+run = once(run, "def step(name,timeout,keep=True,capture=None):", '''
+stamps={}
+def collect():
+    for f in doc.glob('host-*'):
+        if not re.fullmatch(r'host-[a-zA-Z0-9-]+',f.name):continue
+        key=f.name[5:]
+        if key in stamps:continue
+        stamps[key]=round(float(f.read_text()),4)
+        print('QA-NATIVE iOS', key, stamps[key], flush=True)
+    report['studyTimingsUTCSeconds']=stamps.copy()
+def pump():
+    collect()
+    if 'render2' in stamps and 'leaveRequested' not in stamps:
+        stamps['leaveRequested']=time.time()
+        # Open an installed system app on the disposable simulator. No settings changed.
+        sim('launch',udid,'com.apple.Preferences',seconds=22)
+        collect()
+    if 'leaveRequested' in stamps and 'resumeRequested' not in stamps and time.time()>stamps['deadline2']+1.2:
+        stamps['resumeRequested']=time.time()
+        sim('launch',udid,bid,seconds=22)
+        collect()
+    for key in ['retained','course1','course2','course3']:
+        ack=doc/('ack-'+key)
+        if key in stamps and not ack.exists():
+            time.sleep(.3)
+            photo('Host-'+key)
+            ack.touch()
+    save()
+def judge(flows):
+    collect()
+    print('QA-NATIVE iOS isolated WKURLSchemeHandler responses; times in Unix seconds; synthetic tickets only',flush=True)
+    def seq(*keys):
+        return all(k in stamps for k in keys) and all(stamps[a]<=stamps[b] for a,b in zip(keys,keys[1:]))
+    def shot(key):return 'Host-'+key in snapshots
+    safe=not set(stamps).intersection(['duplicate','unexpectedRequest','newAllowed','mainAllowed',
+        'subAllowed','missingURL','badPolicy','changed','missingCourse','signalFailed','notHTTP'])
+    first=seq('open1','allow1','request1','http1-200','render1')
+    results={
+        'OS-04':first and seq('render1','newCancel','mainCancel','retained') and shot('retained'),
+        'OS-06':first and seq('retained','closed1','dismiss1','course1','signal1','deadline1')
+            and 'button' in stamps and shot('retained') and shot('course1'),
+        'OS-07':seq('open2','allow2','request2','http2-200','render2','background','deadline2','active','course2','signal2')
+            and seq('deadline2','closed2','dismiss2','course2') and shot('course2'),
+        'OS-08':seq('open3','allow3','request3','http3-500','failed3','dismiss3','course3','signal3','deadline3')
+            and 'unexpectedRendered500' not in stamps and shot('course3')
+    }
+    for key in results:
+        results[key]=safe and results[key]
+        print('QA-NATIVE',key,'PASS' if results[key] else 'UNCONFIRMED',flush=True)
+    report['studyChecks']=results
+    report['studyTransport']='WKURLSchemeHandler (offline responses, no live service)'
+    save()
+    return all(results.values()) and flows.get('probe')=='done'
+def step(name,timeout,keep=True,capture=None):''')
+run = once(run, '        time.sleep(.6)', "        if name=='1-Flow':pump()\n        time.sleep(.28 if name=='1-Flow' else .6)")
+start = run.index('def verify():')
+stop = run.index('passed=False',start)
+run = run[:start] + '''def verify():
+    first=begin()
+    if first.get('page')!='A01' or first.get('bridge')!='yes':
+        event('isolated bridge unavailable')
+        return False
+    flows=step('1-Flow',310,False)
+    observed=judge(flows)
+    return observed and flows.get('bridge')=='yes' and flows.get('flow')=='passed' and flows.get('page')=='A01'
+''' + run[stop:]
+run = once(run, '        except sp.TimeoutExpired:pass',
+    "        except sp.TimeoutExpired:pass\n        sim('delete',udid,check=False,seconds=60)")
+compile(run, 'qa/iphone.py', 'exec')
+for dst, content in [(path, top+sep+study), ('qa/PhoneDimensions.swift', driver),
+                     ('qa/iphone.py', run), ('qa/iphone.sh', shell)]:
+    Path(dst).write_text(content)
+print('QA-NATIVE configured simulator-only offline iOS study host')

@@ -188,3 +188,26 @@ test('SQ-25 partial refund ten yen holds full term for review',async()=>{
  f.payment.refunded_money={amount:10,currency:'JPY'};await f.notify();
  assert.equal(f.record().state,'review');assert.equal(receipt(f.record(),time),null);
 });
+
+// R2 ledger probe
+test('CASE SQ-33 inconsistent owner cannot redirect an incoming payment to another account',async()=>{
+ const f=fixture(),rows=f.rows;
+ await f.checkout('2026-12',1);
+ const second={uid:'other',email:'other@example.invalid'};
+ rows.set('profiles/other',{email:second.email});
+ const tx={getAll:async(...keys)=>keys.map(key=>({exists:rows.has(key),data:()=>rows.get(key)})),
+  set:(key,v)=>rows.set(key,v),update:(key,v)=>rows.set(key,{...rows.get(key),...v})};
+ const b=square({doc:k=>k,runTransaction:fn=>fn(tx)},cfg,()=>time,async()=>Response.json({
+  payment_link:{url:'https://square.link/u/other',order_id:'O2',id:'link2'}}));
+ await b.prepare(second,'2026-12',1);
+ const other=()=>rows.get('memberships/other/months/2026-12');
+ assert.equal(f.record().squareOrder,'O1');assert.equal(other().squareOrder,'O2');
+ assert.notEqual(f.record().key,other().key);
+ const before=JSON.stringify([f.record(),other()]);
+ rows.set('squareOrders/O1',{...rows.get('squareOrders/O1'),uid:second.uid});
+ await f.notify();
+ assert.equal(rows.get('squarePayments/P1').status,'review');
+ assert.equal(JSON.stringify([f.record(),other()]),before);
+ assert.equal(receipt(f.record(),time),null);assert.equal(receipt(other(),time),null);
+ console.log('CASE SQ-33 two distinct reservations, mismatched owner held for review, both ledgers unchanged');
+});
