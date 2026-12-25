@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const name=process.argv[2];
 const url='https://kotoriwa-staging.web.app';
 const address='study@example.invalid', now=Date.parse('2026-12-25T12:00:00+09:00');
-const sample={profile:{email:address},billingMode:'sandbox',idToken:'fixture',order:null,upcoming:null};
+const sample={profile:{email:address},billingMode:'sandbox',checkoutEnabled:true,idToken:'fixture',order:null,upcoming:null};
 const dates=['2026-11','2026-10','2026-09'];
 const items=dates.map((period,i)=>({period,ref:'KT-2026-'+(11-i)+'-035',state:'paid',yen:1000,timestamp:Date.parse(period+'-01T00:00:00+09:00')}));
 const states={items};
@@ -133,6 +133,9 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await go();await state('account');await shot('Renew');await act('select1');await state('review');await shot('RenewReview');await act('account');
  profile={...sample,checkoutState:'open',pendingPeriod:'2026-12',pendingPlans};
  await go();await state('account');await act('refresh');await state('account');await shot('Resume');
+ profile={...sample,checkoutEnabled:false};await go();await state('account');await shot('Closed');
+ profile=sample;await go();await state('account');await act('select0');await state('review');await p.check('[name=consent]');
+ error='REVIEW';await submit();await state('account');await shot('Hold');
  profile=sample;error='offline';await go();await state('recover');await shot('NetworkReturn');
  error='';await act('refresh');await state('account');await language('ja');await shot('Japan');
  await size(320,568);await shot('Small');await size(1280,850);await shot('Desktop');

@@ -190,6 +190,9 @@ function planCard(){
   // Always start today for a new member. Renew only after existing paid coverage.
   const m=current.paid?next:current;
   const active=current.paid?'<div class="active"><span class="settled">'+icon('tick')+copy.until+'</span><b>'+localDay(next.previous)+'</b></div>':'';
+  if(user?.checkoutEnabled!==true||user.accountHold)
+    return active+'<section class="month"><p>'+ (user.accountHold?copy.hold:copy.closed)+
+      '</p><a href="mailto:info@mbtix-g.com">info@mbtix-g.com</a></section>';
   if(current.paid&&confirmed&&!m.pending&&!m.retry)
     return active+button(copy.renew+icon('next'),'extend','primary extend');
   const locked=m.pending||m.retry;
@@ -270,7 +273,7 @@ function render(view){
       primary(register?t[7]:copy.sendLink)+
       '<div class="switch-auth"><span>'+(register?copy.returning:copy.newHere)+'</span>'+button(t[register?2:3],register?'login':'register')+'</div>';
   }
-  if(view==='recover')form.innerHTML=head(t[1])+'<p>'+copy.offline+'</p>'+
+  if(view==='recover')form.innerHTML=head(t[1])+'<p class="intro">'+copy.offline+'</p>'+
     button(t[20],'refresh','primary')+button(t[13],'logout','back');
   if(view==='verify')
     form.innerHTML=head(t[9])+'<p class="intro">'+esc(details.email)+'</p>'+field('link',8,'password')+
@@ -282,7 +285,7 @@ function render(view){
   if(view==='account'){
     form.innerHTML=(expected?button(t[20],'refresh','primary pending-refresh'):'')+
       '<div class="between">'+head(t[1])+button(links[0]+icon('next'),'orders','orders-link')+'</div>'+
-      '<p class="note">'+(currentThrough()?(confirmed?'':copy.extend):t[17])+'</p><div id="plan">'+planCard()+'</div>';
+      '<p class="note">'+(user.checkoutEnabled!==true||user.accountHold?'':currentThrough()?(confirmed?'':copy.extend):t[17])+'</p><div id="plan">'+planCard()+'</div>';
   }
   if(view==='review')
     form.innerHTML=button(icon('previous')+copy.edit,'account','back')+head(chosen.i?t[25]:t[18])+
@@ -321,6 +324,11 @@ async function run(fn){
       render('recover');
       if(e.message==='LIMIT')status.textContent=t[27];
       return;
+    }
+    if(screen==='review'&&['DISABLED','CONFIG','REVIEW'].includes(e.message)){
+      if(e.message==='REVIEW')user.accountHold=true;
+      else user.checkoutEnabled=false;
+      render('account');status.textContent='';return;
     }
     if(screen==='review' && ['OVERLAP','PERIOD'].includes(e.message)){
       try { await refresh(); }
@@ -410,6 +418,7 @@ form.onsubmit=e=>{
       token=result.idToken;
       stored('sessionStorage','session',token);
       user={profile:result.profile,order:result.order,upcoming:result.upcoming,pendingPeriod:result.pendingPeriod,accessState:result.accessState,reviewPeriods:result.reviewPeriods};
+      user.checkoutEnabled=result.checkoutEnabled===true;
       user.billingMode=result.billingMode;
       user.paidThrough=result.paidThrough;
       user.lastPurchase=result.lastPurchase;

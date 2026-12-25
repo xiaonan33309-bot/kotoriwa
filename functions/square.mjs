@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { Failure } from './ippo.mjs';
+import { sameProvider } from './lifecycle.mjs';
 import { month, nextMonth, billingMode, billingPaths, receipt, paidTail, trackedKey, shiftPeriod, validPeriod } from './access.mjs';
 
 export function authenticated(raw, header, key, url) {
@@ -52,10 +53,17 @@ export function square(db, cfg, now=Date.now, request=fetch) {
     const refs=slots.map(k=>slot(uid,k));
     const pending=await db.runTransaction(async tx=>{
       if(month(now())!==month(t))throw new Failure('PERIOD');
-      const [a,...docs]=await tx.getAll(account(uid),...refs,...(renewal?[slot(uid,month(t))]:[]));
+      const [a,binding,...docs]=await tx.getAll(account(uid),db.doc('ippoBindings/'+uid),...refs,
+        ...(renewal?[slot(uid,month(t))]:[]));
       const existing=renewal?docs.pop():null;
       const p=a.data(), rows=docs.map(doc=>doc.data());
-      if(!p || p.email!==who.email || p.closure || p.blocked) throw new Failure('DENIED');
+      if(!p || p.email!==who.email || p.closure || p.blocked || p.seat) throw new Failure('DENIED');
+      // Do not take another payment from a learner already known to be
+      // unserviceable. A normal expiry suspension can still be reactivated.
+      const linked=binding.data();
+      if(linked&&(linked.email!==p.email||!sameProvider(cfg.study??{},linked,p)||
+          !['enabled','syncing','retry'].includes(linked.state)||linked.providerStatus==='deleted'))
+        throw new Failure('REVIEW');
       if(rows.some(r=>r?.state==='paid'))throw new Failure(duration>1?'OVERLAP':'ALREADY');
       // The client submits its displayed period only as an optimistic check.
       // A second tab cannot move the start or buy beyond an unverified gap.

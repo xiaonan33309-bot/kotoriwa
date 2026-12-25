@@ -501,3 +501,24 @@ for(const attempt of ['expired','unconfirmed','tender','current','unlinked'])tes
     assert.equal((await makeService(db,{},()=>t).profile(who)).pendingPeriod,undefined);
   }
 });
+test('do not start checkout on a blocked or mismatched IPPO link, allow normal renewal after expiry', async()=>{
+  const {db,rows,gate}=fixture();
+  const disabled=gate(makeService(db,{},()=>clock));
+  assert.equal((await disabled({action:'profile',token:'fixture'})).checkoutEnabled,false);
+  await assert.rejects(disabled({action:'squareCheckout',token:'fixture',data:{accept:true,period:'2026-12'}}),/DISABLED/);
+  const study={origin:'https://provider.invalid',tenant:'site-test'};
+  let calls=0;
+  const shop=square(db,{token:'fixture',merchant:'shop',location:'L',site:'https://demo.web.app',mode:'sandbox',study},()=>clock,
+    async()=>{calls++;return Response.json({payment_link:{id:'link',order_id:'ordered',url:'https://square.link/u/example'}})});
+  const active={email:who.email,providerOrigin:study.origin,providerTenant:study.tenant,learnerId:123,state:'enabled'};
+  for(const change of [{state:'review'},{state:'conflict'},{providerStatus:'deleted'},{email:'changed@example.invalid'},
+      {providerOrigin:'https://other.invalid'},{providerTenant:'other'}]){
+    rows.set('ippoBindings/fixture',{...active,...change});
+    await assert.rejects(shop.prepare(who,'2026-12',3),/REVIEW/);
+    assert.equal(rows.has(current),false);
+  }
+  assert.equal(calls,0);
+  rows.set('ippoBindings/fixture',{...active,providerStatus:'suspended'});
+  await shop.prepare(who,'2026-12',3);
+  assert.equal(calls,1);
+});

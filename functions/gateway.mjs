@@ -167,7 +167,7 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
       if (who.assigned || who.email !== email) throw new Failure('AUTH');
       const learner=data.audience==='learner';
       const result=await service.profile(who,learner?{}:data,!learner);
-      return { ...tokens, ...(learner?learningView(result):{...result,billingMode:billingMode()}) };
+      return { ...tokens, ...(learner?learningView(result):{...result,billingMode:billingMode(),checkoutEnabled:!!checkout}) };
     }
     if (!token && !data.refreshToken) throw new Failure('AUTH');
     burst('access', ip, 120);
@@ -217,7 +217,8 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
       return {items,before:all.length>12?all[11].doc.id:null};
     }
     if(action==='squareCheckout'){
-      if(!checkout || data.accept!==true) throw new Failure('ACTION');
+      if(!checkout)throw new Failure('DISABLED');
+      if(data.accept!==true)throw new Failure('ACTION');
       if(Object.keys(data).some(k=>!['accept','period','duration'].includes(k)))throw new Failure('ACTION');
       return checkout().prepare(who,data.period,data.duration);
     }
@@ -234,7 +235,10 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
             ? await checkout().reconcile(who,data.reconcile) : null;
           result=await service.profile(who,{},data.audience!=='learner');
           if (state) result.checkoutState=state;
-          if (data.audience!=='learner')result.billingMode=billingMode();
+          if(data.audience!=='learner'){
+            result.billingMode=billingMode();
+            result.checkoutEnabled=!!checkout;
+          }
         }
         if(data.audience==='learner') result=learningView(result);
         break;

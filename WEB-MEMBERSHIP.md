@@ -12,14 +12,14 @@
 
 - 注册并完成邮箱验证或登录成功后，会员中心和订单页显示下载区，无需先付款。登录前、邮箱验证、确认支付和退出后不显示。学习权限仍由服务端校验。
 - iPhone 使用 [日本 App Store 正式地址](https://apps.apple.com/jp/app/id6850769887)。确认日本区已公开可下载后，将 member/member.js 中的 iosListed 改为 true，去掉上架提示。
-- Android 测试包仅在两个明确列出的测试站来源提供。共用 Firebase 项目切换正式环境时，先将 androidRelease 设置为经过验证的正式 APK 地址，并关闭测试包入口。其他来源在缺少正式包时仅显示未发布提示。下载跳转不携带会话或用户信息。
+- Android 测试包仅在测试站来源且服务端返回 sandbox 时提供。正式环境和未声明环境都不展示测试包。共用 Firebase 项目切换正式环境时，先将 androidRelease 设置为经过验证的正式 APK 地址，并关闭测试包入口。其他来源在缺少正式包时仅显示未发布提示。下载跳转不携带会话或用户信息。
 
 ## 沙盒配置与验收
 
-1. 学习版单独运行时不启用 KOTORIWA_ENABLE_SQUARE，不要求 Square 密钥，支付入口和回调关闭。需要接入会员网页时，部署参数和运行环境都要配置 KOTORIWA_ENABLE_SQUARE=true 并重新部署网关。在独立测试项目的 Secret Manager 配置 SQUARE_ACCESS_TOKEN、SQUARE_SIGNATURE_KEY。参数 SQUARE_MODE=sandbox、SQUARE_LOCATION_ID、SQUARE_MERCHANT_ID 取自同一日本沙盒商户。SQUARE_NOTIFICATION_URL 使用精确完整的 https://asia-northeast1-PROJECT.cloudfunctions.net/kotoriwa/square/webhook，与 Square 登记值逐字一致。保留既有 Firebase 和 IPPO 参数，禁止把凭据提交 Git 或放进前端。同一项目默认使用沙盒。
+1. 学习版单独运行时不启用 KOTORIWA_ENABLE_SQUARE，不要求 Square 密钥，支付入口和回调关闭。服务端未明确启用结账时，H5 仅展示账号、订单与下载入口。已知关联冲突、人工停用、账号不符或环境不符时，在创建支付链接前拦截。需要接入会员网页时，部署参数和运行环境都要配置 KOTORIWA_ENABLE_SQUARE=true 并重新部署网关。在独立测试项目的 Secret Manager 配置 SQUARE_ACCESS_TOKEN、SQUARE_SIGNATURE_KEY。参数 SQUARE_MODE=sandbox、SQUARE_LOCATION_ID、SQUARE_MERCHANT_ID 取自同一日本沙盒商户。SQUARE_NOTIFICATION_URL 使用精确完整的 https://asia-northeast1-PROJECT.cloudfunctions.net/kotoriwa/square/webhook，与 Square 登记值逐字一致。保留既有 Firebase 和 IPPO 参数，禁止把凭据提交 Git 或放进前端。同一项目默认使用沙盒。
 2. Square 配置 payment.created、payment.updated、refund.created、refund.updated。所需能力包括创建与关闭 Checkout 链接、查询订单、付款与退款。确认商户无额外服务费、折扣或自动加税。签名通过后查询 Square 最新 Payment，按商户、门店、订单、币种、实付总额和状态核验。回跳或显式刷新时按当前用户和待支付月份补查订单，再向 Square 核对实际付款。缺少签名或上游查询失败不会开通。
 3. 经授权后才部署 Hosting、Functions 并在沙盒走注册、登录、四种时长购买、连续叠加、跨年续费、同月重复点击、取消返回、退款及跨月。检查手机登录和 IPPO 访问。不得将模拟回调测试视为真实支付验收。
-4. 对账检查 squareOrders、squarePayments、memberships/{uid}/months/{period}。待付款链接复用同一幂等键。跨月过期付款、金额异常或部分退款标记 review，人工核实后处理退款。失败或取消后核对订单状态和其他尝试，仅在确认旧链接已作废后解除该月待付款锁。创建超时须使用原幂等键。终态交易在同月重新下单时归档至 memberships/{uid}/history，订单页面按月合并小批量读取。不得直接将 pending 改成 paid。争议、漏通知和手工退款需核对 Square 对账单。
+4. 对账检查 squareOrders、squarePayments、memberships/{uid}/months/{period}。待付款链接复用同一幂等键。跨月过期付款、金额异常或部分退款标记 review，人工核实后处理退款。失败或取消后核对订单状态和其他尝试，仅在确认旧链接已作废后解除该月待付款锁。创建超时须使用原幂等键。终态交易在同月重新下单时归档至 memberships/{uid}/history，订单页面按月合并小批量读取。跨月遗留的多月未付链接只在用户主动核对时处理。必须是原订单、未付且无支付尝试，并得到 Square 关闭该订单的确认后才释放对应月份。无法确认的记录保留并提示联系支持。不得直接将 pending 改成 paid。争议、漏通知和手工退款需核对 Square 对账单。
 5. 正式发布前确认商家披露、退款条件、隐私文本与日本区商店适用政策。复用同一 Firebase 项目时，需把后端 KOTORIWA_BILLING_MODE 和 SQUARE_MODE 同时设为 production，并重新部署涉及会员、支付和同步的函数。沙盒数据保持原样。正式收款写入 liveMemberships、liveSquareOrders 和 liveSquarePayments。核对 syncIppo 实际监听 liveMemberships/{uid}/months/{period}，再用获准账号核对激活、撤销及回调。未完成收款配置时保持 Square 关闭。
 6. IPPO_ORIGIN 指向获准站点。不同租户使用不同且稳定的 IPPO_TENANT_ID，勿用令牌作标识。共享项目切到正式收款时自动使用单独的学员命名空间。新建专用席位的声明需与 configuredTenant() 生成的租户标识匹配。旧绑定缺站点信息时，仅在核实归属后将 IPPO_LEGACY_ORIGIN 指向旧站。未确认的记录停在复核状态，不自动迁移或删除。
 
