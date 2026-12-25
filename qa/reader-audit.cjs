@@ -1,3 +1,7 @@
+async function selectPortalLanguage(page,locale){
+  await page.click('#lang');
+  await page.click('[data-language="'+locale+'"]');
+}
 // Synthetic fixtures only. Never use this helper to sign in to a real service.
 const {chromium,webkit}=require('playwright'),fs=require('node:fs'),assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
@@ -196,12 +200,12 @@ async function portal(p,l){
   let order,chosen;
   await p.route('https://demo.web.app/**',async r=>{
     const path=new URL(r.request().url()).pathname;
-    if(['/','/member.css','/member.js','/labels.js','/terms.html'].includes(path))return r.fulfill({path:'member'+(path==='/'?'/index.html':path)});
+    if(/^\/icons\/[\w-]+\.svg$/.test(path)||['/','/member.css','/member.js','/labels.js','/terms.html'].includes(path))return r.fulfill({path:'member'+(path==='/'?'/index.html':path)});
     if(path!=='/api')return r.abort();
     const {action,data}=r.request().postDataJSON();
     if(action==='send')return r.fulfill({json:{ok:true}});
     if(['profile','verify'].includes(action))return r.fulfill({json:{profile:{name:'Test',nick:'Test',email:'test@example.invalid'},idToken:'fixture',order,upcoming:null}});
-    if(action==='squareCheckout'){chosen=data.period;return r.fulfill({json:{url:'https://square.link/u/fixture'}})}
+    if(action==='squareCheckout'){chosen=data.period;return r.fulfill({json:{url:'https://square.link/u/fixture',duration:data.duration,period:data.period,totalJPY:1000*data.duration}})}
     if(action==='orders')return r.fulfill({json:{items:['paid','refunded','review'].map((state,i)=>({period:['2026-12','2026-11','2026-10'][i],ref:'demo-'+i,state,yen:1000,timestamp:Date.now()}))}});
     return r.abort();
   });
@@ -213,16 +217,16 @@ async function portal(p,l){
     await picture(p,name);
   };
   const web=k=>p.locator('[data-action='+k+']').click();
-  await p.selectOption('select',l);await step('W01','[data-action=register]');
+  await selectPortalLanguage(p,l);await step('W01','[data-action=register]');
   await web('register');await field(p,'email','demo@example.invalid');await field(p,'name','Test');await field(p,'nick','StudySample');
   await p.check('[name=consent]');await step('W02','[name=nick]');await submit(p);
   await step('W03','[name=link]');await field(p,'link','https://demo.firebaseapp.com/__/auth/action?mode=signIn&oobCode=fixture');await submit(p);
-  await step('W04','[data-action=select0]');await web('select0');await step('W05','[name=consent]');
+  await step('W04','[data-action=select0]');await p.click('[data-length="1"]:visible');await web('select0');await step('W05','[name=consent]');
   await p.check('[name=consent]');await submit(p);await p.waitForURL('https://square.link/**');
   await p.goto('https://demo.web.app/?return=1');await step('W06','[data-action=refresh]');
   order={period:chosen,start:Date.now(),yen:1000};await web('refresh');await step('W07','.active');
-  await web('orders');await step('W08','section small:text("demo-0")');
-  await web('account');await web('select1');await step('W09','[name=consent]');if(l==='zh'){await p.goto('https://demo.web.app/terms.html');await picture(p,'W10')}
+  await web('orders');await step('W08','.order [data-detail="0"]');
+  await web('account');await p.click('[data-tab="1"]');await web('select1');await step('W09','[name=consent]');if(l==='zh'){await p.goto('https://demo.web.app/terms.html');await picture(p,'W10')}
 }
 
 (async()=>{

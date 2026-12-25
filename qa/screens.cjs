@@ -1,3 +1,7 @@
+async function selectPortalLanguage(page,locale){
+  await page.click('#lang');
+  await page.click('[data-language="'+locale+'"]');
+}
 const {chromium,webkit}=require('playwright');
 const fs=require('node:fs');
 const opt={"base":"3053c05b9dff86a0aa74b6f5b8c068438dca669d","screens":[["xs",320,568],["sm",360,640],["se",375,667],["mid",390,844],["plus",412,915],["max",430,932],["xl",440,956],["wide",480,1040],["xsr",568,320],["xlr",956,440]],"keyboard":[["xsKey",320,270],["xlKey",440,550],["rotKey",568,165]],"languages":["ja","zh","en","de","vi","ko","bn","th","es"]};
@@ -149,12 +153,12 @@ async function portal(p,l){
   let order,chosen;
   await p.route('https://demo.web.app/**',async r=>{
     const path=new URL(r.request().url()).pathname;
-    if(['/','/member.css','/member.js','/labels.js','/terms.html'].includes(path))return r.fulfill({path:'member'+(path==='/'?'/index.html':path)});
+    if(/^\/icons\/[\w-]+\.svg$/.test(path)||['/','/member.css','/member.js','/labels.js','/terms.html'].includes(path))return r.fulfill({path:'member'+(path==='/'?'/index.html':path)});
     if(path!=='/api')return r.abort();
     const {action,data}=r.request().postDataJSON();
     if(action==='send')return r.fulfill({json:{ok:true}});
     if(['profile','verify'].includes(action))return r.fulfill({json:{profile:{name:'Test',nick:'Test',email:'test@example.invalid'},idToken:'fixture',order,upcoming:null}});
-    if(action==='squareCheckout'){chosen=data.period;return r.fulfill({json:{url:'https://square.link/u/fixture'}})}
+    if(action==='squareCheckout'){chosen=data.period;return r.fulfill({json:{url:'https://square.link/u/fixture',duration:data.duration,period:data.period,totalJPY:1000*data.duration}})}
     if(action==='orders')return r.fulfill({json:{items:['paid','refunded','review'].map((state,i)=>({period:['2026-12','2026-11','2026-10'][i],ref:'demo-'+i,state,yen:1000,timestamp:Date.now()}))}});
     return r.abort();
   });
@@ -166,16 +170,16 @@ async function portal(p,l){
     await observe(p,name,l);
   };
   const web=k=>p.locator('[data-action='+k+']').click();
-  await p.selectOption('select',l);await step('W01','[data-action=register]');
+  await selectPortalLanguage(p,l);await step('W01','[data-action=register]');
   await web('register');await field(p,'email','sample.learner.2026.sizecheck@example.invalid');await field(p,'name','Test');await field(p,'nick','StudySample');
   await p.check('[name=consent]');await step('W02','[name=nick]');await submit(p);
   await step('W03','[name=link]');await field(p,'link','https://demo.firebaseapp.com/__/auth/action?mode=signIn&oobCode=fixture');await submit(p);
-  await step('W04','[data-action=select0]');await web('select0');await step('W05','[name=consent]');
+  await step('W04','[data-action=select0]');await p.click('[data-length="1"]:visible');await web('select0');await step('W05','[name=consent]');
   await p.check('[name=consent]');await submit(p);await p.waitForURL('https://square.link/**');
   await p.goto('https://demo.web.app/?return=1');await step('W06','[data-action=refresh]');
   order={period:chosen,start:Date.now(),yen:1000};await web('refresh');await step('W07','.active');
-  await web('orders');await step('W08','section small:text("demo-0")');
-  await web('account');await web('select1');await step('W09','[name=consent]');if(l==='ja'){await p.goto('https://demo.web.app/terms.html');await observe(p,'W10',l)}
+  await web('orders');await step('W08','.order [data-detail="0"]');
+  await web('account');await p.click('[data-tab="1"]');await web('select1');await step('W09','[name=consent]');if(l==='ja'){await p.goto('https://demo.web.app/terms.html');await observe(p,'W10',l)}
 }
 function output(){
   fs.writeFileSync(folder+'/screens.json',JSON.stringify(measurements));
@@ -212,7 +216,7 @@ async function downloadVisibility(browser){
         if(url.hostname!==host)return r.abort();
         if(url.pathname==='/api'&&r.request().postDataJSON().action==='profile')
           return r.fulfill({json:{profile:{email:'test@example.invalid'}}});
-        if(!['/','/member.css','/member.js','/labels.js'].includes(url.pathname))return r.abort();
+        if(!/^\/icons\/[\w-]+\.svg$/.test(url.pathname)&&!['/','/member.css','/member.js','/labels.js'].includes(url.pathname))return r.abort();
         return r.fulfill({path:'member'+(url.pathname==='/'?'/index.html':url.pathname)});
       });
       await p.goto('https://'+host+'/');
@@ -228,7 +232,7 @@ async function downloadVisibility(browser){
       if(await p.getAttribute('#iphone','href')!=='https://apps.apple.com/jp/app/id6850769887')throw Error('Wrong App Store link');
       const apk=await p.getAttribute('#download','href');
       if(beta ? !apk?.endsWith('.apk') : apk!==null)throw Error('Wrong APK channel');
-      await p.click('[data-action=logout]');
+      await p.click('[data-action=logout]');await p.click('[data-confirm-logout]');
       await p.waitForSelector('[data-action=register]');
       await hidden();
     }finally{await p.close()}
@@ -240,7 +244,7 @@ async function downloadVisibility(browser){
   try{
     await downloadVisibility(browser);
     for(const locale of opt.languages){
-      for(const fn of [learner,portal]){
+      for(const fn of (process.argv.includes('--portal-only')?[portal]:[learner,portal])){
         const p=await browser.newPage(device);p.setDefaultTimeout(5000);
         await p.route('**/*',r=>r.abort());
         try{await fn(p,locale)}
@@ -253,7 +257,7 @@ async function downloadVisibility(browser){
   {
     const issues=measurements.filter(x=>x.across.length||x.horizontal.length||x.misses.length||x.clip.length||
       x.width!==x.w||x.height!==x.h||x.lang.split('-')[0]!==x.locale);
-    if(issues.length||measurements.length!==((show.size-1)*9+1)*10+5*9*3)process.exitCode=1;
+    if(issues.length||measurements.length!==(process.argv.includes('--portal-only')?(9*9+1)*10+3*9*3:((show.size-1)*9+1)*10+5*9*3))process.exitCode=1;
   }
 })().catch(e=>{console.error('Harness failed',e.name);process.exitCode=1});
 
