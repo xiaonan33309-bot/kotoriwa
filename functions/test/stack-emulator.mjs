@@ -72,4 +72,22 @@ try{
  assert.equal((await call('profile',{audience:'learner'})).windows.length,0);
  time+=15000;await assert.rejects(call('study'),/DENIED/);
  console.log('Racing prepaid extensions, refund isolation and subsequent learning denial OK.');
+ assert.equal((await call('profile')).billingMode,'sandbox');
+ assert.equal((await call('profile',{audience:'learner'})).billingMode,undefined);
+ const batch=db.batch();
+ for(let n=0;n<14;n++)batch.set(db.doc('memberships/'+user.uid+'/history/2026-12.1799999999999.T'+String(n).padStart(2,'0')),{
+  period:'2026-12',orderId:'T'+n,amountJPY:1000,state:'cancelled'
+ });
+ batch.update(db.doc('profiles/'+user.uid),{hasOrderHistory:true});await batch.commit();
+ const seen=[];
+ let before;
+ do{
+   const page=await call('orders',before?{before}:{});
+   seen.push(...page.items.map(r=>r.ref));before=page.before;
+   assert.ok(seen.length<30);
+ }while(before);
+ assert.equal(seen.length,16);
+ assert.equal(new Set(seen).size,16);
+ assert.equal(seen[0],'P1');assert.equal(seen[1],'P0');
+ console.log('Archive cursor and mixed monthly payments in Firestore OK.');
 }finally{await db.terminate();await deleteApp(app)}

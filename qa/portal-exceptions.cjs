@@ -137,9 +137,21 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
    assert.match(await page.locator('#panel').innerText(),/決済待ち/);
    state.items=[{ref:'sample-old',period,state:'refunded',yen:1000,timestamp:fixed}];
    state.before=null;await tap('more');assert.equal(calls.at(-1).d.before,next);
+   assert.equal(await page.locator('.order').count(),2);
    assert.match(await page.locator('#panel').innerText(),/返金済み/);assert.equal(await any('more'),0);
    await tap('account');await tap('logout');await page.click('[data-confirm-logout]');assert.equal(await any('register'),1);
    assert.equal(await page.evaluate(()=>sessionStorage.getItem('session')),null);
+  });
+  await check('checkout-return-network-retry-preserves-session',async({state,page,goto,any,tap,calls})=>{
+   state.expected=period;state.code='UNAVAILABLE';await goto();
+   assert.equal(await page.getAttribute('#panel','data-screen'),'recover');
+   assert.equal(await any('select0'),0);
+   assert.equal(await page.locator('#install a[href]').count(),0);
+   assert.ok(await page.evaluate(()=>sessionStorage.getItem('session')));
+   state.code=null;state.profile={...account,order};await tap('refresh');
+   assert.equal(calls.at(-1).d.reconcile,period);
+   assert.equal(await page.locator('.active').count(),1);
+   assert.equal(calls.filter(x=>x.a==='squareCheckout').length,0);
   });
   await check('expired-session-while-refreshing',async({state,goto,tap,page,any})=>{
    await goto();state.code='AUTH';await tap('refresh');

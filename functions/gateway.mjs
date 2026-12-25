@@ -1,6 +1,6 @@
 import { Failure, mailbox } from './ippo.mjs';
-import { billingPaths } from './access.mjs';
-import { Timestamp } from 'firebase-admin/firestore';
+import { billingPaths, billingMode } from './access.mjs';
+import { Timestamp, FieldPath } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
 
 export function identity({ key, project, request = fetch }) {
@@ -167,7 +167,7 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
       if (who.assigned || who.email !== email) throw new Failure('AUTH');
       const learner=data.audience==='learner';
       const result=await service.profile(who,learner?{}:data,!learner);
-      return { ...tokens, ...(learner?learningView(result):result) };
+      return { ...tokens, ...(learner?learningView(result):{...result,billingMode:billingMode()}) };
     }
     if (!token && !data.refreshToken) throw new Failure('AUTH');
     burst('access', ip, 120);
@@ -193,13 +193,15 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
       if(!profile||profile.blocked||profile.closure||profile.email!==who.email)throw new Failure('DENIED');
       if(data.before!==undefined && (typeof data.before!=='string'||!/^\d{4}-(0[1-9]|1[0-2])(?:\.\d{13}\.[A-Za-z0-9_-]{1,128})?$/.test(data.before)))throw new Failure('ACTION');
       const prefix=billingPaths().months+'/'+who.uid+'/';
-      let q=db.collection(prefix+'months').orderBy('__name__','desc');
+      // A single-field period index also has a descending document ID tie-breaker.
+      // Querying only the document key in descending order fails on the emulator.
+      let q=db.collection(prefix+'months').orderBy('period','desc');
       if(data.before)q=q.startAfter(data.before.slice(0,7));
       const rows=await q.limit(13).get();
       const all=rows.docs.map(doc=>({doc,key:doc.id+'~'}));
       if(profile.hasOrderHistory){
-        let past=db.collection(prefix+'history').orderBy('__name__','desc');
-        if(data.before)past=past.startAfter(data.before.includes('.')?data.before:data.before+'~');
+        let past=db.collection(prefix+'history').orderBy('period','desc').orderBy(FieldPath.documentId(),'desc');
+        if(data.before)past=past.startAfter(data.before.slice(0,7),data.before.includes('.')?data.before:data.before+'~');
         const archived=await past.limit(13).get();
         all.push(...archived.docs.map(doc=>({doc,key:doc.id})));
         all.sort((a,b)=>a.key>b.key?-1:a.key<b.key?1:0);
@@ -232,6 +234,7 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
             ? await checkout().reconcile(who,data.reconcile) : null;
           result=await service.profile(who,{},data.audience!=='learner');
           if (state) result.checkoutState=state;
+          if (data.audience!=='learner')result.billingMode=billingMode();
         }
         if(data.audience==='learner') result=learningView(result);
         break;

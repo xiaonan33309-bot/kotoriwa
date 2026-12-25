@@ -137,21 +137,34 @@ export function square(db, cfg, now=Date.now, request=fetch) {
     if (r.state!=='squarePending') return 'review';
     // A create may have timed out before the order mapping was persisted.
     // Retry only with the existing server-generated idempotency key.
-    if (!idOK(r.squareOrder)) return r.key && !r.url ? 'open' : 'review';
+    const expired=validPeriod(r.termStart)&&r.termStart<month(now());
+    if (!idOK(r.squareOrder)) return !expired && r.key && !r.url ? 'open' : 'review';
     const {order:o}=await call('orders/'+r.squareOrder);
     if(o?.id!==r.squareOrder||o.location_id!==location)throw new Failure('TRANSACTION');
     if(o.state==='CANCELED'){
-      await markCancelled(who.uid,period,r.key,o.id);
-      return 'cancelled';
+      return await markCancelled(who.uid,period,r.key,o.id)?'cancelled':'checking';
     }
-    const payments=(o.tenders??[]).map(v=>v.payment_id).filter(idOK);
+    if(o.tenders!=null&&!Array.isArray(o.tenders))throw new Failure('TRANSACTION');
+    const tenders=o.tenders??[];
+    const payments=tenders.map(v=>v?.payment_id).filter(idOK);
+    if(payments.length!==tenders.length)return 'checking';
     for (const id of payments.slice(0,3)) await settle(id,false,false);
     if (o.state==='COMPLETED' && !payments.length) throw new Failure('PENDING');
-    if (['DRAFT','OPEN'].includes(o.state) && !payments.length) return 'open';
+    if (['DRAFT','OPEN'].includes(o.state) && !payments.length) {
+      if(!expired)return 'open';
+      // An unpaid order which began last month can never be paid on time.
+      // Reconcile only the authenticated learner's matching provider link.
+      const saved=await db.runTransaction(async tx=>(await tx.getAll(order(o.id)))[0].data());
+      if(!saved||saved.uid!==who.uid||saved.mode!==mode||saved.state!=='squarePending'||
+         saved.period!==r.termStart||saved.key!==r.key||saved.linkId!==r.linkId||!idOK(saved.linkId))return 'review';
+      const closed=await call('online-checkout/payment-links/'+saved.linkId,null,'DELETE');
+      if(closed.cancelled_order_id!==o.id)return 'checking';
+      return await markCancelled(who.uid,period,r.key,o.id)?'cancelled':'checking';
+    }
     return 'checking';
   }
   async function markCancelled(uid,period,key,id) {
-    await db.runTransaction(async tx=>{
+    return db.runTransaction(async tx=>{
       const [m]=await tx.getAll(order(id));
       const entry=m.data();
       if(!entry||entry.uid!==uid||entry.key!==key||entry.mode!==mode)return;
@@ -163,6 +176,7 @@ export function square(db, cfg, now=Date.now, request=fetch) {
       refs.forEach((ref,i)=>tx.set(ref,{state:'cancelled',mode,period:slots[i],squareOrder:id,
         startedAt:docs[i].data().startedAt,amountJPY:1000,...meta}));
       tx.update(order(id),{state:'cancelled'});
+      return true;
     });
   }
   async function retire(p) {

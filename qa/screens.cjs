@@ -206,8 +206,9 @@ async function downloadVisibility(browser){
   // Offline origins and account fixtures only. No live traffic.
   const staged='kotoriwa-staging.web.app';
   const cases=[[staged,'Android',true],[staged,'iPhone',true],['kotoriwa-staging.firebaseapp.com','iPhone',true],
-    ['demo.web.app','Android',false],[staged+'.invalid','iPhone',false]];
-  for(const [host,platform,beta] of cases){
+    ['demo.web.app','Android',false],[staged+'.invalid','iPhone',false],
+    [staged,'Android',false,'production'],[staged,'iPhone',false,null]];
+  for(const [host,platform,beta,billingMode='sandbox'] of cases){
     const p=await browser.newPage({...device,userAgent:'Mozilla/5.0 ('+platform+')'});
     try{
       p.setDefaultTimeout(4000);
@@ -215,7 +216,7 @@ async function downloadVisibility(browser){
         const url=new URL(r.request().url());
         if(url.hostname!==host)return r.abort();
         if(url.pathname==='/api'&&r.request().postDataJSON().action==='profile')
-          return r.fulfill({json:{profile:{email:'test@example.invalid'}}});
+          return r.fulfill({json:{billingMode,profile:{email:'test@example.invalid'}}});
         if(!/^\/icons\/[\w-]+\.svg$/.test(url.pathname)&&!['/','/member.css','/member.js','/labels.js'].includes(url.pathname))return r.abort();
         return r.fulfill({path:'member'+(url.pathname==='/'?'/index.html':url.pathname)});
       });
