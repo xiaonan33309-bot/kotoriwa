@@ -78,10 +78,12 @@ const ios='https://apps.apple.com/jp/app/id6850769887',apk='https://github.com/x
       await p.setViewportSize({width,height});
       await p.evaluate(()=>document.fonts.ready);
       const issues=await p.evaluate(()=>{
+        window.scrollTo(0,0);
         const result=[];
         if(document.documentElement.scrollWidth>innerWidth+1)result.push('horizontal');
         const links=Array.from(document.querySelectorAll('#install a'));
         for(const link of links){
+          if(link.getBoundingClientRect().bottom>innerHeight)result.push(link.id+' below fold');
           link.scrollIntoView({block:'center'});
           const r=link.getBoundingClientRect();
           if(r.width<44||r.height<44||r.right>innerWidth+1||r.left<0||link.scrollWidth>link.clientWidth+1||!link.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))result.push(link.id);

@@ -24,9 +24,10 @@ section p{margin:6px 0}
 b{font-variant-numeric:tabular-nums}
 .tag{font-weight:650;color:#ac350b;font-size:13px}
 :focus-visible{outline:3px solid #dd531a;outline-offset:2px}
-nav{margin:16px 0 10px;overflow-wrap:anywhere}
+header:has(+ main #install:not([hidden])){padding-bottom:6px}
+nav{margin:0 0 18px;overflow-wrap:anywhere}
 nav .between{padding-inline:4px;gap:0 12px}
-#open{color:#9c360f;font-size:14px;font-weight:650;text-underline-offset:3px}
+#open{min-width:48px;padding-inline:3px;color:#9c360f;font-size:14px;font-weight:650;text-underline-offset:3px}
 .downloads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:4px}
 .downloads a{flex-direction:column;gap:2px;padding:12px 6px;background:white;border:1px solid #dbdcd6;border-radius:14px;text-align:center;text-decoration:none;line-height:1.4}
 .downloads span{font-size:14px;color:#535550}
@@ -57,7 +58,7 @@ form[data-screen="account"]>.tag{overflow-wrap:anywhere}
   section{padding:12px;margin:10px 0}
   button{margin-top:7px}
   form p{margin:9px 0}
-  nav{margin:14px 0}
+  nav{margin:0 0 14px}
 }
 @media(max-height:460px) and (orientation:landscape){
   header{padding-block:4px}
