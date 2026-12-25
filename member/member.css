@@ -52,6 +52,7 @@ p{color:var(--sub);font-size:15px}
 .agree input{margin:0;flex:none;width:20px;height:20px;accent-color:var(--ink)}
 .agree a{display:inline-flex;min-height:32px;vertical-align:middle;font-weight:620}
 .primary{position:relative;justify-content:center;text-align:center;min-height:51px;font-size:17px;line-height:1.3;background:var(--ink);color:#fff;width:100%;border-radius:12px;padding:13px 39px}
+[data-screen=review]:has([name=consent]:not(:checked)) .primary{background:#526c63}
 .primary .next{position:absolute;right:17px;width:23px;height:23px}
 [data-screen=login] .primary,[data-screen=verify] .primary{margin-top:18px}
 .switch-auth{justify-content:flex-start;gap:10px;flex-wrap:wrap;margin-top:16px;font-size:15px}

@@ -286,8 +286,12 @@ async function run(fn){
     const verify=screen==='verify';
     if(['DENIED','REGISTER'].includes(e.message)||(!verify&&e.message==='AUTH'))reset();
     if(screen==='review' && e.message==='OVERLAP'){
-      await refresh().catch(()=>render('account'));
-      status.textContent=copy.overlap;
+      try { await refresh(); }
+      catch(err) {
+        if(['AUTH','DENIED','REGISTER'].includes(err.message)){reset();status.textContent=t[24];return}
+        render('account');
+      }
+      if(!form.querySelector('.warning'))status.textContent=copy.overlap;
       return;
     }
     if(screen==='review' && ['PENDING','ALREADY','PERIOD'].includes(e.message)){

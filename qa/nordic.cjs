@@ -81,7 +81,7 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
   if(n===6)await shot('Six');
  }
  assert.deepEqual(calls,['send','verify']);
- await length(3);await act('select0');await state('review');await shot('Review');
+ await length(3);await act('select0');await state('review');await shot('Review');await submit();assert.equal(calls.includes('squareCheckout'),false);await state('review');
  await p.check('[name=consent]');await shot('Accepted');await submit();await p.waitForURL('https://square.link/**');
  assert.deepEqual(checkout,{period:'2026-12',duration:3,accept:true});
  profile={...sample,checkoutState:'checking',pendingPeriod:'2026-12',pendingPlans};
@@ -90,6 +90,8 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await size(568,320);await shot('Landscape',false);await size(390,844);
  profile={...sample,order:paid,upcoming:{...paid,period:'2027-01'}};
  await act('refresh');await state('account');await shot('Paid');
+ await p.evaluate(()=>document.querySelector('#open').addEventListener('click',e=>e.preventDefault(),{once:true}));
+ await click('#open');await p.waitForFunction(()=>document.querySelector('#app-hint').textContent.length>0);await shot('Hint');await p.evaluate(()=>document.querySelector('#app-hint').textContent='');
  await act('orders');await state('orders');await size(369,622);await shot('Orders');
  await size(390,844);
  orders={items:[{period:'2026-12',duration:3,ref:'KT-2612-0535',state:'paid',yen:3000,timestamp:now},...items.map((x,i)=>({...x,state:['refunded','cancelled','squarePending'][i]}))]};
@@ -97,12 +99,13 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  orders={items:[]};await act('refresh');await state('orders');await shot('Empty');await act('account');
  await act('logout');await shot('Logout',false);await dismiss();await state('account');
  for(const reason of ['cancelled','refunded','review']){
-  profile={...sample,checkoutState:reason,...(reason==='review'?{reviewPeriods:['2026-12']}: {})};
+  profile={...sample,checkoutState:reason,...(reason==='review'?{reviewPeriods:['2026-12','2027-01'],pendingPlans}: {})};
   await p.evaluate(()=>sessionStorage.setItem('period','2026-12'));await go();await state('account');await shot('State'+reason);
  }
+ await p.evaluate(()=>sessionStorage.removeItem('period'));
  profile={...sample,upcoming:{...paid,period:'2027-01',duration:1,termStart:'2027-01',termSince:now+7*86400000,totalJPY:1000}};
- await go();await state('account');await shot('Overlap');assert.equal(await p.locator('[data-action=select0]').count(),0);
- 
+ await go();await state('account');await shot('Overlap');assert.match(await p.innerText('.warning'),/调整时长/);assert.equal(await p.locator('[data-action=select0]').count(),0);
+ await length(1);assert.equal(await p.locator('[data-action=select0]').count(),1);
  profile={...sample,order:{...paid,termStart:'2026-12',duration:1,totalJPY:1000}};
  await go();await state('account');await shot('Renew');await act('select1');await state('review');await shot('RenewReview');await act('account');
  profile={...sample,checkoutState:'open',pendingPeriod:'2026-12',pendingPlans};
@@ -110,7 +113,9 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  profile=sample;await go();await state('account');await language('ja');await shot('Japan');
  await size(320,568);await shot('Small');await size(1280,850);await shot('Desktop');
  await size(390,844);await language('zh');
- error='AUTH';await act('refresh');await state('login');await shot('Expired');
+ await act('select0');await state('review');await p.check('[name=consent]');error='OVERLAP';
+ await p.route('**/api', async r=>{if(r.request().postDataJSON().action==='profile')return r.fulfill({status:401,json:{code:'AUTH'}});return r.fallback()});
+ await submit();await state('login');await shot('Expired');await p.unroute('**/api');
  await fill('email',address);error='offline';await submit();await state('login');await shot('Offline');
  error='LIMIT';await submit();await state('login');await shot('Limit');error='';
  await p.goto(url+'/terms.html');await shot('Terms');
