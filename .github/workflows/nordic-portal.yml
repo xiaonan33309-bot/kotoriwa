@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         area: [iphone-small]
-    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15' || 'ubuntu-24.04' }}
+    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 32
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
