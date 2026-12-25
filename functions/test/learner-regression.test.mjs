@@ -377,3 +377,101 @@ test('multiple months are a single entry, renew into verified access and preserv
   assert.equal((await orderList()).items.length,2);
   assert.equal([...rows.keys()].filter(x=>x.includes('/history/')).length,1);
 });
+
+function prepaidFixture(){
+  const {db,rows,gate}=fixture();
+  const charges=new Map();
+  let count=0;
+  const svc=makeService(db,{},()=>clock);
+  const shop=square(db,{token:'fixture',merchant:'demo',location:'here',site:'https://demo.web.app',mode:'sandbox'},()=>clock,
+    async(url,options)=>{
+      if(options.method==='POST'){
+        count++;
+        const b=JSON.parse(options.body),id='P'+count;
+        charges.set(id,{id,location_id:'here',order_id:'O'+count,status:'COMPLETED',
+          created_at:new Date(clock).toISOString(),updated_at:new Date(clock).toISOString(),
+          amount_money:b.order.line_items[0].base_price_money});
+        return Response.json({payment_link:{id:'L'+count,order_id:'O'+count,url:'https://square.link/u/demo'+count}});
+      }
+      if(url.includes('/orders/')){
+        const id=url.split('/').at(-1);
+        return Response.json({order:{id,location_id:'here',state:charges.get('P'+id.slice(1)).captured?'COMPLETED':'OPEN',
+          tenders:charges.get('P'+id.slice(1)).captured?[{payment_id:'P'+id.slice(1)}]:[]}});
+      }
+      return Response.json({payment:charges.get(url.split('/').at(-1))});
+    });
+  const event=i=>shop.notify({merchant_id:'demo',type:'payment.updated',data:{object:{payment:{id:'P'+i}}}});
+  const buy=async(period,n)=>{await shop.prepare(who,period,n);await event(count)};
+  const refund=async(i,amount)=>{
+    const p=charges.get('P'+i);
+    p.refunded_money={currency:'JPY',amount:amount??p.amount_money.amount};
+    p.updated_at=new Date(clock+200).toISOString();
+    await event(i);
+  };
+  return {shop,buy,charges,refund,rows,db,event,svc,list:before=>gate(svc)({token:'fixture',action:'orders',data:before?{before}:{}})};
+}
+test('stack while active, one order per extension, retain pending terms across sign-in and recover a missed callback',async()=>{
+  const {shop,buy,charges,rows,event,svc,list}=prepaidFixture();
+  await buy('2026-12',3);
+  assert.equal((await svc.profile(who)).paidThrough,'2027-02');
+  await assert.rejects(shop.prepare(who,'2027-04',3),/PERIOD/);
+  const first=await shop.prepare(who,'2027-03',3);
+  assert.deepEqual(await shop.prepare(who,'2027-03',3),first);
+  await assert.rejects(shop.prepare(who,'2027-03',6),/OVERLAP/);
+  await assert.rejects(shop.prepare(who,'2027-06',1),/PERIOD/);
+  assert.equal(charges.size,2);
+  const pending=await svc.profile(who);
+  assert.equal(pending.paidThrough,'2027-02');
+  assert.equal(pending.pendingPeriod,'2027-03');
+  assert.equal(pending.pendingPlans[0].totalJPY,3000);
+  assert.equal(await shop.reconcile(who,'2027-03'),'open');
+  charges.get('P2').captured=true;
+  await shop.reconcile(who,'2027-03');
+  assert.equal((await svc.profile(who)).paidThrough,'2027-05');
+  await event(2);await event(1);
+  assert.equal((await svc.profile(who)).paidThrough,'2027-05');
+  await assert.rejects(shop.prepare(who,'2027-03',3),/OVERLAP/);
+  await buy('2027-06',1);
+  await buy('2027-07',6);
+  const profile=await svc.profile(who);
+  assert.equal(profile.paidThrough,'2027-12');
+  assert.deepEqual(profile.lastPurchase,{period:'2027-07',duration:6,totalJPY:6000});
+  assert.equal(charges.size,4);
+  const firstPage=await list(),secondPage=await list(firstPage.before);
+  assert.deepEqual([...firstPage.items,...secondPage.items].map(x=>x.ref),['P4','P3','P2','P1']);
+  assert.equal(rows.get(current).orderId,'P1');
+  assert.equal(rows.get('memberships/fixture/months/2027-12').orderId,'P4');
+  assert.equal((await svc.profile(who,{},false)).paidThrough,undefined);
+  await assert.rejects(shop.reconcile(who,'2028-11'),/PERIOD/);
+  await assert.rejects(shop.prepare(who,'2030-01',1),/PERIOD/);
+  await assert.rejects(shop.prepare(who,'2028-01/X',1),/PERIOD/);
+});
+test('stacking annual terms remains continuous across years, leap February and order boundaries',async()=>{
+  const {svc,buy,db,rows}=prepaidFixture();
+  await buy('2026-12',12);await buy('2027-12',12);await buy('2028-12',3);
+  assert.equal((await svc.profile(who)).paidThrough,'2029-02');
+  const inspect=date=>makeService(db,{},()=>Date.parse(date+'+09:00')).profile(who);
+  const before=await inspect('2027-11-30T23:59:59');
+  assert.equal(before.upcoming.period,'2027-12');
+  assert.equal(before.paidThrough,'2029-02');
+  assert.equal((await inspect('2028-02-29T00:00:00')).paidThrough,'2029-02');
+  assert.equal((await inspect('2029-02-28T23:59:59')).order.id,'P3');
+  assert.equal((await inspect('2029-03-01T00:00:00')).order,null);
+  assert.equal(rows.get(current).amountJPY,1000);
+});
+test('refunding a middle extension preserves other purchases, rejects jumps and restores a continuous term after repurchase',async()=>{
+  const {svc,shop,rows,buy,refund,event}=prepaidFixture();
+  await buy('2026-12',3);await buy('2027-03',3);await buy('2027-06',6);
+  await refund(2);await event(2);
+  assert.equal((await svc.profile(who)).paidThrough,'2027-02');
+  assert.equal(rows.get('memberships/fixture/months/2027-06').orderId,'P3');
+  await assert.rejects(shop.prepare(who,'2027-12',1),/PERIOD/);
+  await assert.rejects(shop.prepare(who,'2027-03',6),/OVERLAP/);
+  await buy('2027-03',3);
+  assert.equal((await svc.profile(who)).paidThrough,'2027-11');
+  await refund(3,500);
+  const p=await svc.profile(who);
+  assert.equal(p.paidThrough,'2027-05');
+  assert.ok(p.reviewPeriods.includes('2027-06'));
+  await assert.rejects(shop.prepare(who,'2027-12',1),/PERIOD/);
+});

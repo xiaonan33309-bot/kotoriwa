@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { Failure } from './ippo.mjs';
-import { month, nextMonth, billingMode, billingPaths, receipt } from './access.mjs';
+import { month, nextMonth, billingMode, billingPaths, receipt, paidTail, trackedKey, shiftPeriod, validPeriod } from './access.mjs';
 
 export function authenticated(raw, header, key, url) {
   if (!key || !url || typeof header !== 'string' || !Buffer.isBuffer(raw)) return false;
@@ -40,26 +40,32 @@ export function square(db, cfg, now=Date.now, request=fetch) {
   const event=id=>db.doc(paths.payments+'/'+id);
   // One Square order owns every covered month. A retry must match the complete range.
   function plan(period,duration=1){
-    if(typeof period!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)||
-       ![1,3,6,12].includes(duration))throw new Failure('PERIOD');
-    const [y,m]=period.split('-').map(Number);
-    const slots=Array.from({length:duration},(_,i)=>new Date(Date.UTC(y,m-1+i,1)).toISOString().slice(0,7));
+    if(!validPeriod(period)||![1,3,6,12].includes(duration))throw new Failure('PERIOD');
+    const slots=Array.from({length:duration},(_,i)=>shiftPeriod(period,i));
     return {slots,meta:{termStart:period,termEnd:slots.at(-1),duration,totalJPY:duration*1000}};
   }
   async function prepare(who,period,duration=1) {
     const t=now(), uid=who.uid;
-    if (![month(t),nextMonth(t)].includes(period)) throw new Failure('PERIOD');
+    if(!validPeriod(period)||period<month(t))throw new Failure('PERIOD');
+    const renewal=period>month(t);
     const {slots,meta}=plan(period,duration);
     const refs=slots.map(k=>slot(uid,k));
     const pending=await db.runTransaction(async tx=>{
-      const renewal=period===nextMonth(t);
+      if(month(now())!==month(t))throw new Failure('PERIOD');
       const [a,...docs]=await tx.getAll(account(uid),...refs,...(renewal?[slot(uid,month(t))]:[]));
       const existing=renewal?docs.pop():null;
       const p=a.data(), rows=docs.map(doc=>doc.data());
       if(!p || p.email!==who.email || p.closure || p.blocked) throw new Failure('DENIED');
-      // A future start is only valid as a renewal of verified current access.
-      if(renewal&&!receipt(existing.data(),t))throw new Failure('PERIOD');
       if(rows.some(r=>r?.state==='paid'))throw new Failure(duration>1?'OVERLAP':'ALREADY');
+      // The client submits its displayed period only as an optimistic check.
+      // A second tab cannot move the start or buy beyond an unverified gap.
+      if(renewal){
+        const current=receipt(existing.data(),t);
+        if(!current)throw new Failure('PERIOD');
+        const previous=shiftPeriod(period,-1);
+        const tail=await paidTail(tx,k=>slot(uid,k),t,current,previous);
+        if(tail.through!==previous)throw new Failure('PERIOD');
+      }
       const first=rows[0];
       if(rows.every((r,i)=>r?.state==='squarePending'&&r.mode===mode&&r.period===slots[i]&&
           (r.termStart??r.period)===period&&(r.duration??1)===duration&&r.key===first.key&&idOK(r.key)))return first;
@@ -68,6 +74,7 @@ export function square(db, cfg, now=Date.now, request=fetch) {
       const startedAt=Timestamp.fromMillis(t);
       const key=randomUUID();
       const hints={};
+      if(!p[trackedKey()]||p[trackedKey()]<meta.termEnd)hints[trackedKey()]=meta.termEnd;
       for(const [i,r] of rows.entries()){
         // Archive a terminal payment once, not once per month of the same receipt.
         if(!r||(r.termStart&&r.termStart!==slots[i]))continue;
@@ -105,7 +112,8 @@ export function square(db, cfg, now=Date.now, request=fetch) {
       if(docs.some(r=>r.data()?.state!=='squarePending'||r.data().key!==pending.key)||
          (m.exists&&m.data().key!==pending.key))throw new Failure('CONFLICT');
       tx.set(order(link.order_id),{uid,period,key:pending.key,mode,linkId:link.id,
-        createdAt:pending.startedAt,state:'squarePending',...meta});
+        createdAt:pending.startedAt,state:'squarePending',...meta,
+        ...(renewal?{renewalAfter:shiftPeriod(period,-1)}:{})});
       for(const ref of refs)tx.update(ref,{url,squareOrder:link.order_id,linkId:link.id});
     });
     return output(url);
@@ -113,12 +121,13 @@ export function square(db, cfg, now=Date.now, request=fetch) {
   // Repair missed webhooks only on an explicit portal refresh. Never grant
   // from the order itself. Confirm every payment with the Payments API.
   async function reconcile(who,period) {
-    if(![month(now()),nextMonth(now())].includes(period))throw new Failure('PERIOD');
+    if(!validPeriod(period)||period<month(now()))throw new Failure('PERIOD');
     const ref=slot(who.uid,period);
     const r=await db.runTransaction(async tx=>{
       const [a,b]=await tx.getAll(account(who.uid),ref);
       const profile=a.data();
       if (!profile || profile.blocked || profile.closure || profile.email!==who.email) throw new Failure('DENIED');
+      if(period>nextMonth(now())&&!(profile[trackedKey()]>=period))throw new Failure('PERIOD');
       return b.data();
     });
     if (!r) return 'empty';
@@ -214,9 +223,14 @@ export function square(db, cfg, now=Date.now, request=fetch) {
           ((row.state==='squarePending'&&row.key===key&&row.squareOrder===p.order_id)||
            (row.store==='square'&&row.orderId===id));
       });
+      // Only an order reserved by the server as a contiguous extension may be
+      // paid months ahead. Never grant a term already started in a prior month.
+      const onTime=month(paid)===period ||
+        (month(paid)<period && (m.data().renewalAfter===shiftPeriod(period,-1)||
+          (!m.data().termStart && nextMonth(paid)===period)));
       const status=valid&&refunded===meta.totalJPY?'refunded':!owned||!valid||refunded!==0||
         !profile||profile.blocked||profile.closure||
-        ![month(paid),nextMonth(paid)].includes(period)?'review':'paid';
+        !onTime?'review':'paid';
       tx.set(event(id),{uid,period,version,status,refunded,squareOrder:p.order_id,...meta});
       if(!owned)return;
       tx.update(order(p.order_id),{state:status,paymentId:id,updatedAt:Timestamp.fromMillis(version)});

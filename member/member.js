@@ -13,7 +13,7 @@ function stored(scope,key,value){
 }
 const pref=stored('localStorage','lang');
 let locale=Object.hasOwn(languages,pref)?pref:auto;
-let orders,links,copy;
+let orders,links,copy,confirmed;
 const durations=[1,3,6,12];
 let duration=3;
 const sheet=$('sheet');
@@ -82,7 +82,7 @@ function chooseLanguage(language){
 function reset(){
   duration=3;
   if(sheet.open)sheet.close();
-  token=''; user=details=chosen=orders=expected=undefined;
+  token=''; user=details=chosen=orders=expected=confirmed=undefined;
   stored('sessionStorage','period',null);
   stored('sessionStorage','session',null);
   render('login');
@@ -139,10 +139,20 @@ function range(a,b){
   const format=new Intl.DateTimeFormat(locale,{calendar:'gregory',timeZone:'UTC',year:'numeric',month:'short',day:'numeric'});
   return format.formatRange?format.formatRange(new Date(a),new Date(b)):a+' – '+b;
 }
+const periodOK=p=>typeof p==='string'&&/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(p);
+function currentThrough(){
+  const period=dateISO(Date.now()).slice(0,7);
+  const current=[user?.order,user?.upcoming].find(x=>x?.period===period);
+  if(!current)return null;
+  if(periodOK(user?.paidThrough)&&user.paidThrough>=period)return user.paidThrough;
+  // An older server may only know the current term and the following month.
+  const next=user?.upcoming?.period===endDay(period,2).slice(0,7)?user.upcoming:null;
+  return [period,current.termEnd,next?.termEnd,next?.period].filter(periodOK).sort().at(-1);
+}
 function months(){
-  const today=dateISO(Date.now());
+  const today=dateISO(Date.now()), through=currentThrough();
   return [0,1].map(i=>{
-    const period=i?endDay(today.slice(0,7),2).slice(0,7):today.slice(0,7);
+    const period=i?endDay(through||today.slice(0,7),2).slice(0,7):today.slice(0,7);
     const order=[user?.order,user?.upcoming].find(x=>x?.period===period);
     const review=user?.reviewPeriods?.includes(period)||(i===0&&user?.accessState==='review'&&!user?.reviewPeriods?.length);
     const pendingPlan=user?.pendingPlans?.find(x=>x.period===period);
@@ -153,7 +163,7 @@ function months(){
     const n=data?.duration||(pending?1:duration);
     const start=order?dateISO(order.termSince??order.start):first===today.slice(0,7)?today:first+'-01';
     const end=endDay(first,n);
-    return {i,period,paid:!!order,pending,retry,n,start,end,total:data?.totalJPY??order?.yen??n*1000};
+    return {i,period,paid:!!order,pending,retry,n,start,end,previous:i&&through?endDay(through,1):null,total:data?.totalJPY??order?.yen??n*1000};
   });
 }
 function overlaps(m,plans){
@@ -161,14 +171,21 @@ function overlaps(m,plans){
 }
 const dateLine=m=>'<div class="dates">'+icon('calendar')+'<span>'+range(m.start,m.end)+'</span></div>';
 const termsLine=m=>'<div class="unit">'+amount(1000)+' × '+term(m.n)+'</div>';
+function localDay(iso){
+  if(locale==='ja'||locale==='zh'){
+    const [y,m,d]=iso.split('-').map(Number);
+    return y+'年'+m+'月'+d+'日';
+  }
+  return new Intl.DateTimeFormat(locale,{calendar:'gregory',timeZone:'UTC',dateStyle:'medium'}).format(new Date(iso));
+}
+const expiry=(label,day)=>'<div class="expiry"><span>'+label+'</span><b>'+localDay(day)+'</b></div>';
 function planCard(){
   const plans=months(),current=plans[0],next=plans[1];
   // Always start today for a new member. Renew only after existing paid coverage.
   const m=current.paid?next:current;
-  const active=current.paid?'<div class="active"><span class="settled">'+icon('tick')+copy.paid+
-    '</span><span>'+copy.until+' '+(next.paid?next.end:current.end)+'</span></div>':'';
-  if(current.paid&&next.paid)return active+'<div class="entitled">'+dateLine(next)+
-    '<div class="sum">'+total(next)+(next.total===next.n*1000?termsLine(next):'')+'</div></div>';
+  const active=current.paid?'<div class="active"><span class="settled">'+icon('tick')+copy.until+'</span><b>'+localDay(next.previous)+'</b></div>':'';
+  if(current.paid&&confirmed&&!m.pending&&!m.retry)
+    return active+button(copy.renew+icon('next'),'extend','primary extend');
   const locked=m.pending||m.retry;
   const selector=locked?'':'<div class="lengths" role="group" aria-label="'+copy.duration+'">'+durations.map(n=>
     '<button type="button" data-length="'+n+'" aria-pressed="'+(m.n===n)+'">'+term(n)+'</button>').join('')+'</div>';
@@ -176,7 +193,7 @@ function planCard(){
     overlaps(m,plans)?'<p role="status" class="warning">'+copy.overlap+'</p>':
     button((m.retry?copy.retry:m.i?t[25]:t[18])+icon('next'),'select'+m.i,'primary');
   return active+'<section class="month" data-period="'+m.period+'" data-start="'+m.start+'">'+
-    selector+dateLine(m)+'<div class="sum">'+total(m)+(m.total===m.n*1000?termsLine(m):'')+'</div>'+action+'</section>';
+    selector+(m.previous?expiry(copy.after,m.end):dateLine(m))+'<div class="sum">'+total(m)+(m.total===m.n*1000?termsLine(m):'')+'</div>'+action+'</section>';
 }
 const orderState=row=>({paid:copy.paid,refunded:links[4],pending:links[3],squarePending:links[3],cancelled:links[9]})[row.state]||links[5];
 function periodTitle(row){
@@ -221,6 +238,7 @@ sheet.onclick=e=>{
 sheet.addEventListener('close',()=>{if(!sheet.open)sheet.replaceChildren()});
 function render(view){
   const changed=screen!==view;
+  if(view!=='account')confirmed=undefined;
   copy=memberCopy[locale];
   t=languages[locale].split('|');
   links=portal[locale].split('|');
@@ -254,20 +272,23 @@ function render(view){
   if(view==='account'){
     form.innerHTML=(expected?button(t[20],'refresh','primary pending-refresh'):'')+
       '<div class="between">'+head(t[1])+button(links[0]+icon('next'),'orders','orders-link')+'</div>'+
-      '<p class="note">'+(user.order?(user.upcoming?'':copy.extend):t[17])+'</p><div id="plan">'+planCard()+'</div>';
+      '<p class="note">'+(currentThrough()?(confirmed?'':copy.extend):t[17])+'</p><div id="plan">'+planCard()+'</div>';
   }
   if(view==='review')
-    form.innerHTML=button(icon('previous')+copy.edit,'account','back')+head(t[18])+
-      '<p>'+esc(user.profile.email)+'</p><section class="review-price">'+termsLine(chosen)+dateLine(chosen)+total(chosen)+'</section>'+
+    form.innerHTML=button(icon('previous')+copy.edit,'account','back')+head(chosen.i?t[25]:t[18])+
+      '<p>'+esc(user.profile.email)+'</p><section class="review-price">'+termsLine(chosen)+
+      (chosen.previous?expiry(copy.until,chosen.previous)+expiry(copy.after,chosen.end):dateLine(chosen))+total(chosen)+'</section>'+
       '<p>'+(chosen.i?copy.extend:t[17])+'</p><p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">'+legal[locale]+'</a>'+
       agree(23)+primary(t[19]);
   if(changed)window.scrollTo(0,0);
 }
 async function refresh(manual=false){
   const probe=expected||user?.pendingPeriod;
-  const period=months().some(m=>m.period===probe)?probe:undefined;
+  const period=periodOK(probe)&&probe>=dateISO(Date.now()).slice(0,7)?probe:undefined;
   user=await api('profile',period?{reconcile:period}:{});
-  const active=!!period && months().some(m=>m.period===period&&m.paid);
+  const active=!!period && !!currentThrough() && period<=currentThrough();
+  confirmed=active?(user.lastPurchase?.period===period?user.lastPurchase:
+    [user.order,user.upcoming].find(r=>r&&(r.termStart||r.period)===period)):undefined;
   if(probe && (active||!period||(manual&&user.checkoutState==='open')||['cancelled','refunded','empty'].includes(user.checkoutState))){
     expected=undefined;stored('sessionStorage','period',null);
   }
@@ -276,7 +297,8 @@ async function refresh(manual=false){
 
   render('account');
   status.dataset.tone=active?'good':'';
-  if(probe)status.textContent=active?t[16]:user.checkoutState==='cancelled'?links[9]:user.checkoutState==='refunded'?links[4]:!expected?'':t[21];
+  const price=confirmed?.totalJPY??confirmed?.yen;
+  if(probe)status.textContent=active?t[16]+(price?' · '+amount(price):''):user.checkoutState==='cancelled'?links[9]:user.checkoutState==='refunded'?links[4]:!expected?'':t[21];
 }
 async function run(fn){
   if(busy)return;
@@ -285,16 +307,16 @@ async function run(fn){
   catch(e){
     const verify=screen==='verify';
     if(['DENIED','REGISTER'].includes(e.message)||(!verify&&e.message==='AUTH'))reset();
-    if(screen==='review' && e.message==='OVERLAP'){
+    if(screen==='review' && ['OVERLAP','PERIOD'].includes(e.message)){
       try { await refresh(); }
       catch(err) {
         if(['AUTH','DENIED','REGISTER'].includes(err.message)){reset();status.textContent=t[24];return}
         render('account');
       }
-      if(!form.querySelector('.warning'))status.textContent=copy.overlap;
+      if(!form.querySelector('.warning'))status.textContent=e.message==='PERIOD'?copy.check:copy.overlap;
       return;
     }
-    if(screen==='review' && ['PENDING','ALREADY','PERIOD'].includes(e.message)){
+    if(screen==='review' && ['PENDING','ALREADY'].includes(e.message)){
       expected=chosen.period;
       stored('sessionStorage','period',expected);
       try { await refresh();return; }
@@ -322,6 +344,12 @@ document.querySelector('main').onclick=e=>{
   }
   if(detail!==undefined)return orderDetail(orders.items[Number(detail)]);
   if(!action)return;
+  if(action==='extend'){
+    confirmed=undefined;
+    render('account');
+    form.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+    return;
+  }
   if(action==='logout'){
     modal(copy.logout,'<p>'+copy.signOutHelp+'</p><button class="primary" data-confirm-logout>'+t[13]+'</button><button class="cancel" data-dismiss>'+copy.cancel+'</button>');
     return;
@@ -365,6 +393,8 @@ form.onsubmit=e=>{
       token=result.idToken;
       stored('sessionStorage','session',token);
       user={profile:result.profile,order:result.order,upcoming:result.upcoming,pendingPeriod:result.pendingPeriod,accessState:result.accessState,reviewPeriods:result.reviewPeriods};
+      user.paidThrough=result.paidThrough;
+      user.lastPurchase=result.lastPurchase;
       if(result.pendingPlans)user.pendingPlans=result.pendingPlans;
       expected=result.pendingPeriod;
 

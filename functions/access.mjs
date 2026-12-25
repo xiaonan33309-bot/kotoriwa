@@ -87,6 +87,37 @@ export function receipt(r, now, project = process.env.GCLOUD_PROJECT) {
     daysInMonth: (end - first) / day,
   };
 }
+// This high-water mark is only a read hint. It never grants a month of access.
+// The server writes and reverses every month of a Square term atomically.
+export const trackedKey=()=>billingPaths().months+'TrackedThrough';
+export const validPeriod=p=>typeof p==='string' && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(p);
+export function shiftPeriod(period,n=1) {
+  if(!validPeriod(period))throw new Failure('PERIOD');
+  const [y,m]=period.split('-').map(Number);
+  const key=new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,7);
+  if(!validPeriod(key))throw new Failure('PERIOD');
+  return key;
+}
+// Follow verified, consecutive purchases only. Skip each whole term rather than
+// reading its months individually. Stop at gaps, refunds and unsettled orders.
+export async function paidTail(tx,ref,at,current,limit,knownNext) {
+  let last=current,through,latest;
+  while(last){
+    const end=last.termEnd??last.period;
+    if(!validPeriod(end)||end<last.period||
+       (last.duration>1&&(![3,6,12].includes(last.duration)||last.termStart>last.period||
+         shiftPeriod(last.termStart,last.duration-1)!==end)))throw new Failure('REVIEW');
+    through=end;
+    latest={period:last.termStart??last.period,duration:last.duration??1,totalJPY:last.totalJPY??last.yen};
+    if(through>=limit)break;
+    const k=shiftPeriod(through);
+    const row=k===nextMonth(at)&&knownNext!==undefined?knownNext:(await tx.getAll(ref(k)))[0].data();
+    if(!row||row.period!==k||!(millis(row.paidAt)<=at))return {through,latest,unpaid:row};
+    last=receipt(row,Date.parse(k+'-01T00:00:00+09:00'));
+    if(!last)return {through,latest,unpaid:row};
+  }
+  return {through,latest};
+}
 export function makeService(db, provider, now = Date.now, removeIdentity) {
   if(!billingMode()) throw new Failure('CONFIG');
   if (provider.tenant && !/^[a-zA-Z0-9_-]{1,72}$/.test(provider.tenant)) throw new Failure('CONFIG');
@@ -122,7 +153,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       throw new Failure('DENIED');
     return p;
   };
-  async function profile(who, data = {}) {
+  async function profile(who, data = {}, portal = true) {
     const { profile, paid } = docs(who.uid);
     return db.runTransaction(async (tx) => {
       const [a, b] = await tx.getAll(profile, paid);
@@ -150,14 +181,26 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
           accessState:'active', assignedWindow:window };
       }
       if (!old && data.register !== true) throw new Failure('REGISTER');
-      const next = bounds(now())[1];
+      const at=now();
+      if(paid.id!==month(at))throw new Failure('EXPIRED');
+      const next = bounds(at)[1];
       // An unpaid order is a display hint only. It must never grant access.
       const nextPeriod = month(next);
-      const nextRow = old?.nextPeriod === nextPeriod || old?.pendingNext === nextPeriod || b.data()?.termEnd >= nextPeriod
+      const tracked=old?.[trackedKey()];
+      const nextRow = old?.nextPeriod === nextPeriod || old?.pendingNext === nextPeriod ||
+        tracked >= nextPeriod || b.data()?.termEnd >= nextPeriod
         ? (await tx.get(db.doc(root + who.uid + '/months/' + nextPeriod))).data()
         : null;
       const upcoming = receipt(nextRow, next);
-      const pendingPlans = [b.data(),nextRow].filter(r=>r?.state==='squarePending'||r?.state==='review')
+      const order = receipt(b.data(), at);
+      // H5 can prepay repeatedly. The learner App only needs its bounded session window.
+      const tail = portal && order ? await paidTail(tx,k=>db.doc(root+who.uid+'/months/'+k),at,order,
+        tracked>nextPeriod?tracked:nextPeriod,nextRow??null) : {};
+      const relevant = [b.data(),nextRow];
+      if(tail.unpaid?.period>nextPeriod)relevant.push(tail.unpaid);
+      const reviewPeriods=relevant.filter(r=>r?.state==='review').map(r=>r.period);
+      const pendingPeriod=relevant.find(r=>r?.state==='squarePending')?.period;
+      const pendingPlans = relevant.filter(r=>r?.state==='squarePending'||r?.state==='review')
         .map(r=>({period:r.period,termStart:r.termStart??r.period,duration:r.duration??1,totalJPY:r.totalJPY??1000}));
 
       const record = old ?? {
@@ -168,17 +211,14 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         registeredAt: Timestamp.fromMillis(now()),
       };
       if (!old) tx.create(profile, record);
-      const order = receipt(b.data(), now());
       return {
         profile: { name: record.name, nick: record.nick, email },
         order,
         upcoming,
         ...(pendingPlans.length?{pendingPlans}:{}),
-        ...((b.data()?.state==='review' || nextRow?.state==='review') ? {
-          reviewPeriods:[b.data()?.state==='review'?paid.id:null,nextRow?.state==='review'?nextPeriod:null].filter(Boolean)
-        } : {}),
-        ...(b.data()?.state==='squarePending' ? {pendingPeriod:paid.id} :
-            nextRow?.state==='squarePending' ? {pendingPeriod:nextPeriod} : {}),
+        ...(tail.through?{paidThrough:tail.through,lastPurchase:tail.latest}:{}),
+        ...(reviewPeriods.length?{reviewPeriods}:{}),
+        ...(pendingPeriod?{pendingPeriod}:{}),
         accessState: order ? 'active' : upcoming ? 'future' :
           b.data()?.state==='review' ? 'review' :
           (b.data()?.revoked || b.data()?.state === 'refunded') ? 'revoked' : 'inactive',
@@ -347,7 +387,8 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       if(scope!==null && courseId!==undefined && !bound.visible.includes(courseId)) throw new Failure('COURSE');
       const current = access(a.data(), b.data(), now());
       if (final && !a.data().seat &&
-          (a.data().nextPeriod===month(current.end)||b.data()?.termEnd>=month(current.end))) {
+          (a.data().nextPeriod===month(current.end)||b.data()?.termEnd>=month(current.end)||
+           a.data()[trackedKey()]>=month(current.end))) {
         const future = await db.doc(root + uid + '/months/' + month(current.end)).get();
         const follow = receipt(future.data(), current.end);
         // Never extend the viewer across a change in course scope.
