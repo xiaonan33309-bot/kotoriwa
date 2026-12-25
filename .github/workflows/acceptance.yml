@@ -1,0 +1,248 @@
+name: Kotoriwa offline acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Which checks to run'
+        type: choice
+        default: all
+        options: [all, services, web, devices, study, recovery, restart]
+permissions:
+  contents: read
+env:
+  KOTORIWA_PROJECT: demo-kotoriwa
+  IPPO_ORIGIN: https://provider.invalid
+jobs:
+  payments:
+    if: inputs.scope == 'all' || inputs.scope == 'services'
+    name: payments
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Exercise billing, calendar periods and refund lifecycle offline
+        run: |
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+          cd functions
+          node --test --test-reporter=tap test/*.test.mjs
+      - name: Compile both client bundles, verify static pages and run learner unit tests
+        if: always()
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+          npm run build
+          npm run build:pages
+          node qa/check-merge.cjs
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
+          node --test --test-reporter=tap test/learner.test.cjs
+      - name: Test email, transactions, Firestore isolation and expiry in disposable emulators
+        if: always()
+        env:
+          FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          npx --yes firebase-tools@15.1.0 emulators:exec --project demo-kotoriwa --only auth,firestore 'node functions/test/emulators.mjs && node functions/test/stack-emulator.mjs' > "$RUNNER_TEMP/demo.log" 2>&1 || {
+            grep -E '^QA-CROSS |^CASE |^Error:|^AssertionError|^not ok|^TypeError|^Failure|^ReferenceError|^FirebaseError|^    at (file:|async file:)|^npm error code| OK\.' "$RUNNER_TEMP/demo.log" | cut -c1-144 | tail -32 || true
+            exit 1
+          }
+          grep -E '^QA-CROSS |^CASE | OK\.|Script exited' "$RUNNER_TEMP/demo.log" | cut -c1-180 | tail -32 || true
+      - name: Verify scheduler and callback permissions
+        if: always()
+        env:
+          FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+        run: |
+          npm --prefix functions install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false cron-parser@5.4.0
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          npx --yes firebase-tools@15.1.0 emulators:exec --project demo-kotoriwa --only auth,firestore 'node functions/test/controls.mjs on && node functions/test/controls.mjs off' > "$RUNNER_TEMP/demo.log" 2>&1 || {
+            grep -E '^QA-CROSS |^CASE |^Error:|^AssertionError|^not ok|^TypeError|^Failure|^ReferenceError|^FirebaseError|^    at (file:|async file:)|^npm error code| OK\.' "$RUNNER_TEMP/demo.log" | cut -c1-144 | tail -32 || true
+            exit 1
+          }
+          grep -E '^QA-CROSS |^CASE | OK\.|Script exited' "$RUNNER_TEMP/demo.log" | cut -c1-180 | tail -32 || true
+  verify:
+    if: inputs.scope == 'all' || inputs.scope == 'web'
+    name: ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Prepare offline browser checks
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+          npx tsc
+          node scripts/build.mjs
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
+          if [[ "${{ matrix.engine }}" == "webkit" ]]; then
+            ./node_modules/.bin/playwright install --with-deps webkit
+          fi
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
+      - name: Check member journeys and capture samples
+        run: node qa/nordic.cjs ${{ matrix.engine }} | grep -v "^KWT"
+        shell: bash
+      - name: Offline checkout and sign-in fixtures
+        if: always()
+        run: node qa/portal-exceptions.cjs ${{ matrix.engine }}
+      - name: Inspect nine locales and phone sizes
+        if: always()
+        run: node qa/screens.cjs ${{ matrix.engine }}
+
+      - name: Check H5 and app scenarios
+        if: always()
+        run: node qa/reader-audit.cjs ${{ matrix.engine }} | grep -v '^KWT'
+        shell: bash
+      - name: Check assigned sign-in and App to portal boundary
+        if: always() && matrix.engine == 'chromium'
+        run: |
+          node qa/accept.cjs
+      - name: Verify login-only navigation and resumptions
+        if: always() && matrix.engine == 'chromium'
+        run: node test/web-membership.cjs
+
+      - name: Verify keyboard inset and invalid links
+        if: always()
+        run: node qa/link-keyboard.cjs ${{ matrix.engine }}
+      - name: Cross-check device restarts and expiry
+        if: always()
+        run: node qa/session-return.cjs ${{ matrix.engine }}
+      - name: Assigned login input and device locales
+        if: always() && matrix.engine == 'chromium'
+        run: node qa/assigned.cjs
+      - name: Boundaries across app sessions and purchases
+        if: always()
+        run: node qa/boundaries.cjs ${{ matrix.engine }}
+      - name: Compare signed in and signed out App links and recovery
+        if: always()
+        run: node qa/portal-coverage.cjs ${{ matrix.engine }}
+      - name: Exercise controls, invoice details and authenticated navigation
+        if: always()
+        run: |
+          node qa/portal-supplement.cjs ${{ matrix.engine }}
+          node qa/customer-paths.cjs ${{ matrix.engine }}
+          node qa/order-recheck.cjs ${{ matrix.engine }}
+  matrix:
+    runs-on: ubuntu-24.04
+    if: inputs.scope != 'services' && inputs.scope != 'web'
+    outputs:
+      tests: ${{ steps.select.outputs.tests }}
+    steps:
+      - id: select
+        env:
+          SUITE: ${{ inputs.scope }}
+        run: |
+          python3 - <<'PY'
+          import os, json
+          suites = {
+              'devices': ['android','iphone-small','iphone-large'],
+              'study': ['android','iphone-small'],
+              'recovery': ['iphone-small','iphone-large'],
+              'restart': ['android']
+          }
+          selected = [{'suite': s, 'area': a} for s, areas in suites.items()
+                      if os.environ['SUITE'] in ('all', s) for a in areas]
+          assert selected
+          with open(os.environ['GITHUB_OUTPUT'],'a') as output:
+              print('tests='+json.dumps({'include':selected}),file=output)
+          PY
+  mobile:
+    needs: matrix
+    env:
+      CI: true
+      CHECK_IOS_PAINT: '1'
+    name: ${{ matrix.suite }}-${{ matrix.area }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.matrix.outputs.tests) }}
+    runs-on: ${{ matrix.area == 'android' && 'ubuntu-24.04' || 'macos-15-intel' }}
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Check isolated test setup
+        run: |
+          mkdir -p evidence
+          node --check qa/accept.cjs
+          node --check qa/visible.cjs
+          bash -n scripts/android-beta.sh
+          node --check qa/screens.cjs
+          node --check qa/review.cjs
+          python3 -m py_compile qa/phone.py qa/iphone.py
+          bash -n qa/iphone.sh
+          bash -n qa/android.sh
+      - name: Bundle the learning client for synthetic data
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
+      - name: Build an isolated simulator-only copy
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          tree="$RUNNER_TEMP/bridge-test"
+          if [[ "$SUITE" == recovery ]]; then tree="$RUNNER_TEMP/retry-test"; fi
+          mkdir "$tree"
+          echo "PROBE_TREE=$tree" >> "$GITHUB_ENV"
+          git archive HEAD | tar -x -C "$tree"
+          cd "$tree"
+          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
+          ln -s "$GITHUB_WORKSPACE/evidence" evidence
+          case "$SUITE" in
+            devices) node qa/bridge.cjs ;;
+            study)
+              cp qa/native-host.js qa/native-flow.js
+              node qa/bridge.cjs
+              if [[ "$RUNNER_OS" == macOS ]]; then
+                python3 qa/ios-host.py
+              else
+                python3 qa/android-host.py
+              fi ;;
+            restart)
+              printf '%s\n' 'async function runIsolatedFlows() {}' > qa/native-flow.js
+              node qa/bridge.cjs
+              node qa/reader-native-fixture.cjs ;;
+            recovery) python3 qa/retry-probe.py ;;
+            *) exit 2 ;;
+          esac
+          npm run build
+      - name: Run the Android simulation
+        if: matrix.area == 'android'
+        env:
+          CHECK_BRIDGE: '1'
+          RESTART_CHECK: ${{ matrix.suite == 'restart' && '1' || '0' }}
+        run: cd "$PROBE_TREE" && bash qa/android.sh
+      - name: Run the iOS simulation
+        if: startsWith(matrix.area, 'iphone-')
+        env:
+          PHONE_SIZE: ${{ matrix.area }}
+          CHECK_BRIDGE: ${{ matrix.suite == 'recovery' && '0' || '1' }}
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
+          cd "$PROBE_TREE"
+          bash qa/iphone.sh
+      - name: Prepare a screenshot index
+        if: always()
+        run: |
+          if compgen -G "evidence/*.png" >/dev/null;then
+            test -d node_modules/sharp || npm install --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sharp@0.34.5
+            node qa/review.cjs ${{ matrix.area }}
+          fi

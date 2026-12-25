@@ -39,7 +39,7 @@ assert.equal(src.split(hook).length,2);
 fs.writeFileSync(java,src.replace(hook,`client.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage event) {
                 String label=event.message();
-                if(label.matches("KW-FLOW-[A-Z][0-9][0-9]")||label.matches("KW-BRIDGE-(waiting|unavailable|connected|yes|rejected)"))
+                if(label.matches("KW-(PASS|FAIL)-[0-9]+-[A-Z0-9]+")||label.matches("KW-FLOW-[A-Z][0-9][0-9]")||label.matches("KW-BRIDGE-(waiting|unavailable|connected|yes|rejected)"))
                     android.util.Log.i("KWProbe",label);
                 return true;
             }

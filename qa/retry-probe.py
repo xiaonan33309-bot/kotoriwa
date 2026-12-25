@@ -1,5 +1,10 @@
 # Simulator-only instrumentation, applied in the ephemeral QA checkout.
 from pathlib import Path
+import os
+if (os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('KOTORIWA_PROJECT')!='demo-kotoriwa'
+        or Path.cwd().resolve()!=(Path(os.environ['RUNNER_TEMP'])/'retry-test').resolve()):
+    raise SystemExit('Disposable simulator checkout required')
+
 host=Path('ios/Kotoriwa/AppDelegate.swift')
 app=host.read_text()
 def once(s,needle,r):

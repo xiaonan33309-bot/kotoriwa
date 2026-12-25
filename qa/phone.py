@@ -124,16 +124,17 @@ def run(n,w,h,scale):
     r['retained']=bool(find('EditText','kwtest'))
     r['stillRunning']=bool(sh('pidof',pkg))
     return r
-rows=[]
-for n,w,h,s in [('S',320,568,1),('L',440,956,1),('T',320,568,1.3)]:
-    try:r=run(n,w,h,s)
-    except Exception as e:r={'error':type(e).__name__}
-    print('NATIVE',n,json.dumps(r),flush=True);rows.append(r)
-    (out/'android.json').write_text(json.dumps(rows,indent=2))
-if any('error' in r or r.get('bridge') is False or not r.get('fieldBounds') or not r.get('ime') or r['physical']!=[i*2 for i in r['dp']] for r in rows):raise SystemExit(1)
-for r in rows:
-    if not r.get('typed') or not r.get('retained'):raise SystemExit(1)
-    b=r.get('submitWithKeyboard')
-    if not b or b[3]-b[1]<80 or not r.get('stillRunning'):raise SystemExit(1)
-    if r['scale']==1 and not (r.get('imeRotated') and r.get('sendRotated')):raise SystemExit(1)
 
+if __name__ == "__main__":
+    rows=[]
+    for n,w,h,s in [('S',320,568,1),('L',440,956,1),('T',320,568,1.3)]:
+        try:r=run(n,w,h,s)
+        except Exception as e:r={'error':type(e).__name__}
+        print('NATIVE',n,json.dumps(r),flush=True);rows.append(r)
+        (out/'android.json').write_text(json.dumps(rows,indent=2))
+    if any('error' in r or r.get('bridge') is False or not r.get('fieldBounds') or not r.get('ime') or r['physical']!=[i*2 for i in r['dp']] for r in rows):raise SystemExit(1)
+    for r in rows:
+        if not r.get('typed') or not r.get('retained'):raise SystemExit(1)
+        b=r.get('submitWithKeyboard')
+        if not b or b[3]-b[1]<80 or not r.get('stillRunning'):raise SystemExit(1)
+        if r['scale']==1 and not (r.get('imeRotated') and r.get('sendRotated')):raise SystemExit(1)

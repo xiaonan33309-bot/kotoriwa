@@ -59,6 +59,15 @@ npm run build:pages
 
 [应用图标](ios/Kotoriwa/Assets.xcassets/AppIcon.appiconset/AppIcon.png) · [浅色背景标志](brand/Kotoriwa.svg) · [深色背景标志](brand/Kotoriwa-dark.svg)
 
+## 合并后的回归验证
+
+可在 GitHub Actions 中手动运行 `Kotoriwa offline acceptance`。`all` 检查服务端、九语界面及两端模拟器。也可按范围复测失败项目。工作流仅有仓库读取权限，使用虚拟身份、支付样本与本地模拟器，不调用正式学员或支付服务。
+
+- `devices` 检查屏幕尺寸、键盘和应用流程。`study` 检查学习窗口返回、超时与错误处理。
+- `recovery` 在 iPhone 上分别检查普通启动和延迟重试。`restart` 在 Android 上检查登录、重启恢复和退出后的再次启动。
+- 原生试验脚本仅用于云端临时副本。请勿直接在发版工程中运行。`qa` 及 `functions/test` 均不进入交付包。
+- `public-pages/` 是合并时的网站快照。线上仍由同名独立分支提供，生成页面与此快照分别校验。
+
 ## 许可
 
 项目源代码按 [MIT](LICENSE) 开源。商标和品牌标识的使用权单独保留。IPPO、Square 等第三方名称只用于说明接口和预览。代码许可不授予第三方服务、接口凭证、内容或商标的使用权。

@@ -36,11 +36,16 @@ adb shell settings put global animator_duration_scale 0
 sleep 22
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb install "$out"
-adb shell am start -W -n app.kotoriwa.learner.beta/app.kotoriwa.preview.MainActivity
+if [[ "${RESTART_CHECK:-0}" != 1 ]]; then
+  adb shell am start -W -n app.kotoriwa.learner.beta/app.kotoriwa.preview.MainActivity
+fi
 sleep 7
 pkg=app.kotoriwa.learner.beta
 main="$pkg/app.kotoriwa.preview.MainActivity"
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put system accelerometer_rotation 0
-python3 qa/phone.py
-
+if [[ "${RESTART_CHECK:-0}" == 1 ]]; then
+  python3 qa/android-restart.py
+else
+  python3 qa/phone.py
+fi
