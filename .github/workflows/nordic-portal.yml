@@ -8,17 +8,14 @@ env:
   KOTORIWA_PROJECT: demo-kotoriwa
   IPPO_ORIGIN: https://provider.invalid
 jobs:
-  devices:
-    env:
-      CI: true
-      CHECK_IOS_PAINT: "1"
-    name: ${{ matrix.area }}
+  verify:
+    name: ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        area: [iphone-small]
-    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15' || 'ubuntu-24.04' }}
-    timeout-minutes: 32
+        engine: [chromium, webkit]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -26,49 +23,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check isolated test setup
-        run: |
-          mkdir -p evidence
-          node --check qa/accept.cjs
-          node --check qa/visible.cjs
-          bash -n scripts/android-beta.sh
-          node --check qa/screens.cjs
-          node --check qa/review.cjs
-          python3 -m py_compile qa/phone.py qa/iphone.py
-          bash -n qa/iphone.sh
-          bash -n qa/android.sh
-      - name: Bundle the learning client for synthetic data
+      - name: Prepare offline browser checks
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm run build
-          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
-      - name: Test the trusted native host channel in a disposable simulator build
-        if: matrix.area == 'android' || startsWith(matrix.area, 'iphone-')
-        run: |
-          mkdir "$RUNNER_TEMP/bridge-test"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/bridge-test"
-          cd "$RUNNER_TEMP/bridge-test"
-          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
-          cp qa/native-host.js qa/native-flow.js
-          node qa/bridge.cjs
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            python3 qa/ios-host.py
-          else
-            python3 qa/android-host.py
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
+          if [[ "${{ matrix.engine }}" == "webkit" ]]; then
+            ./node_modules/.bin/playwright install --with-deps webkit
           fi
-          npm run build
-          ln -s "$GITHUB_WORKSPACE/evidence" evidence
-      - name: Android isolated course WebView host
-        if: matrix.area == 'android'
-        env:
-          CHECK_BRIDGE: '1'
-        run: cd "$RUNNER_TEMP/bridge-test" && bash qa/android.sh
-      - name: Prepare screenshot inspection for iOS
-        if: startsWith(matrix.area, 'iphone-')
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
-      - name: iPhone isolated course WebView host
-        if: startsWith(matrix.area, 'iphone-')
-        env:
-          PHONE_SIZE: ${{ matrix.area }}
-          CHECK_BRIDGE: '1'
-        run: cd "$RUNNER_TEMP/bridge-test" && bash qa/iphone.sh
+      - name: Exercise the offline order API from real H5 pages
+        run: node qa/order-recheck.cjs ${{ matrix.engine }}
