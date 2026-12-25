@@ -113,6 +113,18 @@ const ios='https://apps.apple.com/jp/app/id6850769887',apk='https://github.com/x
   await p.click('[data-action=select0]');await state('review');
   await p.click('[data-action=account]');await state('account');
   await p.reload();await state('account');
+  if(!desktop){
+    await p.evaluate(()=>sessionStorage.setItem('period',new Date(Date.now()+32400000).toISOString().slice(0,7)));
+    await p.setViewportSize({width:568,height:320});
+    await p.goto(origin+'/?return=1');
+    await state('account');
+    for(const lang of languages){
+      await p.selectOption('select',lang);
+      const button=await p.locator('[data-action=refresh]').boundingBox();
+      assert(button.y>=0&&button.y+button.height<=320,'Checkout refresh below fold: '+lang);
+      if(lang==='zh')await shot('PaymentReturn','first');
+    }
+  }
   if(desktop){expired=true;await p.click('[data-action=refresh]')}
   else await p.click('[data-action=logout]');
   await state('login');
