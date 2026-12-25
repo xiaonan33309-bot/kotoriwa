@@ -91,7 +91,10 @@ async function observe(p,key,locale){
     measurements.push({key,size,locale,width,height,...metrics});
     if(['A02','A04','W06'].includes(key)){
       const action={A02:'send',A04:'verified',W06:'refresh'}[key];
-      if(!metrics.visibleAtFirst.includes(action))console.log('SIZES primary-control',key,size,locale);
+      if(!metrics.visibleAtFirst.includes(action)){
+        if(key==='W06')throw Error('Payment refresh below the first viewport');
+        console.log('SIZES primary-control',key,size,locale);
+      }
     }
     const primary=locale==='ja'&&['xs','xl'].includes(size)&&show.has(key);
     const extra=locale==='de'&&['xs','xl'].includes(size)&&['H01','D02','W05'].includes(key);

@@ -34,6 +34,9 @@ function renderDownloads(view){
     for(const id of ['open','download','iphone'])$(id).removeAttribute('href');
     return;
   }
+  // Keep the pending payment message and its refresh button together, even in landscape.
+  if(view==='account'&&expected)form.after($('install'));
+  else form.before($('install'));
   const {title,waiting,availability}=downloads[locale];
   $('open').href='kotoriwa://open';
   $('iphone').href='https://apps.apple.com/jp/app/id6850769887';
