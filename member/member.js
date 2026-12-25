@@ -1,4 +1,4 @@
-import { languages,portal,appHint } from './labels.js';
+import { languages,portal,appHint,downloads } from './labels.js';
 const tax={ja:'税込',zh:'含税',en:'Tax included',ko:'세금 포함',vi:'Đã gồm thuế',bn:'করসহ',th:'รวมภาษี',es:'Impuestos incluidos',de:'inkl. MwSt.'};
 const $=id=>document.getElementById(id);
 const form=$('panel'), status=$('status'), picker=$('lang');
@@ -19,6 +19,38 @@ let token=stored('sessionStorage','session')||'';
 const returning=new URLSearchParams(location.search).has('return');
 let expected=stored('sessionStorage','period');
 let openCheck;
+// Set a verified production APK and remove the iPhone availability notice at launch.
+const androidRelease='';
+const iosListed=false;
+const testSite=['https://kotoriwa-staging.web.app','https://kotoriwa-staging.firebaseapp.com'].includes(location.origin);
+const androidUrl=androidRelease||(testSite?'https://github.com/xiaonan33309-bot/kotoriwa/releases/download/android-1.0-8/Kotoriwa-Android-1.0-8.apk':'');
+function renderDownloads(view){
+  const visible=!!token&&!!user?.profile&&(view==='account'||view==='orders');
+  $('install').hidden=!visible;
+  if(!visible){
+    clearTimeout(openCheck);
+    $('app-hint').textContent='';
+    for(const id of ['open','download','iphone'])$(id).removeAttribute('href');
+    return;
+  }
+  const {title,waiting,availability}=downloads[locale];
+  $('open').href='kotoriwa://open';
+  $('iphone').href='https://apps.apple.com/jp/app/id6850769887';
+  $('get-app').textContent=title;
+  $('open').textContent=links[6];
+  const android=$('download');
+  android.querySelector('span').textContent=androidRelease?'APK':androidUrl?links[7]:waiting;
+  if(androidUrl)android.href=androidUrl;
+  else{
+    android.setAttribute('role','link');
+    android.setAttribute('aria-disabled','true');
+  }
+  if(!iosListed){
+    $('availability').textContent=availability;
+    $('availability').hidden=false;
+    $('iphone').setAttribute('aria-describedby','availability');
+  }
+}
 $('open').addEventListener('click',()=>{
   clearTimeout(openCheck);
   openCheck=setTimeout(()=>{if(!document.hidden)$('app-hint').textContent=appHint[locale]},1600);
@@ -92,9 +124,8 @@ function card(m,review=false){
 }
 function render(view){
   links=portal[locale].split('|');
-  $('open').textContent=links[6];
+  renderDownloads(view);
   picker.options[0].text=automatic[locale];
-  // The app link works on both platforms. Test APKs are never advertised by the portal.
   document.querySelector('footer a[href="/terms.html"]').textContent=legal[locale];
   t=languages[locale].split('|');
   document.documentElement.lang=locale;

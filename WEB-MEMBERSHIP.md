@@ -8,6 +8,12 @@
 - npm run build 默认生成学习版联网资源。在测试环境配置 KOTORIWA_PROJECT 和 IPPO_ORIGIN。学习版入口为 scripts/learner.cjs，手机端不含支付模块。旧实现保存在版本历史，服务器只处理既有苹果交易和通知。
 - App 端无注册、购买、续费或外链导购。仅显示学习入口或访问提示。H5 提供注册、登录、支付、按月查询本人订单及打开 App 的入口。授权 IPPO 共享后进入学习。Web 会员变动沿用已有月份文档触发器及零点对账，不新增常驻服务。
 
+## App 下载入口
+
+- 注册并完成邮箱验证或登录成功后，会员中心和订单页显示下载区，无需先付款。登录前、邮箱验证、确认支付和退出后不显示。学习权限仍由服务端校验。
+- iPhone 使用 [日本 App Store 正式地址](https://apps.apple.com/jp/app/id6850769887)。确认日本区已公开可下载后，将 member/member.js 中的 iosListed 改为 true，去掉上架提示。
+- Android 测试包仅在两个明确列出的测试站来源提供。共用 Firebase 项目切换正式环境时，先将 androidRelease 设置为经过验证的正式 APK 地址，并关闭测试包入口。其他来源在缺少正式包时仅显示未发布提示。下载跳转不携带会话或用户信息。
+
 ## 沙盒配置与验收
 
 1. 学习版单独运行时不启用 KOTORIWA_ENABLE_SQUARE，不要求 Square 密钥，支付入口和回调关闭。需要接入会员网页时，部署参数和运行环境都要配置 KOTORIWA_ENABLE_SQUARE=true 并重新部署网关。在独立测试项目的 Secret Manager 配置 SQUARE_ACCESS_TOKEN、SQUARE_SIGNATURE_KEY。参数 SQUARE_MODE=sandbox、SQUARE_LOCATION_ID、SQUARE_MERCHANT_ID 取自同一日本沙盒商户。SQUARE_NOTIFICATION_URL 使用精确完整的 https://asia-northeast1-PROJECT.cloudfunctions.net/kotoriwa/square/webhook，与 Square 登记值逐字一致。保留既有 Firebase 和 IPPO 参数，禁止把凭据提交 Git 或放进前端。同一项目默认使用沙盒。

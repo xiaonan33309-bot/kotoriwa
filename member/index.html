@@ -7,6 +7,14 @@
 <body>
 <header><strong><i></i>Kotoriwa</strong><select aria-label="Language" id="lang"></select></header>
 <main><p role="status" id="status"></p><form id="panel"></form>
-<nav><a id="open" href="kotoriwa://open"></a><a hidden id="download" rel="noreferrer"></a></nav><p role="status" id="app-hint"></p>
+<nav id="install" aria-labelledby="get-app" hidden>
+  <div class="between"><b id="get-app"></b><a id="open"></a></div>
+  <p role="status" id="app-hint"></p>
+  <div class="downloads">
+    <a id="download" target="_blank" rel="noopener noreferrer"><b>Android</b><span></span></a>
+    <a id="iphone" target="_blank" rel="noopener noreferrer"><b>iPhone</b><span>App Store</span></a>
+  </div>
+  <p id="availability" hidden></p>
+</nav>
 <footer><a href="/terms.html" target="_blank" rel="noreferrer">特定商取引法に基づく表記</a><a id="privacy" target="_blank" rel="noreferrer"></a><a href="mailto:info@mbtix-g.com">info@mbtix-g.com</a></footer>
 </main></body></html>

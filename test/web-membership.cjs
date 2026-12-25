@@ -28,19 +28,29 @@ const fs=require('node:fs');
     if(action==='verify'||action==='profile')return r.fulfill({json:auth});
     return r.abort();
   });
+  const checkAppLinks=async visible=>{
+    assert.equal(await page.locator('#install').isVisible(),visible);
+    assert.equal(await page.getAttribute('#iphone','href'),visible?'https://apps.apple.com/jp/app/id6850769887':null);
+    assert.equal(await page.getAttribute('#open','href'),visible?'kotoriwa://open':null);
+    assert.equal(await page.getAttribute('#download','href'),null);
+  };
   await page.goto('https://demo.web.app/');
+  await checkAppLinks(false);
   for(const locale of ['zh','en','de','bn','vi','ko','es','th','ja']){
     await page.selectOption('select',locale);
     assert.equal(await page.locator('html').getAttribute('lang'),locale);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   await page.click('[data-action=register]');
+  await checkAppLinks(false);
   await page.fill('[name=email]','test@example.invalid');
   await page.fill('[name=name]','Test');await page.fill('[name=nick]','Test');
   await page.check('[name=consent]');await page.click('[type=submit]');
+  await checkAppLinks(false);
   await page.fill('[name=link]','https://demo.firebaseapp.com/__/auth/action?mode=signIn&oobCode=demo');
   await page.click('[type=submit]');
   await page.waitForSelector('[data-action=select0]');
+  await checkAppLinks(true);
   assert.equal(await page.locator('section').count(),2);
   assert.match(await page.locator('section').first().innerText(),/¥1,000\s*税込/);
   await page.click('[data-action=select0]');await page.check('[name=consent]');
@@ -54,7 +64,7 @@ const fs=require('node:fs');
   assert.equal(await page.locator('[data-action=select0]').count(),0);
   await page.click('[data-action=orders]');
   await page.waitForSelector('section small:text("demo-ref")');
-  assert.equal(await page.getAttribute('#open','href'),'kotoriwa://open');
+  await checkAppLinks(true);
   await page.click('[data-action=account]');
   await page.click('[data-action=select1]');await page.waitForSelector('[name=consent]');
   console.log('H5: nine languages, registration, confirmation, return without grant, refresh and renewal OK');

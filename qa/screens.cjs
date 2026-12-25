@@ -72,8 +72,11 @@ async function observe(p,key,locale){
     if(key==='S02'&&!text.includes(copy[locale].verifyagain))throw Error('Incorrect expiry copy');
     if(key==='D03'&&(!text.includes(copy[locale].requestNumber)||!text.includes('display-only')))throw Error('Missing reference');
     if(key.startsWith('W')&&key!=='W10'){
-      const link=p.locator('#download');
-      if(await link.count()!==1||await link.isVisible()||await link.getAttribute('href'))throw Error('Test download exposed');
+      const signedIn=['W04','W06','W07','W08'].includes(key);
+      if(await p.locator('#install').isVisible()!==signedIn)throw Error('Wrong install panel state');
+      const ios=await p.getAttribute('#iphone','href');
+      if(ios!==(signedIn?'https://apps.apple.com/jp/app/id6850769887':null))throw Error('Wrong App Store destination');
+      if(await p.getAttribute('#download','href'))throw Error('Test download exposed');
     }
   }
   const hasInput=['A02','A04','W01','W02','W03'].includes(key);
@@ -193,24 +196,41 @@ function output(){
   fs.writeFileSync(folder+'/summary.json',JSON.stringify(aggregate,null,2));
 }
 async function downloadVisibility(browser){
-  // Simulate both origins with local response bodies. No external navigation or downloads.
+  // Offline origins and account fixtures only. No live traffic.
   const staged='kotoriwa-staging.web.app';
-  for(const [host,platform,allowed] of [[staged,'Android',false],[staged,'iPhone',false],['demo.web.app','Android',false],['demo.web.app','iPhone',false]]){
+  const cases=[[staged,'Android',true],[staged,'iPhone',true],['kotoriwa-staging.firebaseapp.com','iPhone',true],
+    ['demo.web.app','Android',false],[staged+'.invalid','iPhone',false]];
+  for(const [host,platform,beta] of cases){
     const p=await browser.newPage({...device,userAgent:'Mozilla/5.0 ('+platform+')'});
     try{
       p.setDefaultTimeout(4000);
       await p.route('**/*',r=>{
         const url=new URL(r.request().url());
-        if(url.hostname!==host||!['/','/member.css','/member.js','/labels.js'].includes(url.pathname))return r.abort();
+        if(url.hostname!==host)return r.abort();
+        if(url.pathname==='/api'&&r.request().postDataJSON().action==='profile')
+          return r.fulfill({json:{profile:{email:'test@example.invalid'}}});
+        if(!['/','/member.css','/member.js','/labels.js'].includes(url.pathname))return r.abort();
         return r.fulfill({path:'member'+(url.pathname==='/'?'/index.html':url.pathname)});
       });
       await p.goto('https://'+host+'/');
       await p.waitForSelector('[data-action=register]');
-      const a=p.locator('#download');
-      if(await a.isVisible()!==allowed||!!(await a.getAttribute('href'))!==allowed)throw Error('Download visibility mismatch');
+      const hidden=async()=>{
+        if(await p.locator('#install').isVisible()||await p.locator('#install a[href]').count())
+          throw Error('App links exposed before authentication');
+      };
+      await hidden();
+      await p.evaluate(()=>sessionStorage.setItem('session','fixture'));
+      await p.reload();
+      await p.waitForSelector('[data-action=logout]');
+      if(await p.getAttribute('#iphone','href')!=='https://apps.apple.com/jp/app/id6850769887')throw Error('Wrong App Store link');
+      const apk=await p.getAttribute('#download','href');
+      if(beta ? !apk?.endsWith('.apk') : apk!==null)throw Error('Wrong APK channel');
+      await p.click('[data-action=logout]');
+      await p.waitForSelector('[data-action=register]');
+      await hidden();
     }finally{await p.close()}
   }
-  console.log('MEASURE download-visibility 4/4');
+  console.log('MEASURE download-visibility',cases.length);
 }
 (async()=>{
   const browser=await (browserName==='webkit'?webkit:chromium).launch({...(browserName==='webkit'?{}:{channel:'chrome'}),headless:true});

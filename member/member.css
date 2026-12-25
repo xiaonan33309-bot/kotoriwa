@@ -24,8 +24,16 @@ section p{margin:6px 0}
 b{font-variant-numeric:tabular-nums}
 .tag{font-weight:650;color:#ac350b;font-size:13px}
 :focus-visible{outline:3px solid #dd531a;outline-offset:2px}
-nav{display:grid;text-align:center;gap:12px;margin:22px 0;font-size:14px}
-#open{font-size:16px;font-weight:650;padding:12px;border:1px solid #cfd0cc;border-radius:14px;text-decoration:none}
+nav{margin:16px 0 10px;overflow-wrap:anywhere}
+nav .between{padding-inline:4px;gap:0 12px}
+#open{color:#9c360f;font-size:14px;font-weight:650;text-underline-offset:3px}
+.downloads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:4px}
+.downloads a{flex-direction:column;gap:2px;padding:12px 6px;background:white;border:1px solid #dbdcd6;border-radius:14px;text-align:center;text-decoration:none;line-height:1.4}
+.downloads span{font-size:14px;color:#535550}
+.downloads a[href] span{color:#9c360f}
+.downloads a[href]:is(:hover,:focus-visible){border-color:#ac350b}
+.downloads a[aria-disabled]{color:#535550;background:transparent}
+#availability{margin:10px 4px 0;line-height:1.5}
 section small{display:block;overflow-wrap:anywhere}
 
 #status:empty,#app-hint:empty{display:none}

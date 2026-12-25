@@ -10,15 +10,15 @@ es:'Español|Membresía|Iniciar sesión|Crear cuenta|Correo electrónico|Nombre 
 de:'Deutsch|Mitgliedschaft|Anmelden|Registrieren|E-Mail-Adresse|Vorname|Anzeigename|Bestätigungslink senden|Link aus der E-Mail kopieren und einfügen|Bestätigen|Zurück|Datenschutz|Ich akzeptiere die Datenschutzerklärung|Abmelden|Dieser Monat|Nächster Monat|Bezahlt|Auch bei späterem Einstieg gilt der volle Monatspreis. Zugang bis Monatsende. Keine automatische Verlängerung.|Bestellung prüfen|Mit Square bezahlen|Aktualisieren|Zahlungsstatus aktualisieren. Bei fehlender Zahlung vor erneutem Bezahlen den Support kontaktieren.|Bitte Eingaben prüfen.|Betrag und Zeitraum bestätigt|Mit registriertem Konto anmelden|Für nächsten Monat verlängern|Link ungültig. Neue E-Mail anfordern.|Bitte später erneut versuchen'
 };
 export const portal={
- ja:'注文履歴|注文はありません|次のページ|決済待ち|返金済み|確認中|アプリを開く|Android テスト版をダウンロード|お支払い|キャンセル済み',
- zh:'我的订单|暂无订单|下一页|待支付|已退款|核对中|打开 App|下载安卓测试版|支付|已取消',
- en:'Orders|No orders|Next page|Pending|Refunded|Under review|Open app|Download Android beta|Payment|Cancelled',
- ko:'주문 내역|주문이 없습니다|다음 페이지|결제 대기|환불 완료|확인 중|앱 열기|Android 테스트 버전 다운로드|결제|취소됨',
- vi:'Đơn hàng|Chưa có đơn hàng|Trang sau|Chờ thanh toán|Đã hoàn tiền|Đang kiểm tra|Mở ứng dụng|Tải bản thử nghiệm Android|Thanh toán|Đã hủy',
- bn:'অর্ডার|কোনো অর্ডার নেই|পরের পৃষ্ঠা|পেমেন্ট বাকি|ফেরত দেওয়া হয়েছে|যাচাই চলছে|অ্যাপ খুলুন|Android পরীক্ষামূলক সংস্করণ ডাউনলোড করুন|পেমেন্ট|বাতিল',
- th:'ประวัติคำสั่งซื้อ|ยังไม่มีคำสั่งซื้อ|หน้าถัดไป|รอชำระเงิน|คืนเงินแล้ว|กำลังตรวจสอบ|เปิดแอป|ดาวน์โหลด Android รุ่นทดสอบ|ชำระเงิน|ยกเลิกแล้ว',
- es:'Pedidos|Sin pedidos|Siguiente página|Pendiente|Reembolsado|En revisión|Abrir la app|Descargar la beta de Android|Pago|Cancelado',
- de:'Bestellungen|Keine Bestellungen|Nächste Seite|Ausstehend|Erstattet|In Prüfung|App öffnen|Android-Beta herunterladen|Zahlung|Storniert'
+ ja:'注文履歴|注文はありません|次のページ|決済待ち|返金済み|確認中|アプリを開く|テスト版 APK|お支払い|キャンセル済み',
+ zh:'我的订单|暂无订单|下一页|待支付|已退款|核对中|打开 App|下载测试版 APK|支付|已取消',
+ en:'Orders|No orders|Next page|Pending|Refunded|Under review|Open app|Beta APK|Payment|Cancelled',
+ ko:'주문 내역|주문이 없습니다|다음 페이지|결제 대기|환불 완료|확인 중|앱 열기|테스트 버전 APK|결제|취소됨',
+ vi:'Đơn hàng|Chưa có đơn hàng|Trang sau|Chờ thanh toán|Đã hoàn tiền|Đang kiểm tra|Mở ứng dụng|APK thử nghiệm|Thanh toán|Đã hủy',
+ bn:'অর্ডার|কোনো অর্ডার নেই|পরের পৃষ্ঠা|পেমেন্ট বাকি|ফেরত দেওয়া হয়েছে|যাচাই চলছে|অ্যাপ খুলুন|বিটা APK|পেমেন্ট|বাতিল',
+ th:'ประวัติคำสั่งซื้อ|ยังไม่มีคำสั่งซื้อ|หน้าถัดไป|รอชำระเงิน|คืนเงินแล้ว|กำลังตรวจสอบ|เปิดแอป|APK รุ่นทดสอบ|ชำระเงิน|ยกเลิกแล้ว',
+ es:'Pedidos|Sin pedidos|Siguiente página|Pendiente|Reembolsado|En revisión|Abrir la app|APK de prueba|Pago|Cancelado',
+ de:'Bestellungen|Keine Bestellungen|Nächste Seite|Ausstehend|Erstattet|In Prüfung|App öffnen|Beta-APK|Zahlung|Storniert'
 };
 
 export const appHint={
@@ -31,4 +31,16 @@ export const appHint={
   th:'หากแอปไม่เปิด โปรดตรวจสอบว่าได้ติดตั้ง Kotoriwa แล้ว',
   es:'Si la aplicación no se abre, comprueba que tienes Kotoriwa instalada.',
   de:'Falls die App nicht startet, prüfe, ob Kotoriwa installiert ist.'
+};
+
+export const downloads={
+  ja:{title:'アプリをダウンロード',waiting:'公開準備中',availability:'iPhone 版は日本の App Store で公開後にダウンロードできます。'},
+  zh:{title:'下载 App',waiting:'暂未发布',availability:'iPhone 版在日本 App Store 上架后即可下载。'},
+  en:{title:'Download the app',waiting:'Not yet available',availability:'The iPhone app will be available to download once it launches on the App Store in Japan.'},
+  ko:{title:'앱 다운로드',waiting:'출시 준비 중',availability:'iPhone 버전은 일본 App Store에 출시된 후 다운로드할 수 있습니다.'},
+  vi:{title:'Tải ứng dụng',waiting:'Chưa phát hành',availability:'Bạn có thể tải bản iPhone sau khi ứng dụng được phát hành trên App Store Nhật Bản.'},
+  bn:{title:'অ্যাপ ডাউনলোড করুন',waiting:'এখনও প্রকাশিত হয়নি',availability:'জাপানের App Store-এ প্রকাশিত হলে iPhone সংস্করণটি ডাউনলোড করতে পারবেন।'},
+  th:{title:'ดาวน์โหลดแอป',waiting:'ยังไม่เปิดให้ดาวน์โหลด',availability:'ดาวน์โหลดเวอร์ชัน iPhone ได้เมื่อแอปเปิดให้บริการบน App Store ประเทศญี่ปุ่น'},
+  es:{title:'Descargar la app',waiting:'Aún no disponible',availability:'Podrás descargar la versión para iPhone cuando se publique en el App Store de Japón.'},
+  de:{title:'App herunterladen',waiting:'Noch nicht verfügbar',availability:'Die iPhone-App steht nach der Veröffentlichung im japanischen App Store zum Download bereit.'}
 };
