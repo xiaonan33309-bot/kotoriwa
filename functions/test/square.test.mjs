@@ -138,3 +138,76 @@ for(const scenario of ['wrongTotal','partialRefund','foreignMoney','late'])test(
   await f.notify();
   for(const key of ['2026-12','2027-01','2027-02'])assert.equal(f.record(key).state,'review');
 });
+
+
+test('OP-04 incompatible live mode never calls provider',()=>{
+ let sent=0;
+ assert.throws(()=>square({},{...cfg,mode:'production'},()=>time,()=>sent++),/CONFIG/);assert.equal(sent,0);
+});
+for(const variant of ['otherMerchant','unavailable','unconfirmed','late','wrongOrder']){
+ test('Square payment boundary '+variant,async()=>{
+  const {rows,checkout,record}=fixture();await checkout('2026-12',1);
+  const tx={getAll:async(...refs)=>refs.map(key=>({exists:rows.has(key),data:()=>rows.get(key)})),set:(key,v)=>rows.set(key,v),update:(key,v)=>rows.set(key,{...rows.get(key),...v})};
+  const db={doc:k=>k,runTransaction:f=>f(tx)};let attempts=0;
+  const initial=JSON.stringify(record());
+  const receivedAt=Date.parse('2027-01-01T00:05:00+09:00');
+  const paidAt=Date.parse('2026-12-31T23:59:00+09:00');
+  const s=square(db,cfg,()=>receivedAt,async (url,opt)=>{
+   attempts++;
+   if(variant==='unavailable')return new Response('',{status:503});
+   if(opt.method==='DELETE')return Response.json({cancelled_order_id:'other'});
+   if(url.includes('/orders/'))return Response.json({order:{id:'O1',location_id:'shop',state:'OPEN',tenders:[]}});
+   return Response.json({payment:{id:'P1',location_id:'shop',order_id:variant==='wrongOrder'?'O2':'O1',status:variant==='unconfirmed'?'FAILED':'COMPLETED',
+    amount_money:{currency:'JPY',amount:1000},created_at:new Date(paidAt).toISOString(),updated_at:new Date(receivedAt).toISOString()}});
+  });
+  const notify=()=>s.notify({type:'payment.updated',merchant_id:variant==='otherMerchant'?'unrelated':'demo',data:{object:{payment:{id:'P1'}}}});
+  if(variant==='unconfirmed')await assert.rejects(notify(),/PENDING/);
+  else if(variant==='unavailable')await assert.rejects(notify(),/UNAVAILABLE/);
+  else await notify();
+  if(variant==='late'){
+   await notify();assert.equal(record().state,'paid');assert.equal(record().period,'2026-12');
+   assert.equal(record().orderId,'P1');assert.equal(record('2027-01'),undefined);
+  }else assert.equal(JSON.stringify(record()),initial);
+  if(variant==='otherMerchant')assert.equal(attempts,0);
+  if(variant==='unconfirmed')assert.equal(attempts,3);
+ });
+}
+
+
+test('SQ-01 invalid duration and SQ-06 blocked middle month leave zero partial reservations',async()=>{
+ const f=fixture(3000);await assert.rejects(f.checkout('2026-12',2),/PERIOD/);
+ assert.equal(f.rows.size,1);
+ const existing={state:'paid',orderId:'prior'};
+ f.rows.set('memberships/demo/months/2027-01',existing);
+ await assert.rejects(f.checkout('2026-12',3),/OVERLAP/);
+ assert.equal(f.calls.length,0);assert.equal(f.record(),undefined);
+ assert.equal(f.record('2027-02'),undefined);assert.deepEqual(f.record('2027-01'),existing);
+});
+test('SQ-25 partial refund ten yen holds full term for review',async()=>{
+ const f=fixture();await f.checkout('2026-12',1);await f.notify();
+ f.payment.refunded_money={amount:10,currency:'JPY'};await f.notify();
+ assert.equal(f.record().state,'review');assert.equal(receipt(f.record(),time),null);
+});
+
+// R2 ledger probe
+test('CASE SQ-33 inconsistent owner cannot redirect an incoming payment to another account',async()=>{
+ const f=fixture(),rows=f.rows;
+ await f.checkout('2026-12',1);
+ const second={uid:'other',email:'other@example.invalid'};
+ rows.set('profiles/other',{email:second.email});
+ const tx={getAll:async(...keys)=>keys.map(key=>({exists:rows.has(key),data:()=>rows.get(key)})),
+  set:(key,v)=>rows.set(key,v),update:(key,v)=>rows.set(key,{...rows.get(key),...v})};
+ const b=square({doc:k=>k,runTransaction:fn=>fn(tx)},cfg,()=>time,async()=>Response.json({
+  payment_link:{url:'https://square.link/u/other',order_id:'O2',id:'link2'}}));
+ await b.prepare(second,'2026-12',1);
+ const other=()=>rows.get('memberships/other/months/2026-12');
+ assert.equal(f.record().squareOrder,'O1');assert.equal(other().squareOrder,'O2');
+ assert.notEqual(f.record().key,other().key);
+ const before=JSON.stringify([f.record(),other()]);
+ rows.set('squareOrders/O1',{...rows.get('squareOrders/O1'),uid:second.uid});
+ await f.notify();
+ assert.equal(rows.get('squarePayments/P1').status,'review');
+ assert.equal(JSON.stringify([f.record(),other()]),before);
+ assert.equal(receipt(f.record(),time),null);assert.equal(receipt(other(),time),null);
+ console.log('CASE SQ-33 two distinct reservations, mismatched owner held for review, both ledgers unchanged');
+});

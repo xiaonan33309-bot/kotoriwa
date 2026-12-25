@@ -199,3 +199,58 @@ test('same IPPO hostname with a new tenant cannot reuse the previous assignment 
   assert.throws(()=>configuredTenant('kotoriwa-staging','bad/site'),/CONFIG/);
  } finally {if(old===undefined)delete process.env.KOTORIWA_BILLING_MODE;else process.env.KOTORIWA_BILLING_MODE=old}
 });
+
+
+// Acceptance boundaries for the shared-login service and the course handoff.
+for(const elapsed of [9999,10000]){
+ test('D05 ticket cooldown '+elapsed+' ms',async()=>{
+   const {binding,service,c}=fixture();
+   binding.lastAttempt=timestamp(-elapsed);
+   const req=service.enter(who);
+   if(elapsed<10000)await assert.rejects(req,/LIMIT/);else await req;
+   assert.equal(c.calls.filter(x=>x==='enter').length,elapsed===9999?0:1);
+ });
+}
+test('D05-09 ticket with exactly 1000 ms remaining',async()=>{
+ const {service,provider,c}=fixture();
+ provider.enter=async()=>({expiresAt:c.now+1000});
+ await assert.rejects(service.enter(who),/EXPIRED/);
+});
+test('D05-12 refunded order never reaches provider',async()=>{
+ const {service,order,c}=fixture();order.state='refunded';
+ await assert.rejects(service.enter(who),/DENIED/);
+ assert.deepEqual(c.calls,[]);
+});
+test('D05-14 missing approval does not provision',async()=>{
+ const {service,user,provider,c}=fixture();delete user.sharingAt;
+ provider.create=async()=>{c.calls.push('create');return {id:3}};
+ await assert.rejects(service.enter(who),/CONSENT|DENIED/);assert.deepEqual(c.calls,[]);
+});
+test('A02-12 W01-20 wrong verified recipient rejected on both surfaces',async()=>{
+ const {db,service,clock}=fixture();let reads=0;
+ const go=gateway({db,service:{...service,profile:async()=>{reads++}},now:clock,burst:()=>{},
+ auth:{verifyIdToken:async()=>({uid,email,email_verified:true,auth_time:start/1000})},identity:{verify:async()=>({idToken:'demo'})}});
+ for(const audience of [undefined,'learner']){
+   await assert.rejects(go({action:'verify',data:{audience,email:'mismatch@example.invalid',code:'sample'}}),/AUTH/);
+ }
+ await assert.rejects(go({action:'verify',data:{register:true,name:'Name',nick:'Nick',email:'mismatch@example.invalid',code:'sample'}}),/AUTH/);
+ assert.equal(reads,0);
+});
+test('A04-15 anonymous access never calls protected APIs',async()=>{
+ const {db,service,clock,c}=fixture();const go=gateway({db,service,now:clock});
+ for(const action of ['study','courses','course','results','dataConsent','orders','squareCheckout','close','profile']){
+  await assert.rejects(go({action,data:{}}),/AUTH/);
+ }
+ assert.deepEqual(c.calls,[]);
+});
+test('A07-07 other tenant and A07-08 exact minute limit reset',async()=>{
+ const {db,service,c,clock}=fixture();let attempts=0;
+ const go=gateway({db,service,now:clock,studyOrigin:origin,studyTenant:'current',
+ auth:{verifyIdToken:async()=>({uid,email,email_verified:true,auth_time:start/1000,kwSeat:{uid,email,origin,tenant:'prior'},firebase:{sign_in_provider:'password'}})},
+ identity:{password:async()=>{attempts++;return {idToken:'demo'}}}});
+ const req=()=>go({action:'password',ip:'local',data:{email,password:'example',audience:'learner'}});
+ for(let i=0;i<5;i++)await assert.rejects(req(),/AUTH/);
+ await assert.rejects(req(),/LIMIT/);assert.equal(attempts,5);
+ c.now+=60000;
+ await assert.rejects(req(),/AUTH/);assert.equal(attempts,6);
+});
