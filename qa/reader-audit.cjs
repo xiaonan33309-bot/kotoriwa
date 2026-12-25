@@ -204,7 +204,7 @@ async function portal(p,l){
     if(path!=='/api')return r.abort();
     const {action,data}=r.request().postDataJSON();
     if(action==='send')return r.fulfill({json:{ok:true}});
-    if(['profile','verify'].includes(action))return r.fulfill({json:{profile:{name:'Test',nick:'Test',email:'test@example.invalid'},idToken:'fixture',order,upcoming:null}});
+    if(['profile','verify'].includes(action))return r.fulfill({json:{profile:{name:'Test',nick:'Test',email:'test@example.invalid'},idToken:'fixture',order,upcoming:null,checkoutEnabled:true}});
     if(action==='squareCheckout'){chosen=data.period;return r.fulfill({json:{url:'https://square.link/u/fixture',duration:data.duration,period:data.period,totalJPY:1000*data.duration}})}
     if(action==='orders')return r.fulfill({json:{items:['paid','refunded','review'].map((state,i)=>({period:['2026-12','2026-11','2026-10'][i],ref:'demo-'+i,state,yen:1000,timestamp:Date.now()}))}});
     return r.abort();

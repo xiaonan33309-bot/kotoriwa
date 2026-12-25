@@ -25,7 +25,7 @@ const fs=require('node:fs');
     if(u.hostname!=='demo.web.app'&&!u.hostname.endsWith('.cloudfunctions.net'))return r.abort();
     const {action,data}=r.request().postDataJSON();
     const auth={profile:{name:'Test',nick:'Test',email:'test@example.invalid'},idToken:'fixture',
-      refreshToken:'fixture',authTime:Date.now(),order,upcoming:null,consented:false,dataConsent:false};
+      refreshToken:'fixture',authTime:Date.now(),order,upcoming:null,checkoutEnabled:true,consented:false,dataConsent:false};
     if(action==='orders')return r.fulfill({json:{items:[{period:'2026-12',ref:'demo-ref',state:'paid',yen:1000,timestamp:Date.now()}],before:null}});
     if(action==='squareCheckout'){request=data;return r.fulfill({json:{url:'https://square.link/u/fixture',duration:data.duration,period:data.period,totalJPY:1000*data.duration}})}
     if(action==='send')return r.fulfill({json:{ok:true}});

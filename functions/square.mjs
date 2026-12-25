@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { Failure } from './ippo.mjs';
+import { sameProvider } from './lifecycle.mjs';
 import { month, nextMonth, billingMode, billingPaths, receipt, paidTail, trackedKey, shiftPeriod, validPeriod } from './access.mjs';
 
 export function authenticated(raw, header, key, url) {
@@ -52,10 +53,17 @@ export function square(db, cfg, now=Date.now, request=fetch) {
     const refs=slots.map(k=>slot(uid,k));
     const pending=await db.runTransaction(async tx=>{
       if(month(now())!==month(t))throw new Failure('PERIOD');
-      const [a,...docs]=await tx.getAll(account(uid),...refs,...(renewal?[slot(uid,month(t))]:[]));
+      const [a,binding,...docs]=await tx.getAll(account(uid),db.doc('ippoBindings/'+uid),...refs,
+        ...(renewal?[slot(uid,month(t))]:[]));
       const existing=renewal?docs.pop():null;
       const p=a.data(), rows=docs.map(doc=>doc.data());
-      if(!p || p.email!==who.email || p.closure || p.blocked) throw new Failure('DENIED');
+      if(!p || p.email!==who.email || p.closure || p.blocked || p.seat) throw new Failure('DENIED');
+      // Do not take another payment from a learner already known to be
+      // unserviceable. A normal expiry suspension can still be reactivated.
+      const linked=binding.data();
+      if(linked&&(linked.email!==p.email||!sameProvider(cfg.study??{},linked,p)||
+          !['enabled','syncing','retry'].includes(linked.state)||linked.providerStatus==='deleted'))
+        throw new Failure('REVIEW');
       if(rows.some(r=>r?.state==='paid'))throw new Failure(duration>1?'OVERLAP':'ALREADY');
       // The client submits its displayed period only as an optimistic check.
       // A second tab cannot move the start or buy beyond an unverified gap.
@@ -137,21 +145,34 @@ export function square(db, cfg, now=Date.now, request=fetch) {
     if (r.state!=='squarePending') return 'review';
     // A create may have timed out before the order mapping was persisted.
     // Retry only with the existing server-generated idempotency key.
-    if (!idOK(r.squareOrder)) return r.key && !r.url ? 'open' : 'review';
+    const expired=validPeriod(r.termStart)&&r.termStart<month(now());
+    if (!idOK(r.squareOrder)) return !expired && r.key && !r.url ? 'open' : 'review';
     const {order:o}=await call('orders/'+r.squareOrder);
     if(o?.id!==r.squareOrder||o.location_id!==location)throw new Failure('TRANSACTION');
     if(o.state==='CANCELED'){
-      await markCancelled(who.uid,period,r.key,o.id);
-      return 'cancelled';
+      return await markCancelled(who.uid,period,r.key,o.id)?'cancelled':'checking';
     }
-    const payments=(o.tenders??[]).map(v=>v.payment_id).filter(idOK);
+    if(o.tenders!=null&&!Array.isArray(o.tenders))throw new Failure('TRANSACTION');
+    const tenders=o.tenders??[];
+    const payments=tenders.map(v=>v?.payment_id).filter(idOK);
+    if(payments.length!==tenders.length)return 'checking';
     for (const id of payments.slice(0,3)) await settle(id,false,false);
     if (o.state==='COMPLETED' && !payments.length) throw new Failure('PENDING');
-    if (['DRAFT','OPEN'].includes(o.state) && !payments.length) return 'open';
+    if (['DRAFT','OPEN'].includes(o.state) && !payments.length) {
+      if(!expired)return 'open';
+      // An unpaid order which began last month can never be paid on time.
+      // Reconcile only the authenticated learner's matching provider link.
+      const saved=await db.runTransaction(async tx=>(await tx.getAll(order(o.id)))[0].data());
+      if(!saved||saved.uid!==who.uid||saved.mode!==mode||saved.state!=='squarePending'||
+         saved.period!==r.termStart||saved.key!==r.key||saved.linkId!==r.linkId||!idOK(saved.linkId))return 'review';
+      const closed=await call('online-checkout/payment-links/'+saved.linkId,null,'DELETE');
+      if(closed.cancelled_order_id!==o.id)return 'checking';
+      return await markCancelled(who.uid,period,r.key,o.id)?'cancelled':'checking';
+    }
     return 'checking';
   }
   async function markCancelled(uid,period,key,id) {
-    await db.runTransaction(async tx=>{
+    return db.runTransaction(async tx=>{
       const [m]=await tx.getAll(order(id));
       const entry=m.data();
       if(!entry||entry.uid!==uid||entry.key!==key||entry.mode!==mode)return;
@@ -163,6 +184,7 @@ export function square(db, cfg, now=Date.now, request=fetch) {
       refs.forEach((ref,i)=>tx.set(ref,{state:'cancelled',mode,period:slots[i],squareOrder:id,
         startedAt:docs[i].data().startedAt,amountJPY:1000,...meta}));
       tx.update(order(id),{state:'cancelled'});
+      return true;
     });
   }
   async function retire(p) {

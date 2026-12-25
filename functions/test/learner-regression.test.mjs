@@ -22,7 +22,7 @@ function fixture(){
     update:(r,v)=>r.update(v),set:(r,v)=>rows.set(r.path,v),delete:r=>rows.delete(r.path),create:(r,v)=>rows.set(r.path,v)}),
     collection:name=>{
       let found=[...rows.keys()].filter(k=>k.startsWith(name+'/')).map(doc).sort((a,b)=>a.id>b.id?-1:1);
-      return {orderBy(){return this},startAfter(key){found=found.filter(d=>d.id<key);return this},
+      return {orderBy(){return this},startAfter(period,key){found=found.filter(d=>d.id<(key||period));return this},
         limit(n){found=found.slice(0,n);return this},get:async()=>({docs:found,size:found.length})};
     }};
   const gate=service=>gateway({db,service,burst:()=>{},auth:{verifyIdToken:async()=>({...who,email_verified:true,auth_time:clock/1000})},
@@ -118,7 +118,7 @@ test('refund, repurchase, cancellation, repeated webhooks and missed notificatio
   await pay();assert.equal(index,3);
   Object.assign(payment,{status:'COMPLETED',id:'p3',order_id:'ord3'});await event();
   assert.ok(receipt(rows.get(current),clock));
-  for (let i=0;i<14;i++)rows.set('memberships/fixture/history/2026-12.1700000000000.x'+i,{state:'cancelled',orderId:'x'+i});
+  for (let i=0;i<14;i++)rows.set('memberships/fixture/history/2026-12.1700000000000.x'+i,{state:'cancelled',period:'2026-12',orderId:'x'+i});
   list=await orders();const more=await orders(list.before);
   assert.equal(list.items.length,12);assert.equal(more.items.length,5);
   assert.equal(new Set([...list.items,...more.items].map(i=>i.ref)).size,17);
@@ -474,4 +474,51 @@ test('refunding a middle extension preserves other purchases, rejects jumps and 
   assert.equal(p.paidThrough,'2027-05');
   assert.ok(p.reviewPeriods.includes('2027-06'));
   await assert.rejects(shop.prepare(who,'2027-12',1),/PERIOD/);
+});
+
+// The original month has passed. A three-month checkout must not prevent
+// future purchases, and a late payment cannot be silently backdated.
+for(const attempt of ['expired','unconfirmed','tender','current','unlinked'])test('incomplete checkout at month change: '+attempt,async()=>{
+  const {db,rows}=fixture();
+  let t=clock,closes=0;
+  const store=square(db,{token:'fixture',merchant:'shop',location:'L',site:'https://demo.web.app',mode:'sandbox'},()=>t,
+    async(url,opt)=>{
+      if(opt.method==='POST')return Response.json({payment_link:{id:'L1',order_id:'O1',url:'https://square.link/u/demo'}});
+      if(opt.method==='DELETE'){closes++;return Response.json({cancelled_order_id:attempt==='unconfirmed'?'another':'O1'})}
+      return Response.json({order:{id:'O1',state:'OPEN',location_id:'L',tenders:attempt==='tender'?[{type:'CARD'}]:[]}});
+    });
+  await store.prepare(who,'2026-12',3);
+  if(attempt!=='current')t=boundary;
+  if(attempt==='unlinked')rows.get('squareOrders/O1').uid='another';
+  const state=await store.reconcile(who,month(t));
+  assert.equal(state,({expired:'cancelled',current:'open',unconfirmed:'checking',tender:'checking',unlinked:'review'})[attempt]);
+  assert.equal(closes,['expired','unconfirmed'].includes(attempt)?1:0);
+  for(const k of ['2026-12','2027-01','2027-02'])
+    assert.equal(rows.get('memberships/fixture/months/'+k).state,attempt==='expired'?'cancelled':'squarePending');
+  if(attempt==='expired'){
+    assert.equal(await store.reconcile(who,'2027-01'),'cancelled');
+    assert.equal(closes,1);
+    assert.equal((await makeService(db,{},()=>t).profile(who)).pendingPeriod,undefined);
+  }
+});
+test('do not start checkout on a blocked or mismatched IPPO link, allow normal renewal after expiry', async()=>{
+  const {db,rows,gate}=fixture();
+  const disabled=gate(makeService(db,{},()=>clock));
+  assert.equal((await disabled({action:'profile',token:'fixture'})).checkoutEnabled,false);
+  await assert.rejects(disabled({action:'squareCheckout',token:'fixture',data:{accept:true,period:'2026-12'}}),/DISABLED/);
+  const study={origin:'https://provider.invalid',tenant:'site-test'};
+  let calls=0;
+  const shop=square(db,{token:'fixture',merchant:'shop',location:'L',site:'https://demo.web.app',mode:'sandbox',study},()=>clock,
+    async()=>{calls++;return Response.json({payment_link:{id:'link',order_id:'ordered',url:'https://square.link/u/example'}})});
+  const active={email:who.email,providerOrigin:study.origin,providerTenant:study.tenant,learnerId:123,state:'enabled'};
+  for(const change of [{state:'review'},{state:'conflict'},{providerStatus:'deleted'},{email:'changed@example.invalid'},
+      {providerOrigin:'https://other.invalid'},{providerTenant:'other'}]){
+    rows.set('ippoBindings/fixture',{...active,...change});
+    await assert.rejects(shop.prepare(who,'2026-12',3),/REVIEW/);
+    assert.equal(rows.has(current),false);
+  }
+  assert.equal(calls,0);
+  rows.set('ippoBindings/fixture',{...active,providerStatus:'suspended'});
+  await shop.prepare(who,'2026-12',3);
+  assert.equal(calls,1);
 });

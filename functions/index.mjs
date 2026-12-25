@@ -43,7 +43,7 @@ function checkout(){
       mode.value() !== billingMode())
     throw new Failure('CONFIG');
   return square(db,{mode:mode.value(),merchant:merchant.value(),location:location.value(),
-    token:squareToken.value(),site:site()});
+    token:squareToken.value(),site:site(),study:{origin:origin.value(),tenant:configuredTenant()}});
 }
 const provider=()=>({...ippo({origin:origin.value(),token:access.value()}),tenant:configuredTenant()});
 let service;
@@ -117,7 +117,7 @@ export const kotoriwa = onRequest(
         studyOrigin: origin.value(), studyTenant:configuredTenant(),
         identity: identity({ key: webKey.value(), project: process.env.GCLOUD_PROJECT }),
         service: api(),
-        checkout,
+        checkout:squareEnabled?checkout:undefined,
         store,
       });
       const value = await fn({
