@@ -38,6 +38,7 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
    if(a==='orders'&&state.list){
     const response=await state.list(d.before);
     state.refs.push(response.items.map(o=>o.ref));
+    state.amounts.push(...response.items.map(o=>o.yen));
     return r.fulfill({json:response});
    }
    if(a==='orders')return r.fulfill({json:{items:state.items,before:state.before||null}});
@@ -77,13 +78,33 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
   const baseline=fs.readFileSync('functions/test/learner-regression.test.mjs','utf8');
   const helpers=baseline.slice(0,baseline.indexOf("test('close accepts"))+
     baseline.slice(baseline.indexOf('function prepaidFixture()'),baseline.indexOf("test('stack",baseline.indexOf('function prepaidFixture()')));
-  const tmp='functions/test/offline-receipts.mjs';
-  fs.writeFileSync(tmp,helpers+'\nexport {prepaidFixture,fixture,current,record,makeService,clock};\n',{flag:'wx'});
-  const {prepaidFixture,fixture,current,record,makeService,clock}=await import('../'+tmp);
+  // Keep relative imports intact and isolate concurrent runs in this checkout.
+  const tmp='functions/test/offline-receipts-'+require('node:crypto').randomUUID()+'.mjs';
+  const fd=fs.openSync(tmp,'wx',0o600);
+  let fixtures;
+  try{
+    try{
+      fs.writeFileSync(fd,helpers+'\nexport {prepaidFixture,fixture,current,record,makeService,clock};\n');
+    }finally{fs.closeSync(fd)}
+    fixtures=await import('../'+tmp);
+  }finally{fs.unlinkSync(tmp)}
+  const {prepaidFixture,fixture,current,record,makeService,clock}=fixtures;
   const title=m=>m.slice(0,4)+' 年 '+Number(m.slice(-2))+' 月';
   for(const id of ['W04-17','W04-18','W04-19'])await check(id,async({page,state,calls,goto,tap,count})=>{
     let expected=[],periods=[],sizes=[];
-    state.refs=[];
+    const yen=id==='W04-18'?[6000,1000,3000,3000]:id==='W04-19'?[3000,3000]:null;
+    state.refs=[];state.amounts=[];
+    const prices=[];
+    const checkAmounts=async rows=>{
+      if(!yen)return;
+      assert.deepEqual(state.amounts,yen.slice(0,rows));
+      for(let i=0;i<rows;i++){
+        const cell=page.locator('[data-detail="'+i+'"] > span:last-child > b');
+        assert.ok(await cell.isVisible());
+        prices[i]=await cell.innerText();
+        assert.equal(prices[i],'¥'+yen[i].toLocaleString('ja-JP'));
+      }
+    };
     if(id==='W04-17'){
       const {db,gate,rows}=fixture();
       rows.get('profiles/fixture').hasOrderHistory=true;
@@ -111,13 +132,15 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
     await goto();await tap('orders');
     if(id==='W04-19'){
      assert.equal(await page.locator('.order').count(),2);
-     state.refs=[];await tap('refresh');
+     await checkAmounts(2);
+     state.refs=[];state.amounts=[];await tap('refresh');
     }
     let rows=0;
     for(let n=0;n<sizes.length;n++){
      if(n)await tap('more');
      rows+=sizes[n];assert.equal(await page.locator('.order').count(),rows);
      assert.equal(state.refs[n].length,sizes[n]);
+     await checkAmounts(rows);
     }
     assert.equal(await page.locator(action('more')).count(),0);
     assert.deepEqual(state.refs.flat(),expected);
@@ -131,12 +154,14 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
       const pane=page.locator('dialog[open]');await pane.waitFor();
       const dd=await pane.locator('dd').allInnerTexts();
       assert.equal(dd[0],status);assert.equal(dd[1],periods[i]);seen.push(dd.at(-1));
-      if(id==='W04-18'||id==='W04-19')assert.equal(dd[3],(id==='W04-18'?['¥6,000','¥1,000','¥3,000','¥3,000'][i]:'¥3,000')+' 税込');
+      if(yen)assert.equal(dd[3],prices[i]+' 税込');
       await pane.locator('[data-dismiss]').last().click();await pane.waitFor({state:'hidden'});
     }
     assert.deepEqual(seen,expected);assert.equal(new Set(seen).size,rows);
     assert.equal(count('squareCheckout'),0);
-    console.log('CASE '+id+' H5 API pages '+sizes.join('+')+' matching list and detail status, month and unique references='+rows+' requests='+count('orders'));
+    assert.equal(count('orders'),2);
+    console.log('CASE '+id+' H5 API pages '+sizes.join('+')+' matching list and detail status, month and unique references='+rows+' requests='+count('orders')+
+      (yen?' matching API/list/detail amounts rows='+rows:''));
   });
   for(const id of ['W02-13','W02-16','W02-18'])await check(id,async({page,state,goto,tap,count})=>{
     const renewal=id==='W02-16',single=id==='W02-13';
