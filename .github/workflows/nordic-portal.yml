@@ -8,14 +8,17 @@ env:
   KOTORIWA_PROJECT: demo-kotoriwa
   IPPO_ORIGIN: https://provider.invalid
 jobs:
-  verify:
-    name: ${{ matrix.engine }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  devices:
+    env:
+      CI: true
+      CHECK_IOS_PAINT: "1"
+    name: ${{ matrix.area }}
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, webkit]
+        area: [iphone-small]
+    runs-on: ${{ startsWith(matrix.area, 'iphone-') && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -23,13 +26,42 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Prepare offline browser checks
+      - name: Check isolated test setup
+        run: |
+          mkdir -p evidence
+          node --check qa/accept.cjs
+          node --check qa/visible.cjs
+          bash -n scripts/android-beta.sh
+          node --check qa/screens.cjs
+          node --check qa/review.cjs
+          python3 -m py_compile qa/phone.py qa/iphone.py
+          bash -n qa/iphone.sh
+          bash -n qa/android.sh
+      - name: Bundle the learning client for synthetic data
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
-          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
-          if [[ "${{ matrix.engine }}" == "webkit" ]]; then
-            ./node_modules/.bin/playwright install --with-deps webkit
+          npm run build
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
+      - name: Build a disposable simulator driver for retry and foreground events
+        run: |
+          mkdir "$RUNNER_TEMP/retry-test"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/retry-test"
+          cd "$RUNNER_TEMP/retry-test"
+          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
+          ln -s "$GITHUB_WORKSPACE/evidence" evidence
+          python3 qa/retry-probe.py
+          npm run build
+      - name: Start an isolated iPhone SE and check recovery
+        env:
+          PHONE_SIZE: iphone-small
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false sharp@0.34.5
+          cd "$RUNNER_TEMP/retry-test"
+          bash qa/iphone.sh
+      - name: Prepare a screenshot index
+        if: always()
+        run: |
+          if compgen -G "evidence/*.png" >/dev/null;then
+            test -d node_modules/sharp || npm install --ignore-scripts --no-save --no-audit --no-fund --package-lock=false sharp@0.34.5
+            node qa/review.cjs ${{ matrix.area }}
           fi
-      - name: Exercise the offline order API from real H5 pages
-        run: node qa/order-recheck.cjs ${{ matrix.engine }}
