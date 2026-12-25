@@ -1,4 +1,4 @@
-name: H5 membership, calendar dates and purchase status
+name: Offline learner, H5 and membership acceptance
 on:
   push:
     branches: ['qa/nordic-portal-plans']
@@ -24,6 +24,25 @@ jobs:
           npm --prefix functions ci --ignore-scripts --no-audit --no-fund
           cd functions
           node --test test/*.test.mjs
+      - name: Verify learner source types, translations and notices
+        if: always()
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+          npm test
+          npm run build:pages
+      - name: Test email, transactions, Firestore isolation and expiry in disposable emulators
+        if: always()
+        env:
+          FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          npx --yes firebase-tools@15.1.0 emulators:exec --project demo-kotoriwa --only auth,firestore 'node functions/test/emulators.mjs && node functions/test/stack-emulator.mjs' > "$RUNNER_TEMP/demo.log" 2>&1 || {
+            grep -E '^Error:|^AssertionError|^not ok|^TypeError|^Failure|^ReferenceError|^FirebaseError|^    at (file:|async file:)|^npm error code| OK\.' "$RUNNER_TEMP/demo.log" | cut -c1-144 | tail -18 || true
+            exit 1
+          }
+          grep -E ' OK\.|Script exited' "$RUNNER_TEMP/demo.log" | cut -c1-180 | tail -20 || true
   verify:
     name: ${{ matrix.engine }}
     runs-on: ubuntu-24.04
@@ -41,6 +60,11 @@ jobs:
           node-version: 24
       - name: Prepare offline browser checks
         run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+          npx tsc
+          node scripts/build.mjs
+          cmp ios/Kotoriwa/Resources/client.html android/app/src/main/assets/client.html
           npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false playwright@1.56.1
           if [[ "${{ matrix.engine }}" == "webkit" ]]; then
             ./node_modules/.bin/playwright install --with-deps webkit
@@ -53,4 +77,20 @@ jobs:
         run: node qa/portal-exceptions.cjs ${{ matrix.engine }}
       - name: Inspect nine locales and phone sizes
         if: always()
-        run: node qa/screens.cjs ${{ matrix.engine }} --portal-only
+        run: node qa/screens.cjs ${{ matrix.engine }}
+
+      - name: Inspect learner journeys, recovery and small screens
+        if: always()
+        run: |
+          node qa/link-keyboard.cjs ${{ matrix.engine }}
+          node qa/session-return.cjs ${{ matrix.engine }}
+          node qa/reader-audit.cjs ${{ matrix.engine }} | grep -v '^KWT'
+        shell: bash
+      - name: Check assigned sign-in and App to portal boundary
+        if: always() && matrix.engine == 'chromium'
+        run: |
+          node qa/assigned.cjs
+          node qa/accept.cjs
+      - name: Verify login-only navigation and resumptions
+        if: always() && matrix.engine == 'chromium'
+        run: node test/web-membership.cjs
