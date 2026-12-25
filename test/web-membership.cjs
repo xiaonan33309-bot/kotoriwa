@@ -1,3 +1,7 @@
+async function selectPortalLanguage(page,locale){
+  await page.click('#lang');
+  await page.click('[data-language="'+locale+'"]');
+}
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -15,7 +19,7 @@ const fs=require('node:fs');
       return r.fulfill({contentType:'text/html',body:fs.readFileSync('android/app/src/main/assets/client.html')});
     if(u.hostname==='square.link'){redirect=true;return r.fulfill({body:'sandbox fixture'})}
     if(u.hostname==='demo.web.app'&&u.pathname!=='/api'){
-      if(!['/','/member.js','/member.css','/labels.js'].includes(u.pathname))return r.abort();
+      if(!/^\/icons\/[\w-]+\.svg$/.test(u.pathname)&&!['/','/member.js','/member.css','/labels.js'].includes(u.pathname))return r.abort();
       return r.fulfill({path:'member'+(u.pathname==='/'?'/index.html':u.pathname)});
     }
     if(u.hostname!=='demo.web.app'&&!u.hostname.endsWith('.cloudfunctions.net'))return r.abort();
@@ -23,7 +27,7 @@ const fs=require('node:fs');
     const auth={profile:{name:'Test',nick:'Test',email:'test@example.invalid'},idToken:'fixture',
       refreshToken:'fixture',authTime:Date.now(),order,upcoming:null,consented:false,dataConsent:false};
     if(action==='orders')return r.fulfill({json:{items:[{period:'2026-12',ref:'demo-ref',state:'paid',yen:1000,timestamp:Date.now()}],before:null}});
-    if(action==='squareCheckout'){request=data;return r.fulfill({json:{url:'https://square.link/u/fixture'}})}
+    if(action==='squareCheckout'){request=data;return r.fulfill({json:{url:'https://square.link/u/fixture',duration:data.duration,period:data.period,totalJPY:1000*data.duration}})}
     if(action==='send')return r.fulfill({json:{ok:true}});
     if(action==='verify'||action==='profile')return r.fulfill({json:auth});
     return r.abort();
@@ -37,7 +41,7 @@ const fs=require('node:fs');
   await page.goto('https://demo.web.app/');
   await checkAppLinks(false);
   for(const locale of ['zh','en','de','bn','vi','ko','es','th','ja']){
-    await page.selectOption('select',locale);
+    await selectPortalLanguage(page,locale);
     assert.equal(await page.locator('html').getAttribute('lang'),locale);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
@@ -51,11 +55,13 @@ const fs=require('node:fs');
   await page.click('[type=submit]');
   await page.waitForSelector('[data-action=select0]');
   await checkAppLinks(true);
-  assert.equal(await page.locator('section').count(),2);
+  assert.equal(await page.locator('section').count(),1);
+  assert.match(await page.locator('section').first().innerText(),/¥3,000\s*税込/);
+  await page.click('[data-length="1"]:visible');
   assert.match(await page.locator('section').first().innerText(),/¥1,000\s*税込/);
   await page.click('[data-action=select0]');await page.check('[name=consent]');
   await page.click('[type=submit]');await page.waitForURL('https://square.link/**');
-  assert(redirect&&request.accept);
+  assert(redirect&&request.accept);assert.equal(request.duration,1);
   assert.equal(request.period,new Date(Date.now()+32400000).toISOString().slice(0,7));
   await page.goto('https://demo.web.app/?return=1');await page.waitForSelector('[data-action=refresh]');
   assert.equal(await page.locator('.active').count(),0);
@@ -63,7 +69,9 @@ const fs=require('node:fs');
   await page.click('[data-action=refresh]');await page.waitForSelector('.active');
   assert.equal(await page.locator('[data-action=select0]').count(),0);
   await page.click('[data-action=orders]');
-  await page.waitForSelector('section small:text("demo-ref")');
+  await page.click('.order [data-detail="0"]');
+  assert.match(await page.locator('#sheet').innerText(),/demo-ref/);
+  await page.click('#sheet .primary');
   await checkAppLinks(true);
   await page.click('[data-action=account]');
   await page.click('[data-action=select1]');await page.waitForSelector('[name=consent]');

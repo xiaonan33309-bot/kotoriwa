@@ -204,17 +204,20 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
         all.push(...archived.docs.map(doc=>({doc,key:doc.id})));
         all.sort((a,b)=>a.key>b.key?-1:a.key<b.key?1:0);
       }
-      const items=all.slice(0,12).map(({doc})=>{
+      // Page by the scanned month keys. Continuation months share the first month's order.
+      const items=all.slice(0,12).filter(({doc})=>!doc.data().termStart||doc.data().termStart===doc.id.slice(0,7)).map(({doc})=>{
         const row=doc.data();
         return {period:doc.id.slice(0,7),ref:row.orderId??row.squareOrder??'',state:row.state,
-          yen:row.amountJPY??(row.state==='squarePending'?1000:null),
+          duration:row.duration??1,
+          yen:row.totalJPY??row.amountJPY??(row.state==='squarePending'?1000:null),
           timestamp:row.paidAt?.toMillis()??row.startedAt?.toMillis()??null};
       });
       return {items,before:all.length>12?all[11].doc.id:null};
     }
     if(action==='squareCheckout'){
       if(!checkout || data.accept!==true) throw new Failure('ACTION');
-      return checkout().prepare(who,data.period);
+      if(Object.keys(data).some(k=>!['accept','period','duration'].includes(k)))throw new Failure('ACTION');
+      return checkout().prepare(who,data.period,data.duration);
     }
     if (action === 'appleVerify') {
       if (!store) throw new Failure('UNAVAILABLE');

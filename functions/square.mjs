@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { Failure } from './ippo.mjs';
-import { month, nextMonth, billingMode, billingPaths } from './access.mjs';
+import { month, nextMonth, billingMode, billingPaths, receipt } from './access.mjs';
 
 export function authenticated(raw, header, key, url) {
   if (!key || !url || typeof header !== 'string' || !Buffer.isBuffer(raw)) return false;
@@ -38,54 +38,77 @@ export function square(db, cfg, now=Date.now, request=fetch) {
   const account=uid=>db.doc('profiles/'+uid);
   const order=id=>db.doc(paths.orders+'/'+id);
   const event=id=>db.doc(paths.payments+'/'+id);
-  async function prepare(who,period) {
+  // One Square order owns every covered month. A retry must match the complete range.
+  function plan(period,duration=1){
+    if(typeof period!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)||
+       ![1,3,6,12].includes(duration))throw new Failure('PERIOD');
+    const [y,m]=period.split('-').map(Number);
+    const slots=Array.from({length:duration},(_,i)=>new Date(Date.UTC(y,m-1+i,1)).toISOString().slice(0,7));
+    return {slots,meta:{termStart:period,termEnd:slots.at(-1),duration,totalJPY:duration*1000}};
+  }
+  async function prepare(who,period,duration=1) {
     const t=now(), uid=who.uid;
     if (![month(t),nextMonth(t)].includes(period)) throw new Failure('PERIOD');
-    const ref=slot(uid,period);
+    const {slots,meta}=plan(period,duration);
+    const refs=slots.map(k=>slot(uid,k));
     const pending=await db.runTransaction(async tx=>{
-      const [a,b]=await tx.getAll(account(uid),ref);
-      const p=a.data(), r=b.data();
+      const renewal=period===nextMonth(t);
+      const [a,...docs]=await tx.getAll(account(uid),...refs,...(renewal?[slot(uid,month(t))]:[]));
+      const existing=renewal?docs.pop():null;
+      const p=a.data(), rows=docs.map(doc=>doc.data());
       if(!p || p.email!==who.email || p.closure || p.blocked) throw new Failure('DENIED');
-      if(r?.state==='paid') throw new Failure('ALREADY');
-      if(r?.state==='squarePending' && r.mode===mode) return r;
-      if(r && !['refunded','cancelled'].includes(r.state)) throw new Failure('PENDING');
-      // Preserve the previous, terminal attempt before changing the entitlement.
-      // The public history contains no URLs, idempotency keys or credentials.
-      if (r) {
-        const refId=r.orderId ?? r.squareOrder;
-        if (!idOK(refId)) throw new Failure('REVIEW');
-        const at=r.paidAt ?? r.startedAt ?? Timestamp.fromMillis(t);
-        const path=period+'.'+String(at.toMillis()).padStart(13,'0')+'.'+refId;
+      // A future start is only valid as a renewal of verified current access.
+      if(renewal&&!receipt(existing.data(),t))throw new Failure('PERIOD');
+      if(rows.some(r=>r?.state==='paid'))throw new Failure(duration>1?'OVERLAP':'ALREADY');
+      const first=rows[0];
+      if(rows.every((r,i)=>r?.state==='squarePending'&&r.mode===mode&&r.period===slots[i]&&
+          (r.termStart??r.period)===period&&(r.duration??1)===duration&&r.key===first.key&&idOK(r.key)))return first;
+      if(rows.some(r=>r&&!['refunded','cancelled'].includes(r.state)))
+        throw new Failure(duration>1?'OVERLAP':'PENDING');
+      const startedAt=Timestamp.fromMillis(t);
+      const key=randomUUID();
+      const hints={};
+      for(const [i,r] of rows.entries()){
+        // Archive a terminal payment once, not once per month of the same receipt.
+        if(!r||(r.termStart&&r.termStart!==slots[i]))continue;
+        const refId=r.orderId??r.squareOrder;
+        if(!idOK(refId))throw new Failure('REVIEW');
+        const at=r.paidAt??r.startedAt??startedAt;
+        const path=slots[i]+'.'+String(at.toMillis()).padStart(13,'0')+'.'+refId;
         tx.set(db.doc(paths.months+'/'+uid+'/history/'+path),{
-          period,orderId:refId,state:r.state,amountJPY:r.amountJPY??1000,paidAt:at
+          period:slots[i],orderId:refId,state:r.state,amountJPY:r.totalJPY??r.amountJPY??1000,
+          duration:r.duration??1,paidAt:at
         });
-        tx.update(account(uid),{hasOrderHistory:true});
+        hints.hasOrderHistory=true;
       }
-      const row={state:'squarePending',key:randomUUID(),mode,period,startedAt:Timestamp.fromMillis(t)};
-      if(period===nextMonth(t))tx.update(account(uid),{pendingNext:period});
-      tx.set(ref,row);
+      const row={state:'squarePending',key,mode,startedAt,...meta};
+      if(slots.includes(nextMonth(t)))hints.pendingNext=nextMonth(t);
+      if(Object.keys(hints).length)tx.update(account(uid),hints);
+      refs.forEach((ref,i)=>tx.set(ref,{...row,period:slots[i]}));
       return row;
     });
-    if(pending.url) return {url:checkoutURL(pending.url)};
+    const output=url=>({url:checkoutURL(url),period,duration,totalJPY:meta.totalJPY});
+    if(pending.url)return output(pending.url);
+    const label=duration===1?period:period+' – '+meta.termEnd+' / '+duration+'か月';
     const {payment_link:link}=await call('online-checkout/payment-links',{
       idempotency_key:pending.key,
       order:{location_id:location,pricing_options:{auto_apply_taxes:false,auto_apply_discounts:false},reference_id:pending.key,line_items:[{
-        name:'Kotoriwa スタンダード会員 '+period+' (JST・税込)',quantity:'1',
-        base_price_money:{amount:1000,currency:'JPY'}
+        name:'Kotoriwa スタンダード会員 '+label+' (JST・税込)',quantity:'1',
+        base_price_money:{amount:meta.totalJPY,currency:'JPY'}
       }]},
       checkout_options:{allow_tipping:false,redirect_url:site+'/?return=1'}
     });
     const url=checkoutURL(link?.url);
-    if(!idOK(link.order_id)||!idOK(link.id)) throw new Failure('TRANSACTION');
+    if(!idOK(link.order_id)||!idOK(link.id))throw new Failure('TRANSACTION');
     await db.runTransaction(async tx=>{
-      const [r,m]=await tx.getAll(ref,order(link.order_id));
-      if(r.data()?.state!=='squarePending'||r.data().key!==pending.key ||
-         (m.exists && m.data().key!==pending.key)) throw new Failure('CONFLICT');
+      const [m,...docs]=await tx.getAll(order(link.order_id),...refs);
+      if(docs.some(r=>r.data()?.state!=='squarePending'||r.data().key!==pending.key)||
+         (m.exists&&m.data().key!==pending.key))throw new Failure('CONFLICT');
       tx.set(order(link.order_id),{uid,period,key:pending.key,mode,linkId:link.id,
-        createdAt:pending.startedAt,state:'squarePending'});
-      tx.update(ref,{url,squareOrder:link.order_id,linkId:link.id});
+        createdAt:pending.startedAt,state:'squarePending',...meta});
+      for(const ref of refs)tx.update(ref,{url,squareOrder:link.order_id,linkId:link.id});
     });
-    return {url};
+    return output(url);
   }
   // Repair missed webhooks only on an explicit portal refresh. Never grant
   // from the order itself. Confirm every payment with the Payments API.
@@ -119,13 +142,17 @@ export function square(db, cfg, now=Date.now, request=fetch) {
     return 'checking';
   }
   async function markCancelled(uid,period,key,id) {
-    const ref=slot(uid,period);
     await db.runTransaction(async tx=>{
-      const [snapshot,m]=await tx.getAll(ref,order(id));
-      const r=snapshot.data();
-      if (r?.state!=='squarePending'||r.key!==key||r.squareOrder!==id||
-        !m.exists||m.data().key!==key||m.data().mode!==mode)return;
-      tx.set(ref,{state:'cancelled',mode,period,squareOrder:id,startedAt:r.startedAt,amountJPY:1000});
+      const [m]=await tx.getAll(order(id));
+      const entry=m.data();
+      if(!entry||entry.uid!==uid||entry.key!==key||entry.mode!==mode)return;
+      const {slots,meta}=plan(entry.period,entry.duration);
+      if(!slots.includes(period))throw new Failure('CONFLICT');
+      const refs=slots.map(k=>slot(uid,k));
+      const docs=await tx.getAll(...refs);
+      if(!docs.every(d=>d.data()?.state==='squarePending'&&d.data().key===key&&d.data().squareOrder===id))return;
+      refs.forEach((ref,i)=>tx.set(ref,{state:'cancelled',mode,period:slots[i],squareOrder:id,
+        startedAt:docs[i].data().startedAt,amountJPY:1000,...meta}));
       tx.update(order(id),{state:'cancelled'});
     });
   }
@@ -164,30 +191,40 @@ export function square(db, cfg, now=Date.now, request=fetch) {
     const paid=Date.parse(p.created_at), version=Date.parse(p.updated_at);
     if(!Number.isFinite(paid)||!Number.isFinite(version)) throw new Failure('TRANSACTION');
     const amount=p.amount_money, total=p.total_money??amount;
-    const valid=amount?.amount===1000 && amount.currency==='JPY' && total?.amount===1000 && total.currency==='JPY';
     const refunded=p.refunded_money?.amount??0;
-    if(refundComplete && !refunded) throw new Failure('PENDING');
+    if(refundComplete&&!refunded)throw new Failure('PENDING');
     await db.runTransaction(async tx=>{
       const [m,e]=await tx.getAll(order(p.order_id),event(id));
-      if(!m.exists || m.data().mode!==mode) return;
-      const {uid,period,key}=m.data(), ref=slot(uid,period);
+      if(!m.exists||m.data().mode!==mode)return;
+      const {uid,period,key,duration}=m.data();
+      const {slots,meta}=plan(period,duration);
+      const valid=amount?.amount===meta.totalJPY&&amount.currency==='JPY'&&
+        total?.amount===meta.totalJPY&&total.currency==='JPY'&&
+        (!p.refunded_money||p.refunded_money.currency==='JPY');
       const prev=e.data();
-      if(prev && (prev.status==='refunded'||prev.version>version||
-          (prev.version===version && !refunded))) return;
-      const [r,a]=await tx.getAll(ref,account(uid));
-      const row=r.data(), profile=a.data();
-      const owned=(row?.state==='squarePending' && row.key===key && row.squareOrder===p.order_id) ||
-        (row?.store==='square' && row.orderId===id);
-      const status=refunded>=1000?'refunded':!owned || !valid || refunded>0 ||
-        !profile || profile.blocked || profile.closure ||
-        ![month(paid),nextMonth(paid)].includes(period) ? 'review':'paid';
-      tx.set(event(id),{uid,period,version,status,squareOrder:p.order_id});
-      if(!owned) return;
+      if(prev&&(prev.status==='refunded'||prev.version>version||
+        (prev.version===version&&!refunded)||(prev.refunded??0)>refunded))return;
+      const refs=slots.map(k=>slot(uid,k));
+      const [a,...docs]=await tx.getAll(account(uid),...refs);
+      const profile=a.data();
+      const owned=docs.every((doc,i)=>{
+        const row=doc.data();
+        return row?.mode===mode&&row.period===slots[i]&&
+          (row.termStart??row.period)===period&&(row.duration??1)===meta.duration&&
+          ((row.state==='squarePending'&&row.key===key&&row.squareOrder===p.order_id)||
+           (row.store==='square'&&row.orderId===id));
+      });
+      const status=valid&&refunded===meta.totalJPY?'refunded':!owned||!valid||refunded!==0||
+        !profile||profile.blocked||profile.closure||
+        ![month(paid),nextMonth(paid)].includes(period)?'review':'paid';
+      tx.set(event(id),{uid,period,version,status,refunded,squareOrder:p.order_id,...meta});
+      if(!owned)return;
       tx.update(order(p.order_id),{state:status,paymentId:id,updatedAt:Timestamp.fromMillis(version)});
-      if(status==='paid' && period===nextMonth(now())) tx.update(account(uid),{nextPeriod:period});
-      tx.set(ref,{store:'square',state:status,period,orderId:id,paymentVerified:status==='paid',
-        amountJPY:amount?.amount??0,currency:amount?.currency??'',paidAt:Timestamp.fromMillis(paid),
-        revoked:status!=='paid',mode});
+      if(status==='paid'&&slots.includes(nextMonth(now())))tx.update(account(uid),{nextPeriod:nextMonth(now())});
+      // Keep the original per-month receipt contract and the verified transaction total separately.
+      refs.forEach((ref,i)=>tx.set(ref,{store:'square',state:status,period:slots[i],orderId:id,paymentVerified:status==='paid',
+        amountJPY:valid?1000:0,currency:amount?.currency??'',paidAt:Timestamp.fromMillis(paid),
+        revoked:status!=='paid',mode,...meta}));
     });
   }
   return {prepare,notify,reconcile};

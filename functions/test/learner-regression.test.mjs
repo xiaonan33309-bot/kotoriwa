@@ -345,3 +345,35 @@ test('a failed activation is not replayed once a refund is known',async()=>{
   await service.changed(who.uid,clock-1000);
   assert.deepEqual(sent,['suspended']);
 });
+
+test('multiple months are a single entry, renew into verified access and preserve one terminal record',async()=>{
+  const {db,rows,gate}=fixture();
+  let refund=0,attempt=0;
+  const svc=makeService(db,{},()=>clock);
+  const orderList=()=>gate(svc)({token:'fixture',action:'orders',data:{}});
+  const shop=square(db,{token:'fixture',merchant:'demo',location:'here',site:'https://demo.web.app',mode:'sandbox'},()=>clock,
+    async(url,options)=>{
+      if(options.method==='POST'){
+        attempt++;return Response.json({payment_link:{id:'L'+attempt,order_id:'O'+attempt,url:'https://square.link/u/demo'}});
+      }
+      return Response.json({payment:{id:'P1',location_id:'here',order_id:'O1',status:'COMPLETED',
+        created_at:new Date(clock).toISOString(),updated_at:new Date(clock+refund).toISOString(),
+        refunded_money:{currency:'JPY',amount:refund},amount_money:{currency:'JPY',amount:3000}}});
+    });
+  const notify=()=>shop.notify({merchant_id:'demo',type:'payment.updated',data:{object:{payment:{id:'P1'}}}});
+  await shop.prepare(who,'2026-12',3);
+  const before=await svc.profile(who);
+  assert.equal(before.pendingPlans[0].duration,3);assert.equal(before.order,null);
+  await notify();
+  const profile=await svc.profile(who);
+  assert.equal(profile.order.totalJPY,3000);assert.equal(profile.upcoming.termEnd,'2027-02');
+  const january=await makeService(db,{},()=>boundary).profile(who);
+  assert.equal(january.upcoming.period,'2027-02');
+  const list=await orderList();
+  assert.equal(list.items.length,1);assert.equal(list.items[0].yen,3000);
+  refund=3000;await notify();
+  assert.equal((await orderList()).items[0].state,'refunded');
+  await shop.prepare(who,'2026-12',3);
+  assert.equal((await orderList()).items.length,2);
+  assert.equal([...rows.keys()].filter(x=>x.includes('/history/')).length,1);
+});

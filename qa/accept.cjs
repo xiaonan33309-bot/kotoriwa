@@ -1,3 +1,7 @@
+async function selectPortalLanguage(page,locale){
+  await page.click('#lang');
+  await page.click('[data-language="'+locale+'"]');
+}
 // Fixture-driven UI acceptance. Network isolation is mandatory.
 const {chromium}=require('playwright');
 const fs=require('node:fs');
@@ -52,12 +56,12 @@ async function portal(browser){
   let order,chosen;
   await p.route('https://demo.web.app/**',async r=>{
     const path=new URL(r.request().url()).pathname;
-    if(['/','/member.css','/member.js','/labels.js','/terms.html'].includes(path))return r.fulfill({path:'member'+(path==='/'?'/index.html':path)});
+    if(/^\/icons\/[\w-]+\.svg$/.test(path)||['/','/member.css','/member.js','/labels.js','/terms.html'].includes(path))return r.fulfill({path:'member'+(path==='/'?'/index.html':path)});
     if(path!=='/api')return r.abort();
     const {action,data}=r.request().postDataJSON();
     if(action==='send')return r.fulfill({json:{ok:true}});
     if(['profile','verify'].includes(action))return r.fulfill({json:{profile:{name:'Test',nick:'Test',email:'test@example.invalid'},idToken:'fixture',order,upcoming:null}});
-    if(action==='squareCheckout'){chosen=data.period;return r.fulfill({json:{url:'https://square.link/u/fixture'}})}
+    if(action==='squareCheckout'){chosen=data.period;return r.fulfill({json:{url:'https://square.link/u/fixture',duration:data.duration,period:data.period,totalJPY:1000*data.duration}})}
     if(action==='orders')return r.fulfill({json:{items:['paid','refunded','review'].map((state,i)=>({period:['2026-12','2026-11','2026-10'][i],ref:'demo-'+i,state,yen:1000,timestamp:Date.now()}))}});
     return r.abort();
   });
@@ -67,7 +71,7 @@ async function portal(browser){
   assert.equal(await p.locator('#download').isVisible(),false);
   assert.equal(await p.getAttribute('#download','href'),null);
   await shot(p,'W01-Login');
-  const change=l=>p.selectOption('select',l);
+  const change=l=>selectPortalLanguage(p,l);
   await matrix(p,'portal',change);
   await web(p,'register');
   await fill(p,'email','test@example.invalid');await fill(p,'name','Test');await fill(p,'nick','Test');
@@ -83,23 +87,23 @@ async function portal(browser){
   await fill(p,'link','https://demo.firebaseapp.com/__/auth/action?mode=signIn&oobCode=fixture');
   await submit();await p.waitForSelector('[data-action=select0]');await shot(p,'W04-Months');
   await matrix(p,'months',change);
-  await web(p,'select0');await shot(p,'W05-Confirm');await p.check('[name=consent]');await submit();
+  await p.click('[data-length="1"]:visible');await web(p,'select0');await shot(p,'W05-Confirm');await p.check('[name=consent]');await submit();
   await p.waitForURL('https://square.link/**');
   await p.goto('https://demo.web.app/?return=1');await p.waitForSelector('[data-action=refresh]');
   assert.equal(await p.locator('[data-action=select0]').count(),0);
   await shot(p,'W06-Pending');note('return-before-confirmation',{active:await p.locator('.active').count()});
   order={period:chosen,start:Date.now(),yen:1000};
   await web(p,'refresh');await p.waitForSelector('.active');await shot(p,'W07-Confirmed');
-  await web(p,'orders');await p.waitForSelector('section small:text("demo-0")');await shot(p,'W08-Orders');
+  await web(p,'orders');await p.waitForSelector('.order [data-detail="0"]');await shot(p,'W08-Orders');
   note('orders',{items:await p.locator('section').count(),open:await p.getAttribute('#open','href')});
   await web(p,'account');await web(p,'select1');await shot(p,'W09-Renewal');
   await p.reload();await p.waitForSelector('[data-action=logout]');
   assert.equal(await p.locator('[data-action=register]').count(),0);
   note('portal-after-reload',{newLoginVisible:await p.locator('[data-action=register]').count()});
-  await web(p,'logout');
+  await web(p,'logout');await p.click('[data-confirm-logout]');
   await p.fill('[name=email]','test@example.invalid');await submit();await p.waitForSelector('[name=link]');
   await fill(p,'link','https://demo.firebaseapp.com/__/auth/action?mode=signIn&oobCode=fixture');
-  await submit();await p.waitForSelector('[data-action=logout]');await web(p,'logout');
+  await submit();await p.waitForSelector('[data-action=logout]');await web(p,'logout');await p.click('[data-confirm-logout]');
   await p.waitForSelector('[data-action=register]');note('web-login-logout','finished');
   await p.close();
 }

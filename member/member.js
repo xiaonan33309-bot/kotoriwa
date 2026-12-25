@@ -1,4 +1,4 @@
-import { languages,portal,appHint,downloads } from './labels.js';
+import { languages,portal,appHint,downloads,memberCopy } from './labels.js';
 const tax={ja:'税込',zh:'含税',en:'Tax included',ko:'세금 포함',vi:'Đã gồm thuế',bn:'করসহ',th:'รวมภาษี',es:'Impuestos incluidos',de:'inkl. MwSt.'};
 const $=id=>document.getElementById(id);
 const form=$('panel'), status=$('status'), picker=$('lang');
@@ -13,7 +13,11 @@ function stored(scope,key,value){
 }
 const pref=stored('localStorage','lang');
 let locale=Object.hasOwn(languages,pref)?pref:auto;
-let orders, links;
+let orders,links,copy;
+const durations=[1,3,6,12];
+let duration=3;
+const sheet=$('sheet');
+const sessionActions=$('session-actions');
 let t, busy=false, user, details, chosen, screen='login';
 let token=stored('sessionStorage','session')||'';
 const returning=new URLSearchParams(location.search).has('return');
@@ -28,19 +32,18 @@ function renderDownloads(view){
   const visible=!!token&&!!user?.profile&&(view==='account'||view==='orders');
   if(visible&&$('install').hidden)window.scrollTo(0,0);
   $('install').hidden=!visible;
+  sessionActions.hidden=!visible;
+  sessionActions.innerHTML=visible?
+    ((view==='account'&&expected)?'':button(copy.refresh,'refresh'))+button(t[13],'logout'):'';
   if(!visible){
     clearTimeout(openCheck);
     $('app-hint').textContent='';
     for(const id of ['open','download','iphone'])$(id).removeAttribute('href');
     return;
   }
-  // Keep the pending payment message and its refresh button together, even in landscape.
-  if(view==='account'&&expected)form.after($('install'));
-  else form.before($('install'));
-  const {title,waiting,availability}=downloads[locale];
+  const {waiting,availability}=downloads[locale];
   $('open').href='kotoriwa://open';
   $('iphone').href='https://apps.apple.com/jp/app/id6850769887';
-  $('get-app').textContent=title;
   $('open').textContent=links[6];
   const android=$('download');
   android.querySelector('span').textContent=androidRelease?'APK':androidUrl?links[7]:waiting;
@@ -64,21 +67,21 @@ document.addEventListener('visibilitychange',()=>{
 });
 history.replaceState(null,'','/');
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const legal={ja:'特定商取引法に基づく表記',zh:'日本《特定商取引法》公示（日文）',en:'Commercial disclosures (Japanese)',ko:'특정상거래법에 따른 표시 (일본어)',vi:'Thông tin giao dịch theo luật Nhật Bản (tiếng Nhật)',bn:'জাপানের বাণিজ্যিক তথ্য (জাপানি)',th:'ข้อมูลตามกฎหมายการค้าญี่ปุ่น (ภาษาญี่ปุ่น)',es:'Información comercial (en japonés)',de:'Gesetzliche Anbieterangaben (Japanisch)'};
+const legal={ja:'特定商取引法に基づく表記',zh:'特商法声明',en:'Commercial disclosures (Japanese)',ko:'특정상거래법에 따른 표시 (일본어)',vi:'Thông tin giao dịch theo luật Nhật Bản (tiếng Nhật)',bn:'জাপানের বাণিজ্যিক তথ্য (জাপানি)',th:'ข้อมูลตามกฎหมายการค้าญี่ปุ่น (ภาษาญี่ปุ่น)',es:'Información comercial (en japonés)',de:'Gesetzliche Anbieterangaben (Japanisch)'};
 const automatic={ja:'自動',zh:'自动',en:'Auto',ko:'자동',vi:'Tự động',bn:'স্বয়ংক্রিয়',th:'อัตโนมัติ',es:'Automático',de:'Automatisch'};
-picker.add(new Option(automatic[locale],''));
-for(const [code,row] of Object.entries(languages)) picker.add(new Option(row.split('|')[0],code));
-picker.value=pref===locale?locale:'';
-picker.onchange=()=>{
-  stored('localStorage','lang',picker.value);
-  locale=picker.value||auto;
+function chooseLanguage(language){
+  const selected=Object.hasOwn(languages,language)?language:'';
+  stored('localStorage','lang',selected);
+  locale=selected||auto;
   const keep=['email','name','nick'].map(k=>[k,form.elements.namedItem(k)?.value]);
   render(screen);
-  for(const [key,value] of keep)if(value!==undefined && form.elements.namedItem(key))form.elements.namedItem(key).value=value;
-  // A translated agreement is deliberately left unchecked.
+  for(const [key,value] of keep)if(value!==undefined&&form.elements.namedItem(key))form.elements.namedItem(key).value=value;
+  // Consent must be reviewed in the new language. Never carry a sign-in link across renders.
   $('app-hint').textContent='';
-};
+}
 function reset(){
+  duration=3;
+  if(sheet.open)sheet.close();
   token=''; user=details=chosen=orders=expected=undefined;
   stored('sessionStorage','period',null);
   stored('sessionStorage','session',null);
@@ -106,64 +109,159 @@ function readCode(raw){
   } catch { /* malformed or incomplete email URL */ }
   throw Error('LINK');
 }
-const field=(name,label,type='text',autocomplete='off')=>'<label>'+t[label]+'<input required maxlength="'+(type==='password'?8192:type==='email'?254:40)+'" name="'+name+'" type="'+type+'" autocomplete="'+autocomplete+'"></label>';
-const button=(id,action)=>'<button type="button" data-action="'+action+'">'+t[id]+'</button>';
-const submit=id=>'<button type="submit">'+t[id]+'</button>';
-const agree=id=>'<label><input name="consent" required type="checkbox">'+t[id]+'</label>';
+const icon=name=>'<i aria-hidden="true" class="icon '+name+'"></i>';
+const field=(name,label,type='text',autocomplete='off')=>'<label class="field">'+t[label]+
+  '<span class="input">'+icon(name)+'<input required maxlength="'+(type==='password'?8192:type==='email'?254:40)+
+  '" name="'+name+'" type="'+type+'" autocomplete="'+autocomplete+'"'+(type==='email'?' placeholder="name@example.com" autocapitalize="none" spellcheck="false"':'')+'></span></label>';
+const button=(text,action,cls='')=>'<button type="button" class="'+cls+'" data-action="'+action+'">'+text+'</button>';
+const primary=text=>'<button class="primary" type="submit">'+text+icon('next')+'</button>';
+const agree=id=>{
+  let caption=t[id];
+  if(id===12){
+    const policy=locale==='de'?'Datenschutzerklärung':t[11];
+    caption=caption.replace(policy,'<a href="'+$('privacy').href+'" target="_blank" rel="noreferrer">'+policy+'</a>');
+  }
+  return '<label class="agree"><input name="consent" required type="checkbox"><span>'+caption+'</span></label>';
+};
+const amount=yen=>'¥'+Number(yen).toLocaleString('ja-JP');
+const term=n=>n+(copy.unit.split('|')[n===1?0:1]||copy.unit);
+const total=m=>'<div class="price"><b>'+amount(m.total)+'</b><span>'+tax[locale]+'</span></div>';
+const dateISO=ms=>new Date(ms+32400000).toISOString().slice(0,10);
+function endDay(period,n){
+  const [y,m]=period.split('-').map(Number);
+  return new Date(Date.UTC(y,m-1+n,0)).toISOString().slice(0,10);
+}
+function range(a,b){
+  if(locale==='zh'||locale==='ja'){
+    const [y,m,d]=a.split('-').map(Number),[yy,mm,dd]=b.split('-').map(Number);
+    return y+'年'+m+'月'+d+'日 – '+(yy===y?'':yy+'年')+mm+'月'+dd+'日';
+  }
+  const format=new Intl.DateTimeFormat(locale,{calendar:'gregory',timeZone:'UTC',year:'numeric',month:'short',day:'numeric'});
+  return format.formatRange?format.formatRange(new Date(a),new Date(b)):a+' – '+b;
+}
 function months(){
-  const d=new Date(Date.now()+32400000);
+  const today=dateISO(Date.now());
   return [0,1].map(i=>{
-    const y=d.getUTCFullYear(),m=d.getUTCMonth()+i;
-    const day=(month,n)=>new Date(Date.UTC(y,month,n)).toISOString().slice(0,10);
-    const period=day(m,1).slice(0,7);
-    const paid=[user?.order,user?.upcoming].find(x=>x?.period===period);
-    const start=paid?new Date(paid.start+32400000).toISOString().slice(0,10):day(m,i?1:d.getUTCDate());
+    const period=i?endDay(today.slice(0,7),2).slice(0,7):today.slice(0,7);
+    const order=[user?.order,user?.upcoming].find(x=>x?.period===period);
     const review=user?.reviewPeriods?.includes(period)||(i===0&&user?.accessState==='review'&&!user?.reviewPeriods?.length);
-    return {period,pending:!paid&&(review||expected===period),yen:paid?.yen,paid:!!paid,dates:start+' – '+day(m+1,0)+' JST',i};
+    const pendingPlan=user?.pendingPlans?.find(x=>x.period===period);
+    const retry=!order&&!review&&!expected&&user?.checkoutState==='open'&&pendingPlan?.termStart===period;
+    const pending=!retry&&!order&&(review||expected===period||!!pendingPlan);
+    const data=order||pendingPlan;
+    const first=data?.termStart||period;
+    const n=data?.duration||(pending?1:duration);
+    const start=order?dateISO(order.termSince??order.start):first===today.slice(0,7)?today:first+'-01';
+    const end=endDay(first,n);
+    return {i,period,paid:!!order,pending,retry,n,start,end,total:data?.totalJPY??order?.yen??n*1000};
   });
 }
-function card(m,review=false){
-  return '<section class="'+(m.paid?'active':'')+'"><div class="between"><b>'+t[14+m.i]+'</b><b>¥'+(m.yen===2000?'2,000':'1,000')+' <small>'+tax[locale]+'</small></b></div><p>'+m.dates+'</p>'+
-   (m.paid?'<b>'+t[16]+'</b>':m.pending?'<b role="status">'+links[5]+'</b>':review?'':button(m.i&&user.order?25:18,'select'+m.i))+'</section>';
+function overlaps(m,plans){
+  return !m.paid&&!m.pending&&!m.retry&&plans.some(x=>x.period!==m.period&&x.period>=m.period&&x.period<=m.end.slice(0,7)&&(x.paid||x.pending));
 }
+const dateLine=m=>'<div class="dates">'+icon('calendar')+'<span>'+range(m.start,m.end)+'</span></div>';
+const termsLine=m=>'<div class="unit">'+amount(1000)+' × '+term(m.n)+'</div>';
+function planCard(){
+  const plans=months(),current=plans[0],next=plans[1];
+  // Always start today for a new member. Renew only after existing paid coverage.
+  const m=current.paid?next:current;
+  const active=current.paid?'<div class="active"><span class="settled">'+icon('tick')+copy.paid+
+    '</span><span>'+copy.until+' '+(next.paid?next.end:current.end)+'</span></div>':'';
+  if(current.paid&&next.paid)return active+'<div class="entitled">'+dateLine(next)+
+    '<div class="sum">'+total(next)+(next.total===next.n*1000?termsLine(next):'')+'</div></div>';
+  const locked=m.pending||m.retry;
+  const selector=locked?'':'<div class="lengths" role="group" aria-label="'+copy.duration+'">'+durations.map(n=>
+    '<button type="button" data-length="'+n+'" aria-pressed="'+(m.n===n)+'">'+term(n)+'</button>').join('')+'</div>';
+  const action=m.pending?'<b role="status">'+links[5]+'</b>':
+    overlaps(m,plans)?'<p role="status" class="warning">'+copy.overlap+'</p>':
+    button((m.retry?copy.retry:m.i?t[25]:t[18])+icon('next'),'select'+m.i,'primary');
+  return active+'<section class="month" data-period="'+m.period+'" data-start="'+m.start+'">'+
+    selector+dateLine(m)+'<div class="sum">'+total(m)+(m.total===m.n*1000?termsLine(m):'')+'</div>'+action+'</section>';
+}
+const orderState=row=>({paid:copy.paid,refunded:links[4],pending:links[3],squarePending:links[3],cancelled:links[9]})[row.state]||links[5];
+function periodTitle(row){
+  const format=period=>{
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))return '—';
+    if(locale==='zh'||locale==='ja')return period.slice(0,4)+' 年 '+Number(period.slice(5))+' 月';
+    return new Intl.DateTimeFormat(locale,{calendar:'gregory',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(period+'-01'));
+  };
+  return format(row.period)+(row.duration>1?' – '+format(endDay(row.period,row.duration).slice(0,7)):'');
+}
+function orderLine(row,i){
+  const when=row.timestamp?dateISO(row.timestamp).replaceAll('-','.'):'';
+  const price=row.yen==null?'':amount(row.yen);
+  return '<section class="order"><button type="button" data-detail="'+i+'" aria-haspopup="dialog">'+
+    '<span><b>'+periodTitle(row)+'</b><small>'+when+'</small></span>'+
+    '<span><b>'+price+'</b><small class="state">'+(row.state==='paid'?icon('tick'):'')+esc(orderState(row))+'</small></span></button></section>';
+}
+function modal(title,html){
+  sheet.innerHTML='<div class="modal-title"><h2 id="sheet-title">'+title+'</h2><button type="button" aria-label="'+copy.close+'" data-dismiss>'+icon('close')+'</button></div>'+html;
+  sheet.showModal();sheet.scrollTop=0;
+}
+function orderDetail(row){
+  const line=(label,value)=>'<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>';
+  modal(copy.order,'<dl>'+line(copy.state,orderState(row))+line(copy.dates,periodTitle(row))+
+    line(copy.duration,term(row.duration||1))+line(copy.amount,row.yen==null?'—':amount(row.yen)+' '+tax[locale])+
+    (row.ref?line(copy.reference,row.ref):'')+'</dl><button class="primary" data-dismiss>'+copy.close+'</button>');
+}
+picker.onclick=()=>{
+  const saved=stored('localStorage','lang');
+  const selected=Object.hasOwn(languages,saved)?saved:'';
+  modal(copy.language,'<div class="options">'+[['',automatic[locale]],...Object.entries(languages)].map(([key,label])=>
+    '<button type="button" data-language="'+key+'" lang="'+(key||locale)+'" aria-pressed="'+(selected===key)+'">'+label.split('|')[0]+
+    (selected===key?icon('tick'):'')+'</button>').join('')+'</div>');
+};
+sheet.onclick=e=>{
+  const b=e.target.closest('button');
+  if(!b)return;
+  sheet.close();
+  if(b.hasAttribute('data-language'))chooseLanguage(b.dataset.language);
+  if(b.hasAttribute('data-confirm-logout'))reset();
+};
+sheet.addEventListener('close',()=>{if(!sheet.open)sheet.replaceChildren()});
 function render(view){
+  const changed=screen!==view;
+  copy=memberCopy[locale];
+  t=languages[locale].split('|');
   links=portal[locale].split('|');
   renderDownloads(view);
-  picker.options[0].text=automatic[locale];
+  picker.innerHTML=icon('world')+'<span>'+t[0]+'</span>'+icon('expand');
+  picker.setAttribute('aria-label',copy.language+' · '+t[0]);
   document.querySelector('footer a[href="/terms.html"]').textContent=legal[locale];
-  t=languages[locale].split('|');
   document.documentElement.lang=locale;
   document.title='Kotoriwa · '+t[1];
   $('privacy').textContent=t[11];
   $('privacy').href='https://xiaonan33309-bot.github.io/kotoriwa/privacy/'+(locale==='ja'?'':locale+'/');
+  status.dataset.tone='';
   screen=view;
   form.dataset.screen=view;
   status.textContent=view==='account'&&expected?t[21]:'';
-  const head=i=>'<div class="tag">'+t[1]+'</div><h1>'+t[i]+'</h1>';
+  const head=text=>'<h1>'+text+'</h1>';
   const register=view==='register';
-  if(view==='login'||register)
-    form.innerHTML=head(register?3:2)+field('email',4,'email','email')+
-      (register?field('name',5,'text','given-name')+field('nick',6,'text','nickname')+agree(12):'')+
-      submit(7)+button(register?2:3,register?'login':'register');
-  if(view==='verify')
-    form.innerHTML=head(9)+'<p>'+esc(details.email)+'</p>'+field('link',8,'password')+submit(9)+button(10,details.register?'register':'login');
-  if(view==='orders'){
-    const states={paid:t[16],refunded:links[4],pending:links[3],squarePending:links[3],cancelled:links[9]};
-    form.innerHTML='<h1>'+links[0]+'</h1>'+(orders.items.map(row=>{
-      const when=row.timestamp?new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'Asia/Tokyo'}).format(row.timestamp):'';
-      return '<section><div class="between"><b>'+esc(row.period)+'</b><b>'+esc(states[row.state]||links[5])+'</b></div>'+
-        (row.yen==null?'':'<p>¥'+Number(row.yen).toLocaleString('ja-JP')+' '+tax[locale]+'</p>')+
-        '<small>'+esc(when)+' JST</small><small>'+esc(row.ref)+'</small></section>';
-    }).join('')||'<p>'+links[1]+'</p>')+(orders.before?'<button type="button" data-action="more">'+links[2]+'</button>':'')+button(10,'account');
+  if(view==='login'||register){
+    form.innerHTML=head(t[register?3:2])+(register?'':'<p class="intro">'+copy.signInHelp+'</p>')+
+      field('email',4,'email','email')+(register?field('name',5,'text','given-name')+field('nick',6,'text','nickname')+agree(12):'')+
+      primary(register?t[7]:copy.sendLink)+
+      '<div class="switch-auth"><span>'+(register?copy.returning:copy.newHere)+'</span>'+button(t[register?2:3],register?'login':'register')+'</div>';
   }
-  if(view==='account')
-    form.innerHTML=(expected?button(20,'refresh'):'')+
-      '<div class="tag">'+esc(user.profile.email)+'</div><h1>'+t[1]+'</h1><p>'+t[17]+'</p>'+
-      months().map(m=>card(m)).join('')+'<button type="button" data-action="orders">'+links[0]+'</button>'+
-      (expected?'':button(20,'refresh'))+button(13,'logout');
-  if(view==='review') 
-    form.innerHTML=head(18)+'<p>'+esc(user.profile.email)+'</p>'+card(chosen,true)+'<p>'+t[17]+'</p>'+
-      '<p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">'+legal[locale]+'</a>'+agree(23)+submit(19)+button(10,'account');
+  if(view==='verify')
+    form.innerHTML=head(t[9])+'<p class="intro">'+esc(details.email)+'</p>'+field('link',8,'password')+
+      primary(t[9])+button(t[10],details.register?'register':'login','back');
+  if(view==='orders')
+    form.innerHTML=button(icon('previous')+t[1],'account','back')+head(links[0])+
+      (orders.items.map(orderLine).join('')||'<p class="empty">'+links[1]+'</p>')+
+      (orders.before?button(links[2]+icon('next'),'more','more'):'');
+  if(view==='account'){
+    form.innerHTML=(expected?button(t[20],'refresh','primary pending-refresh'):'')+
+      '<div class="between">'+head(t[1])+button(links[0]+icon('next'),'orders','orders-link')+'</div>'+
+      '<p class="note">'+(user.order?(user.upcoming?'':copy.extend):t[17])+'</p><div id="plan">'+planCard()+'</div>';
+  }
+  if(view==='review')
+    form.innerHTML=button(icon('previous')+copy.edit,'account','back')+head(t[18])+
+      '<p>'+esc(user.profile.email)+'</p><section class="review-price">'+termsLine(chosen)+dateLine(chosen)+total(chosen)+'</section>'+
+      '<p>'+(chosen.i?copy.extend:t[17])+'</p><p>MBTIX株式会社 · Square · JPY</p><a href="/terms.html" target="_blank" rel="noreferrer">'+legal[locale]+'</a>'+
+      agree(23)+primary(t[19]);
+  if(changed)window.scrollTo(0,0);
 }
 async function refresh(manual=false){
   const probe=expected||user?.pendingPeriod;
@@ -175,16 +273,27 @@ async function refresh(manual=false){
   }
   if(period && !active && ['checking','review'].includes(user.checkoutState))expected=period;
   if((!probe||!expected)&&user.pendingPeriod&&probe!==user.pendingPeriod)expected=user.pendingPeriod;
+
   render('account');
+  status.dataset.tone=active?'good':'';
   if(probe)status.textContent=active?t[16]:user.checkoutState==='cancelled'?links[9]:user.checkoutState==='refunded'?links[4]:!expected?'':t[21];
 }
 async function run(fn){
   if(busy)return;
-  busy=true; picker.disabled=true; form.inert=true; status.textContent='…';
+  busy=true;status.dataset.tone=''; picker.disabled=true; form.inert=true; sessionActions.inert=true;status.textContent='…';
   try{await fn();if(status.textContent==='…')status.textContent='';}
   catch(e){
     const verify=screen==='verify';
     if(['DENIED','REGISTER'].includes(e.message)||(!verify&&e.message==='AUTH'))reset();
+    if(screen==='review' && e.message==='OVERLAP'){
+      try { await refresh(); }
+      catch(err) {
+        if(['AUTH','DENIED','REGISTER'].includes(err.message)){reset();status.textContent=t[24];return}
+        render('account');
+      }
+      if(!form.querySelector('.warning'))status.textContent=copy.overlap;
+      return;
+    }
     if(screen==='review' && ['PENDING','ALREADY','PERIOD'].includes(e.message)){
       expected=chosen.period;
       stored('sessionStorage','period',expected);
@@ -195,21 +304,42 @@ async function run(fn){
       }
     }
     status.textContent=t[({REGISTER:24,AUTH:verify?26:24,LINK:26,LIMIT:27,PENDING:21,ALREADY:21,PERIOD:20})[e.message]??22];
-  }finally{busy=false;picker.disabled=false;form.inert=false;}
+    if(e.name==='TimeoutError'||e instanceof TypeError)status.textContent=copy.offline;
+    if(e.message==='OVERLAP')status.textContent=copy.overlap;
+    if(e.message==='PENDING')status.textContent=copy.check;
+    status.scrollIntoView({block:'nearest'});
+  }finally{busy=false;picker.disabled=false;form.inert=false;sessionActions.inert=false;}
 }
-form.onclick=e=>{
-  const a=e.target.dataset.action;
-  if(!a)return;
+document.querySelector('main').onclick=e=>{
+  const b=e.target.closest('button');
+  if(!b||busy)return;
+  const {action,length,detail}=b.dataset;
+  if(length!==undefined&&durations.includes(Number(length))){
+    duration=Number(length);
+    $('plan').innerHTML=planCard();
+    $('plan').querySelector('[data-length="'+length+'"]').focus({preventScroll:true});
+    return;
+  }
+  if(detail!==undefined)return orderDetail(orders.items[Number(detail)]);
+  if(!action)return;
+  if(action==='logout'){
+    modal(copy.logout,'<p>'+copy.signOutHelp+'</p><button class="primary" data-confirm-logout>'+t[13]+'</button><button class="cancel" data-dismiss>'+copy.cancel+'</button>');
+    return;
+  }
+  const a=action==='refresh'&&screen==='orders'?'orders':action;
   run(async()=>{
-    if(a==='logout')return reset();
     if(a==='refresh')return refresh(true);
     if(a==='orders'||a==='more'){
       orders=await api('orders',a==='more'?{before:orders.before}:{});
       return render('orders');
     }
     if(a.startsWith('select')){
-      chosen=months()[Number(a.at(-1))];
-      if(!chosen.paid&&!chosen.pending)render('review');
+      const plans=months(),i=Number(a.at(-1));
+      const preview=b.closest('.month').dataset;
+      if(preview.period!==plans[i].period||preview.start!==plans[i].start)return refresh();
+      if(i!==(plans[0].paid?1:0)||plans[i].paid||plans[i].pending||overlaps(plans[i],plans))return;
+      chosen=plans[i];
+      render('review');
       return;
     }
     render(a);
@@ -235,13 +365,17 @@ form.onsubmit=e=>{
       token=result.idToken;
       stored('sessionStorage','session',token);
       user={profile:result.profile,order:result.order,upcoming:result.upcoming,pendingPeriod:result.pendingPeriod,accessState:result.accessState,reviewPeriods:result.reviewPeriods};
+      if(result.pendingPlans)user.pendingPlans=result.pendingPlans;
       expected=result.pendingPeriod;
+
       stored('sessionStorage','period',null);
       details=undefined;
       render('account');
     }else if(screen==='review'){
-      if(!months().some(m=>m.dates===chosen.dates && m.period===chosen.period && !m.paid && !m.pending))return refresh();
-      const result=await api('squareCheckout',{period:chosen.period,accept:values.consent==='on'});
+      const plans=months();
+      if(!plans.some(m=>m.start===chosen.start&&m.end===chosen.end&&m.n===chosen.n&&m.period===chosen.period&&!m.paid&&!m.pending&&!overlaps(m,plans)))return refresh();
+      const result=await api('squareCheckout',{period:chosen.period,duration:chosen.n,accept:values.consent==='on'});
+      if(result.duration!==chosen.n||result.totalJPY!==chosen.total||result.period!==chosen.period)throw Error('PENDING');
       const u=new URL(result.url);
       if(u.protocol!=='https:'||u.port||u.username||u.password||
          !['square.link','sandbox.square.link','checkout.square.site','checkout.squareupsandbox.com'].includes(u.hostname))throw Error();

@@ -23,7 +23,7 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
   await page.route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.origin!=='https://demo.web.app')return r.abort();
-   if(['/','/member.css','/member.js','/labels.js','/terms.html'].includes(u.pathname))return r.fulfill({path:'member'+(u.pathname==='/'?'/index.html':u.pathname)});
+   if(/^\/icons\/[\w-]+\.svg$/.test(u.pathname)||['/','/member.css','/member.js','/labels.js','/terms.html'].includes(u.pathname))return r.fulfill({path:'member'+(u.pathname==='/'?'/index.html':u.pathname)});
    if(u.pathname!=='/api')return r.abort();
    const {action:a,data:d}=r.request().postDataJSON(); calls.push({a,d});
    if(a==='send')return r.fulfill({json:{ok:true}});
@@ -95,13 +95,13 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
    assert.equal(calls[0].d.reconcile,period);
    assert.equal(await page.locator('.active').count(),0);
    assert.equal(await any('select0'),['cancelled','refunded'].includes(reason)?1:0);
-   assert.equal(await any('select1'),1);
+   assert.equal(await any('select1'),0);
    if(reason==='checking'){state.profile={...account,order};await tap('refresh');assert.equal(await page.locator('.active').count(),1)}
    assert.equal(count('squareCheckout'),0);
   });
   await check('review-on-login',async({state,goto,any})=>{
    state.profile={...account,accessState:'review'};await goto();
-   assert.equal(await any('select0'),0);assert.equal(await any('select1'),1);
+   assert.equal(await any('select0'),0);assert.equal(await any('select1'),0);
   });
   await check('rollover-does-not-charge-old-month',async({state,goto,tap,page,submit,any,count})=>{
    await goto();await tap('select0');await page.check(fields('consent'));
@@ -119,7 +119,7 @@ const browserOptions={viewport:{width:320,height:568},locale:'ja-JP',isMobile:tr
    state.items=[{ref:'sample-old',period,state:'refunded',yen:1000,timestamp:fixed}];
    state.before=null;await tap('more');assert.equal(calls.at(-1).d.before,next);
    assert.match(await page.locator('#panel').innerText(),/返金済み/);assert.equal(await any('more'),0);
-   await tap('account');await tap('logout');assert.equal(await any('register'),1);
+   await tap('account');await tap('logout');await page.click('[data-confirm-logout]');assert.equal(await any('register'),1);
    assert.equal(await page.evaluate(()=>sessionStorage.getItem('session')),null);
   });
   await check('expired-session-while-refreshing',async({state,goto,tap,page,any})=>{

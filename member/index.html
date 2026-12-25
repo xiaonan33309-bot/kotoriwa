@@ -5,17 +5,24 @@
 <title>Kotoriwa</title><link rel="stylesheet" href="/member.css">
 <script type="module" src="/member.js"></script></head>
 <body>
-<header><strong><i></i>Kotoriwa</strong><select aria-label="Language" id="lang"></select></header>
-<main><p role="status" id="status"></p>
-<nav id="install" aria-labelledby="get-app" hidden>
-  <div class="between"><b id="get-app"></b><a id="open"></a></div>
-  <p role="status" id="app-hint"></p>
-  <div class="downloads">
-    <a id="download" target="_blank" rel="noopener noreferrer"><b>Android</b><span></span></a>
-    <a id="iphone" target="_blank" rel="noopener noreferrer"><b>iPhone</b><span>App Store</span></a>
-  </div>
-  <p id="availability" hidden></p>
-</nav>
-<form id="panel"></form>
-<footer><a href="/terms.html" target="_blank" rel="noreferrer">特定商取引法に基づく表記</a><a id="privacy" target="_blank" rel="noreferrer"></a><a href="mailto:info@mbtix-g.com">info@mbtix-g.com</a></footer>
-</main></body></html>
+<header>
+  <strong class="wordmark"><span class="symbol"><img src="/icons/kotoriwa.svg" alt=""></span>Kotoriwa</strong>
+  <button type="button" id="lang" aria-haspopup="dialog"></button>
+</header>
+<main>
+  <p role="status" id="status"></p>
+  <form id="panel"></form>
+  <nav id="install" aria-labelledby="open" hidden>
+    <a id="open"></a>
+    <p role="status" id="app-hint"></p>
+    <div class="downloads">
+      <a id="iphone" target="_blank" rel="noopener noreferrer"><b>iPhone</b><span>App Store</span></a>
+      <a id="download" target="_blank" rel="noopener noreferrer"><b>Android</b><span></span></a>
+    </div>
+    <p id="availability" hidden></p>
+  </nav>
+  <div id="session-actions" hidden></div>
+  <footer><a href="/terms.html" target="_blank" rel="noreferrer">特定商取引法に基づく表記</a><a id="privacy" target="_blank" rel="noreferrer"></a><a href="mailto:info@mbtix-g.com">info@mbtix-g.com</a></footer>
+</main>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+</body></html>
