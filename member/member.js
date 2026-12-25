@@ -26,6 +26,7 @@ const testSite=['https://kotoriwa-staging.web.app','https://kotoriwa-staging.fir
 const androidUrl=androidRelease||(testSite?'https://github.com/xiaonan33309-bot/kotoriwa/releases/download/android-1.0-8/Kotoriwa-Android-1.0-8.apk':'');
 function renderDownloads(view){
   const visible=!!token&&!!user?.profile&&(view==='account'||view==='orders');
+  if(visible&&$('install').hidden)window.scrollTo(0,0);
   $('install').hidden=!visible;
   if(!visible){
     clearTimeout(openCheck);
