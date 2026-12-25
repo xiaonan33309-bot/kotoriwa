@@ -54,7 +54,7 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  const shot=async(id,full=true)=>{
    await p.evaluate(async()=>{window.scrollTo(0,0);await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))});
    const issues=await p.evaluate(()=>[...document.querySelectorAll('body,h1,form,header,.month,.downloads,.switch,.lengths,a,button,dialog[open]')].filter(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+2).map(n=>n.id||n.className||n.tagName));
-   if(issues.length)throw Error(id+' overflow '+issues.join(','));
+   if(issues.length){errors.push(id+' overflow '+issues.join(','));console.log('PROBE',id,'overflow',issues.join(','))}
    const b=await p.screenshot({type:'jpeg',quality:92,fullPage:full});
    b.toString('base64').match(/.{1,4800}/g).forEach((s,i)=>console.log('KWT'+id+'_'+i+'='+s));
  };
