@@ -6,7 +6,7 @@ on:
         description: 'Which checks to run'
         type: choice
         default: all
-        options: [all, services, web, devices, study, study-ios, recovery, restart]
+        options: [all, services, web, devices, study, study-ios, study-ios-intel, recovery, restart]
 permissions:
   contents: read
 env:
@@ -156,7 +156,7 @@ jobs:
           }
           selected = [{'suite': s, 'area': a} for s, areas in suites.items()
                       if os.environ['SUITE'] in ('all', s) for a in areas]
-          if os.environ['SUITE'] == 'study-ios':
+          if os.environ['SUITE'] in ('study-ios','study-ios-intel'):
               selected = [{'suite': 'study', 'area': 'iphone-small'}]
           assert selected
           with open(os.environ['GITHUB_OUTPUT'],'a') as output:

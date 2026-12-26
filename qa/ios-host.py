@@ -74,7 +74,8 @@ run = once(run, "if not dtype:continue", "if not dtype or n!='iPhone SE (3rd gen
 run = once(run, "    event('installed')", """    event('installed')
     sim('launch',udid,'com.apple.Preferences',seconds=150)
     event('system app preloaded on disposable simulator')""")
-run = once(run, "str(app),seconds=200", "str(app),seconds=320")
+run = once(run, "str(app),seconds=200", "str(app),seconds=600")
+run = once(run, "time.monotonic()-started<1390", "time.monotonic()-started<1880")
 run = once(run, "def step(name,timeout,keep=True,capture=None):", '''
 import http.server,threading
 class Course(http.server.BaseHTTPRequestHandler):
