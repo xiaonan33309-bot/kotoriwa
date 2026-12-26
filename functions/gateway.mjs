@@ -112,7 +112,7 @@ export function gateway({ db, auth, identity, service, store, checkout, studyOri
     if (t.kwSeat !== undefined) {
       if (!studyOrigin || t.kwSeat?.origin !== studyOrigin || (t.kwSeat?.tenant??null)!==studyTenant || t.kwSeat.uid !== who.uid ||
           t.kwSeat.email !== who.email || t.firebase?.sign_in_provider !== 'password') throw new Failure('AUTH');
-      return { ...who, assigned: true };
+      return { ...who, assigned: true, canProvision: t.kwSeat.allowProvision === true };
     }
     if (t.email_verified !== true) throw new Failure('AUTH');
     return who;

@@ -269,6 +269,8 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
               ? 'SYNCING'
               : 'REVIEW',
         );
+      // Using an existing assigned seat does not authorize a new billable ID.
+      if (p.seat && who?.canProvision !== true) throw new Failure('DENIED');
       const externalId = current?.externalId ?? randomUUID();
       const scope = b.data()?.visibleCourseIds ?? null;
       tx.set(link, {
@@ -281,6 +283,8 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         state: 'syncing',
         email: p.email,
         claimedAt: Timestamp.fromMillis(now()),
+        lookupSince: current?.lookupSince ?? current?.claimedAt ?? Timestamp.fromMillis(now()),
+        intendedEnd: Timestamp.fromMillis(access(p,b.data(),now()).end),
       });
       return { profile: { ...p, externalId, visibleIds: scope }, end:access(p,b.data(),now()).end };
     });
@@ -306,8 +310,12 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       const old = (await tx.get(link)).data();
       if (old?.claim !== claim || old.state !== 'syncing') throw new Failure('REVIEW');
       const end=Timestamp.fromMillis(plan.end);
-      tx.update(link, { learnerId: id, state: 'enabled', providerStatus:status, nextAt:end, entitledUntil:end });
+      // A retry can find an existing account that IPPO has placed on hold.
+      // There is no confirmed local suspension to undo on this path.
+      tx.update(link, { learnerId: id, state: status==='active'?'enabled':'review',
+        providerStatus:status, nextAt:status==='active'?end:null, entitledUntil:end });
     });
+    if (status!=='active') throw new Failure('REVIEW');
     await sync(uid);
     return { id, created: true, period: paid.id };
   }

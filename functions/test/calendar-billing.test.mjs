@@ -15,6 +15,20 @@ function order(period='2026-12'){
 }
 function fixture(){
   const c={t:T-3600000,events:[],created:0,tickets:0,removed:0,receipts:[],allocated:new Set(),active:false};
+  let clock=c.t;
+  // Move an independent supplier calendar even when there is no status API call.
+  Object.defineProperty(c,'t',{get:()=>clock,set:t=>{
+    if(c.active){
+      const at=new Date(clock+9*3600000);
+      let boundary=Date.UTC(at.getUTCFullYear(),at.getUTCMonth()+1,1)-9*3600000;
+      while(boundary<=t){
+        c.allocated.add(new Date(boundary+9*3600000).toISOString().slice(0,7));
+        const jst=new Date(boundary+9*3600000);
+        boundary=Date.UTC(jst.getUTCFullYear(),jst.getUTCMonth()+1,1)-9*3600000;
+      }
+    }
+    clock=t;
+  }});
   const rows=new Map([[user,{email:who.email,name:'Demo',nick:'Sample',locale:'ja'}]]);
   const doc=p=>({path:p,id:p.split('/').at(-1),get exists(){return rows.has(p)},data:()=>rows.get(p),
     get:async()=>doc(p),update:data=>rows.set(p,{...rows.get(p),...data}),set:data=>rows.set(p,data)});
@@ -22,10 +36,10 @@ function fixture(){
     update:(r,data)=>r.update(data),set:(r,data)=>r.set(data),delete:r=>rows.delete(r.path)}),
     collection:name=>{
       assert.equal(name,'ippoBindings');
-      let ceiling=Infinity;
-      return {where(field,op,z){assert.equal(field,'nextAt');if(op==='<=')ceiling=z.toMillis();return this},
+      let ceiling=Infinity,states;
+      return {where(field,op,z){if(field==='state')states=z;else assert.equal(field,'nextAt');if(op==='<=')ceiling=z.toMillis();return this},
         orderBy(){return this},limit(){return this},async get(){
-          const due=rows.get(link)?.nextAt?.toMillis()<=ceiling;
+          const due=states ? states.includes(rows.get(link)?.state) : rows.get(link)?.nextAt?.toMillis()<=ceiling;
           return {empty:!due,docs:due?[{...doc(link),ref:doc(link)}]:[]};
         }};
     }};
@@ -38,6 +52,7 @@ function fixture(){
       c.created++;
       if(c.external!==undefined)assert.equal(c.external,p.externalId);
       else c.external=p.externalId;
+      if(c.manualHold)return {id:85,status:'suspended',created:false};
       observe(c.t,'active');
       if(c.createLost){c.createLost=false;throw new Failure('UNCERTAIN')}
       return {id:85,status:'active'};
@@ -51,7 +66,10 @@ function fixture(){
       assert.equal(id,85); c.events.push(e);
       if(c.beforeResult)await c.beforeResult(e);
       if(c.busy){c.busy=false;throw new Failure('LIMIT')}
+      if(c.lastAccepted>e.occurredAt)return {status:c.active?'active':'suspended',result:'stale'};
+      c.lastAccepted=e.occurredAt;
       observe(c.t,e.status);c.receipts.push({received:c.t,status:e.status});
+      if(c.responseAt)c.t=c.responseAt;
       if(c.lost){c.lost=false;throw new Failure('UNCERTAIN')}
       return {status:e.status,result:'applied'};
     },
@@ -84,6 +102,7 @@ test('B03 an already verified next month keeps one ID active without a status ca
   await service.monthEnd();assert.equal(c.events.length,0);
   c.t=T;await run();await service.enter(who);
   assert.equal(c.created,1);assert.equal(c.events.length,0);assert.ok(c.active);
+  assert.deepEqual([...c.allocated],['2026-12','2027-01']);
   assert.equal(rows.get(link).nextAt.toMillis(),Date.parse('2027-02-01T00:00:00+09:00'));
 });
 for(const offset of [-1000,0,1000])test('B04 billing depends on provider receipt at boundary '+offset+'ms',async()=>{
@@ -98,6 +117,16 @@ for(const offset of [-1000,0,1000])test('B04 billing depends on provider receipt
   assert.equal(c.allocated.has('2027-01'),offset>=0);
   assert.equal(rows.get(link).billingCheckMonth,offset>=0?'2027-01':undefined);
   assert.equal(c.removed,0);
+});
+test('B04 receipt before midnight with a late response only flags reconciliation',async()=>{
+  const {c,rows,start,run}=fixture();await start();
+  c.t=T-2000;rows.get(path('2026-12')).revoked=true;
+  c.beforeResult=()=>{c.t=T-1000};c.responseAt=T+1000;
+  await run();
+  assert.equal(c.receipts[0].received,T-1000);
+  assert.equal(rows.get(link).suspensionObservedAt.toMillis(),T+1000);
+  assert.equal(rows.get(link).billingCheckMonth,'2027-01');
+  assert.deepEqual([...c.allocated],['2026-12']);
 });
 test('B04 expiry cannot be backdated to erase provider billing, and expired tickets cannot be reissued',async()=>{
   const {c,rows,start,service,run}=fixture();await start();
@@ -152,6 +181,21 @@ test('B08 refund during reactivation causes a compensating suspension',async()=>
   await run();
   assert.deepEqual(c.events.map(e=>e.status),['suspended','active','suspended']);
   assert.equal(c.active,false);assert.equal(c.removed,0);
+});
+test('B07 a reissued create response cannot reactivate an unverified manual hold',async()=>{
+  const {c,rows,paid,service}=fixture();paid();c.createLost=true;
+  await assert.rejects(service.enter(who,true),/SYNCING/);
+  c.t+=61000;c.manualHold=true;c.active=false;
+  await assert.rejects(service.enter(who),/REVIEW/);
+  assert.equal(rows.get(link).state,'review');
+  assert.equal(c.events.length,0);assert.equal(c.tickets,0);
+});
+test('B07 a renewed sharing grant postdates its suspension even on an old payment',async()=>{
+  const {c,rows,service,start,run}=fixture();await start();
+  c.t+=11000;delete rows.get(user).sharingAt;await run();
+  c.t+=1000;await service.enter(who,true);
+  assert.deepEqual(c.events.map(v=>v.status),['suspended','active']);
+  assert.ok(c.events[1].occurredAt>c.events[0].occurredAt);
 });
 test('B09 month-end recovery retries only an already due refund with the original logical event',async()=>{
   const {c,rows,start,service,run}=fixture();c.t-=120000;await start();

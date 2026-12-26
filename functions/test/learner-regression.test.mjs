@@ -276,7 +276,14 @@ test('assigned accounts require a verified, scoped identity and cannot create bi
   assert.equal(r.windows[0].end,clock+30*86400000);
   assert.deepEqual([...rows.keys()],['profiles/fixture']);
   await assert.rejects(call('study'),/DENIED/);
+  await assert.rejects(call('study',{acceptSharing:true,canProvision:true}),/DENIED/);
+  await assert.rejects(call('dataConsent',{value:true,acceptSharing:true}),/DENIED/);
+  assert.equal(rows.has('ippoBindings/fixture'),false);
+  claim={...seat,allowProvision:true};
   const entry=await call('study',{acceptSharing:true});
+  claim=seat;
+  at+=11000;
+  assert.equal((await call('study')).until,r.windows[0].end);
   assert.equal(entry.until,r.windows[0].end);
   assert.equal(rows.get('ippoBindings/fixture').state,'enabled');
   assert.deepEqual((await gate({action:'profile',data:{refreshToken:'fixture',audience:'learner'}})).windows,r.windows);

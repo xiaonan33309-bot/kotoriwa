@@ -65,16 +65,18 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
           tx.update(link, { nextAt: next, entitledUntil:next });
         return;
       }
-      const change = current ? (user.seat ? current.start : Math.max(bounds(t)[0], order.paidAt.toMillis())) :
+      const change = current ? Math.max(user.sharingAt.toMillis(),
+        user.seat ? current.start : Math.max(bounds(t)[0], order.paidAt.toMillis())) :
         (row.entitledUntil?.toMillis() <= t ? row.entitledUntil.toMillis() : changedAt);
       // A timed-out request may already have reached IPPO. Supersede an obsolete
       // suspension on renewal just as we supersede an obsolete grant on refund.
       // Repeating an unchanged operation still uses its original event and time.
       const override = row.pending && row.pending.status !== status;
       if (override && row.pending.occurredAt >= t) throw new Failure('SYNCING');
-      const pending = override ? {status,eventId:randomUUID(),occurredAt:Math.min(t,Math.max(change,row.pending.occurredAt+1)),
-        changeStatus:true,coursesChanged,visible} : row.pending ?? { status, eventId: randomUUID(), occurredAt: Math.min(t, change),
-        changeStatus: (row.providerStatus ?? 'active') !== status, coursesChanged, visible };
+      const previous=Math.max(row.lastStatusAt?.toMillis()??0,override?row.pending.occurredAt:0);
+      const pending = !override && row.pending ? row.pending : {
+        status, eventId: randomUUID(), occurredAt: Math.min(t, Math.max(change,previous+1)),
+        changeStatus: !!override || (row.providerStatus ?? 'active') !== status, coursesChanged, visible };
       const claim = randomUUID();
       tx.update(link, { ...(provider.origin ? {providerOrigin:provider.origin} : {}), pending, syncClaim: claim, claimUntil: stamp(t+35000), nextAt: stamp(t+36000) });
       return { pending, claim, assigned:!!user?.seat, email:row.email, id: row.learnerId, stale: pending.status !== status ||
@@ -103,7 +105,7 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
       const row = (await tx.get(link)).data();
       if (row?.syncClaim !== claim) throw new Failure('REVIEW');
       tx.update(link, { providerStatus: result?.status ?? pending.status,
-        ...(result ? { lastEvent: pending.eventId } : {}),
+        ...(result ? { lastEvent: pending.eventId, lastStatusAt:stamp(pending.occurredAt) } : {}),
         // This is the response observation time, not IPPO's billing timestamp.
         // Do not infer a free month from a backdated occurred_at or a retry.
         ...(result?.status==='suspended' && !mismatch ? {
@@ -128,14 +130,61 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
     if (!!purchase !== (pending.status === 'active') || latest.paid.id !== paid.id) return sync(uid);
   }
 
-  async function reconcile(start) {
+  // A missing create response must not leave an untracked, billable learner.
+  // Look up server-generated references only. Never retry creation from a job.
+  async function recoverCreation(doc, candidate, start) {
+    const old=doc.data();
+    if (!candidate) {
+      await doc.ref.update({lookupSince:stamp(start),needsReview:true}, {lastUpdateTime:doc.updateTime});
+      return;
+    }
+    const restored=await db.runTransaction(async tx=>{
+      const row=(await tx.get(doc.ref)).data();
+      if (!row || row.learnerId || row.claim!==old.claim || row.state!==old.state ||
+          row.externalId!==old.externalId || !sameProvider(provider,row)) return false;
+      const occupied=candidate.ambiguous || (await tx.get(links().where('learnerId','==',candidate.id)))
+        .docs.some(other=>other.id!==doc.id && sameProvider(provider,other.data()));
+      if (occupied || candidate.status!=='active') {
+        tx.update(doc.ref,{state:'review',needsReview:true,nextAt:null});
+        return false;
+      }
+      tx.update(doc.ref,{learnerId:candidate.id,state:'enabled',providerStatus:'active',
+        nextAt:stamp(start),entitledUntil:row.intendedEnd??null,needsReview:false});
+      return true;
+    });
+    // Re-read the paid window and consent. A refund may have arrived in flight.
+    if (restored) await sync(doc.id);
+  }
+  async function reconcile(start, recoveryOnly=false) {
+    const waiting=new Map();
+    let earliest=start;
+    for (const doc of (await links().where('state','in',['retry','syncing']).get()).docs) {
+      const row=doc.data();
+      if (!['retry','syncing'].includes(row.state) || row.learnerId || !sameProvider(provider,row) ||
+          !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(row.externalId) ||
+          !(row.claimedAt instanceof Timestamp) || row.claimedAt.toMillis()+60000>start) continue;
+      const group=waiting.get(row.externalId)??{docs:[]};
+      group.docs.push(doc);
+      waiting.set(row.externalId,group);
+      earliest=Math.min(earliest,(row.lookupSince??row.claimedAt).toMillis());
+    }
+    if (recoveryOnly && !waiting.size) return;
     const marker = db.doc('ippoJobs/audit'+(provider.origin ? '-'+new URL(provider.origin).hostname+(provider.tenant?':'+provider.tenant:'') : ''));
-    const last = (await marker.get()).data()?.checkedAt?.toMillis();
-    const since = (last ?? start - day) - 300000;
+    const last = recoveryOnly ? start : (await marker.get()).data()?.checkedAt?.toMillis();
+    const since = Math.min(earliest,last??start-day) - 300000;
     let cursor;
+    const cursors=new Set();
     do {
+      if (now()-start>1250000) throw new Failure('SYNCING');
       const page = await provider.changes(since, cursor, 500);
-      for (let i=0; i<page.learners.length; i+=30) {
+      for(const v of page.learners){
+        const group=waiting.get(v.externalId);
+        if (!group) continue;
+        if (group.docs.length!==1 || (group.match &&
+            (group.match.id!==v.id || group.match.status!==v.status))) group.match={ambiguous:true};
+        else group.match=v;
+      }
+      for (let i=0; !recoveryOnly && i<page.learners.length; i+=30) {
         const batch = page.learners.slice(i, i+30);
         const matches = await links().where('learnerId','in',batch.map(v=>v.id)).get();
         for (const doc of matches.docs) {
@@ -153,10 +202,18 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
           if (!manualHold) await sync(doc.id, start);
         }
       }
-      if (cursor && page.cursor === cursor) throw new Failure('UNCERTAIN');
       cursor = page.cursor;
+      if (cursor && cursors.has(cursor)) throw new Failure('UNCERTAIN');
+      if (cursor) cursors.add(cursor);
     } while (cursor);
-    await marker.set({checkedAt:stamp(start)});
+    // Act only after reading every page, including any conflicting matches.
+    let failed=false;
+    for(const group of waiting.values()) for(const doc of group.docs){
+      try { await recoverCreation(doc,group.match,start); }
+      catch { failed=true; }
+    }
+    if (failed) throw new Failure('SYNCING');
+    if (!recoveryOnly) await marker.set({checkedAt:stamp(start)});
   }
   async function drainDue(start) {
     let errors = 0;
@@ -171,13 +228,13 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
       for (const doc of due.docs) {
         const row=doc.data();
         try {
-          if (row.state !== 'enabled' || !row.learnerId) {
-            await doc.ref.update({nextAt:null},{lastUpdateTime:doc.updateTime});
-            continue;
-          }
           if (!sameProvider(provider,row)) {
             // A legacy assigned seat has its trusted origin in the profile.
             if (row.providerOrigin || !sameProvider(provider,row,(await docs(doc.id).profile.get()).data())) continue;
+          }
+          if (row.state !== 'enabled' || !row.learnerId) {
+            await doc.ref.update({nextAt:null},{lastUpdateTime:doc.updateTime});
+            continue;
           }
           await sync(doc.id);
         } catch { errors++; }
@@ -194,7 +251,9 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
   async function monthEnd() {
     const start = now();
     if (month(start) === month(start+3600000)) return;
-    if (await drainDue(start)) throw new Failure('SYNCING');
+    const errors=await drainDue(start);
+    await reconcile(start,true);
+    if (errors) throw new Failure('SYNCING');
   }
   async function midnight() {
     const start = now();

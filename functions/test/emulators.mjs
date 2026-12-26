@@ -233,7 +233,7 @@ try {
     const gate=gateway({auth,db,service,studyOrigin:origin,identity:identity({project,key:'emulator'})});
     const sign=(pwd=password)=>gate({action:'password',ip:'127.0.0.1',data:{email,password:pwd,audience:'learner'}});
     await assert.rejects(sign(),/AUTH/);
-    await auth.setCustomUserClaims(uid,{kwSeat:{uid,email,origin}});
+    await auth.setCustomUserClaims(uid,{kwSeat:{uid,email,origin,allowProvision:true}});
     await assert.rejects(sign(randomUUID()),/AUTH/);
     const login=await sign();
     assert.equal(login.windows.length,1);

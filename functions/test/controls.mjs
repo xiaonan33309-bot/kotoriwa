@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 import {getApp,deleteApp} from 'firebase-admin/app';
 import {makeService} from '../access.mjs';
+import {Failure} from '../ippo.mjs';
 import {gateway} from '../gateway.mjs';
 import {CronExpressionParser} from 'cron-parser';
 assert.equal(process.env.GCLOUD_PROJECT,'demo-kotoriwa');
@@ -44,6 +45,107 @@ const invoke=who=>{
  const gate=gateway({db,service,auth:authFor(who),now:()=>time});
  return (action,data={})=>gate({action,data,token:'demo'});
 };
+// An independently held IPPO row survives the lost HTTP response. The only
+// client operation in each scenario is the original, consented study request.
+async function lostCreation(kind,index){
+ const T=Date.parse('2027-01-01T00:00:00+09:00');
+ let now=T-70*60000;
+ const uid=randomUUID(),email=uid+'@example.invalid',who={uid,email,authTime:now};
+ const profile=db.doc('profiles/'+uid),link=db.doc('ippoBindings/'+uid);
+ const month=db.doc('memberships/'+uid+'/months/2026-12');
+ const readLink=async()=>(await link.get()).data();
+ await profile.set({email,name:'Example',nick:'Offline'});
+ await month.set({...record('offline-'+index),period:'2026-12',paidAt:convert(now-60000)});
+ const origin='https://provider.invalid',tenant='offline-'+randomUUID(),id=730000+index*10;
+ const calls={create:0,tickets:0,remove:0,courses:0,changes:0};
+ const events=[];
+ let remote,duplicateRead=false;
+ const provider={
+  origin,tenant,
+  async create(p){
+   calls.create++;
+   if(!remote)remote={id,externalId:p.externalId,status:'active',at:now};
+   throw new Failure('UNCERTAIN');
+  },
+  async enter(){calls.tickets++;throw new Failure('UNCERTAIN')},
+  async remove(){calls.remove++},
+  async setCourses(){calls.courses++;return []},
+  async changes(since,cursor){
+   calls.changes++;
+   if(remote.at<since)return {learners:[],cursor:null};
+   const row={...remote};
+   if(kind==='wrong-external')row.externalId='unrelated';
+   if(kind==='ambiguous'){
+    if(!cursor)return {learners:[row],cursor:'second'};
+    assert.equal(cursor,'second');duplicateRead=true;row.id=id+1;
+   }
+   return {learners:[row],cursor:null};
+  },
+  async setStatus(target,event){
+   events.push({id:target,status:event.status,at:now});
+   remote={...remote,status:event.status,at:now,lastEvent:event.eventId};
+   return {status:event.status};
+  }
+ };
+ const owner=makeService(db,provider,()=>now);
+ await assert.rejects(owner.enter(who,true),e=>e instanceof Failure&&e.message==='SYNCING');
+ const lost=await readLink();
+ assert.equal(lost.state,'retry');assert.ok(!lost.learnerId);
+ assert.ok(remote.externalId&&lost.externalId===remote.externalId&&lost.providerTenant===tenant);
+ assert.equal(remote.status,'active');
+ assert.deepEqual(calls,{create:1,tickets:0,remove:0,courses:0,changes:0});
+ const work=kind==='wrong-tenant'?makeService(db,{...provider,tenant:'other-'+randomUUID()},()=>now):owner;
+ const expire=kind==='expired-claim',manual=kind==='manual-hold';
+ const success=expire||kind==='refund-month-end'||kind==='refund-midnight';
+ if(expire){
+  // Simulate process loss before the retry flag was persisted. The original
+  // claim time and the provider's accepted external ID remain unchanged.
+  await link.update({state:'syncing'});
+ }
+ if(kind==='claimed'){
+  await db.doc('ippoBindings/'+randomUUID()).set({providerOrigin:origin,providerTenant:tenant,
+   state:'enabled',learnerId:id,externalId:'other-owner',providerStatus:'active',nextAt:null});
+ }
+ now=T-20*60000;
+ if(manual)remote={...remote,status:'suspended',at:now};
+ if(!expire&&!manual){
+  await month.update({state:'refunded',revoked:true});
+  await owner.changed(uid,now);
+  assert.equal(calls.changes,0);assert.deepEqual(events,[]);
+ }
+ assert.equal(calls.create,1);assert.equal(calls.tickets,0);
+ now=T-60000;
+ if(kind!=='refund-midnight'){
+  await work.monthEnd();
+  assert.deepEqual(events,kind==='refund-month-end'?[{id,status:'suspended',at:now}]:[]);
+  if(kind==='refund-month-end'){
+   assert.equal((await readLink()).learnerId,id);assert.ok(calls.changes>0);
+  }
+ }
+ now=T;
+ await work.midnight();
+ const first=await readLink();
+ const expected=success?[{id,status:'suspended',at:kind==='refund-month-end'?T-60000:T}]:[];
+ assert.deepEqual(events,expected);
+ assert.ok(calls.changes>0);
+ if(kind==='ambiguous')assert.ok(duplicateRead);
+ if(success){
+  assert.equal(first.learnerId,id);assert.equal(first.providerStatus,'suspended');
+  assert.ok(first.externalId===remote.externalId&&first.providerTenant===tenant);
+ }else if(!manual)assert.ok(!first.learnerId);
+ // Re-deliver the scheduler event without another login or handoff.
+ now=T+60000;
+ await work.midnight();
+ assert.deepEqual(events,expected);
+ const after=await readLink();
+ if(success)assert.equal(after.learnerId,id);
+ else if(!manual)assert.ok(!after.learnerId);
+ assert.equal(remote.status,success||manual?'suspended':'active');
+ assert.deepEqual([calls.create,calls.tickets,calls.remove,calls.courses],[1,0,0,0]);
+ assert.deepEqual(requests,[]);
+ console.log('CASE B08 lost-create',kind,'create=1 tickets=0 deletes=0 statusChanges='+events.length,
+  success?'original learner suspended once':'no remote mutation','scheduler replay OK');
+}
 try{
  const a=await member('mine'), b=await member('different');
  const read=async ref=>(await ref.get()).data();
@@ -117,6 +219,9 @@ try{
   assert.equal((await a.month.parent.get()).size,1);assert.deepEqual(requests,[]);
   assert.ok(!(await service.profile(a.who)).order);
   console.log('CASE W02-15 January expired, zero renewals or new payments at simulated February midnight');
+  const losses=['refund-month-end','refund-midnight','expired-claim','wrong-external',
+   'wrong-tenant','ambiguous','claimed','manual-hold'];
+  for(const [i,kind] of losses.entries())await lostCreation(kind,i);
  }
 } catch(e) {
  const line=String(e.stack).match(/controls\.mjs:(\d+)/)?.[1]||'unknown';

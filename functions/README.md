@@ -1,5 +1,7 @@
 # Kotoriwa Firebase backend
 
+An assigned learner can use an existing binding with a verified seat. Creating a new, billable IPPO account additionally requires the administrator-issued `kwSeat.allowProvision` claim set to `true`. Never source this flag from client input. Recovery jobs reconcile uncertain creations by tenant and the original random ID, and never open a replacement account. Investigate `needsReview` records and manual holds before making changes.
+
 Node.js 22, Firebase Authentication, Cloud Functions v2 and Cloud Firestore. Client builds have no Firestore SDK. The database rules reject every client request, including those from signed-in users. Keep server identity permissions restricted. The Admin SDK runs on the server and is controlled by IAM.
 
 ## Contracts
