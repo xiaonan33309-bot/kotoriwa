@@ -111,6 +111,41 @@ def collect():
         stamps[key]=round(float(f.read_text()),4)
         print('QA-NATIVE iOS', key, stamps[key], flush=True)
     report['studyTimingsUTCSeconds']=stamps.copy()
+def verify_course_paint(key):
+    # The DOM can be ready before the foreground WebView composites. On
+    # this fixture the detail screen has a wide action below its heading.
+    # Sample the simulator screenshot only, never the distributed client.
+    name='Host-'+key
+    frame=out/(k+'-'+name+'.png')
+    check="""
+    const sharp=require('sharp');
+    (async()=>{
+      const {data,info:{width:w,height:h}}=await sharp(process.argv[1])
+        .removeAlpha().greyscale().raw().toBuffer({resolveWithObject:true});
+      let longest=0,band=0;
+      for(let y=Math.floor(h*.12);y<h*.80;y++){
+        let dark=0;
+        for(let x=0;x<w;x++)if(data[y*w+x]<90)dark++;
+        band=dark>w*.60 ? band+1 : 0;
+        longest=Math.max(band,longest);
+      }
+      console.log('PAINT course action dark band',longest,'of',h);
+      if(longest<h*.02)process.exitCode=2;
+    })().catch(()=>{process.exitCode=1});
+    """
+    for attempt,delay in enumerate((0,1,3,8,15),1):
+        if delay:time.sleep(delay)
+        photo(name)
+        if not frame.is_file():continue
+        rc=sp.run(['node','-e',check,str(frame)],timeout=45).returncode
+        if rc==0:
+            print('QA-NATIVE visible course action',key,'capture',attempt,flush=True)
+            return
+        if rc!=2:raise RuntimeError('course image probe failed')
+        frame.replace(frame.with_name(frame.stem+'-Missed-'+str(attempt)+'.png'))
+        snapshots.discard(name)
+        print('PAINT course action not visible',key,attempt,flush=True)
+    raise RuntimeError('course action not visible after dismissal '+key)
 def pump():
     collect()
     if 'render2' in stamps and 'leaveRequested' not in stamps:
@@ -126,7 +161,8 @@ def pump():
         ack=doc/('ack-'+key)
         if key in stamps and not ack.exists():
             time.sleep(.3)
-            photo('Host-'+key)
+            if key in ('course1','course2'):verify_course_paint(key)
+            else:photo('Host-'+key)
             ack.touch()
     save()
 def judge(flows):
