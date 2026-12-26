@@ -20,6 +20,12 @@ def once(code, old, new):
 
 entry = read('scripts/learner.cjs')
 require('qaFlow' in entry and 'qaSignal' in entry and 'hostProbe' in entry, 'missing offline client')
+# The expiry must be observed while the real simulator scene is in the
+# background. Give simctl time to present Settings on a cold shared host.
+# Only the synthetic entitlement is adjusted, never the app expiry check.
+entry = once(entry, 'vault?20000:8000', 'vault?65000:8000')
+entry = once(entry, "Error('No dismissal')),130000", "Error('No dismissal')),240000")
+Path('scripts/learner.cjs').write_text(entry)
 path = 'ios/Kotoriwa/AppDelegate.swift'
 top, sep, study = read(path).partition('final class StudyController:')
 require(bool(sep), 'no StudyController')
@@ -45,7 +51,7 @@ study = once(study, 'dismiss(animated: true, completion: callback)',
 driver = read('qa/PhoneDimensions.swift')
 driver = once(driver, 'runner.view = web', 'runner.view = web\n        QAOffline.client = web')
 driver = once(driver, 'let limit = cmd == "1-Start" ? 58 : 14',
-              'let limit = cmd == "1-Flow" ? 145 : (cmd == "1-Start" ? 58 : 14)')
+              'let limit = cmd == "1-Flow" ? 900 : (cmd == "1-Start" ? 58 : 14)')
 driver = once(driver, 'flow:document.documentElement.dataset.flow', 'probe:document.documentElement.dataset.hostProbe||"none",flow:document.documentElement.dataset.flow')
 driver += '\n' + read('qa/StudyProbe.swift')
 
@@ -65,6 +71,10 @@ mkdir -p evidence''')
 run = read('qa/iphone.py')
 run = once(run, "devices=listing('devices')", "devices={}  # only a new disposable simulator")
 run = once(run, "if not dtype:continue", "if not dtype or n!='iPhone SE (3rd generation)':continue")
+run = once(run, "    event('installed')", """    event('installed')
+    sim('launch',udid,'com.apple.Preferences',seconds=150)
+    event('system app preloaded on disposable simulator')""")
+run = once(run, "str(app),seconds=200", "str(app),seconds=320")
 run = once(run, "def step(name,timeout,keep=True,capture=None):", '''
 import http.server,threading
 class Course(http.server.BaseHTTPRequestHandler):
@@ -105,11 +115,11 @@ def pump():
     if 'render2' in stamps and 'leaveRequested' not in stamps:
         stamps['leaveRequested']=time.time()
         # Open an installed system app on the disposable simulator. No settings changed.
-        sim('launch',udid,'com.apple.Preferences',seconds=22)
+        sim('launch',udid,'com.apple.Preferences',seconds=120)
         collect()
     if 'leaveRequested' in stamps and 'resumeRequested' not in stamps and time.time()>stamps['deadline2']+1.2:
         stamps['resumeRequested']=time.time()
-        sim('launch',udid,bid,seconds=22)
+        sim('launch',udid,bid,seconds=120)
         collect()
     for key in ['retained','course1','course2','course3']:
         ack=doc/('ack-'+key)
@@ -152,7 +162,7 @@ run = run[:start] + '''def verify():
     if first.get('page')!='A01' or first.get('bridge')!='yes':
         event('isolated bridge unavailable')
         return False
-    flows=step('1-Flow',310,False)
+    flows=step('1-Flow',440,False)
     observed=judge(flows)
     return observed and flows.get('bridge')=='yes' and flows.get('flow')=='passed' and flows.get('page')=='A01'
 ''' + run[stop:]
