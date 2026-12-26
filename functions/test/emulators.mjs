@@ -48,7 +48,7 @@ try {
   {
     let t=Date.parse('2027-04-01T00:00:00+09:00');
     const ids=Array.from({length:101},(_,i)=>i+1);
-    const fail=new Set([1,50,51,101]), completed=[], attempts=[];
+    const fail=new Set([1,50,51,101]), completed=[], attempts=[], retryEvents=new Map();
     const batch=db.batch();
     for(const id of ids)batch.set(db.doc('ippoBindings/fixture-'+String(id).padStart(3,'0')),{
       state:'enabled',learnerId:id,providerStatus:'active',nextAt:Timestamp.fromMillis(t)
@@ -58,7 +58,11 @@ try {
       changes:async()=>({learners:[],cursor:null}),
       setStatus:async(id,ev)=>{
         attempts.push(id);
-        if(fail.delete(id))throw new Failure('LIMIT');
+        if(fail.delete(id)){
+          retryEvents.set(id,[ev.eventId,ev.occurredAt]);
+          throw new Failure(id%2===0?'LIMIT':'UNCERTAIN');
+        }
+        if(retryEvents.has(id))assert.deepEqual([ev.eventId,ev.occurredAt],retryEvents.get(id));
         completed.push(id);
         return {result:'applied',status:ev.status};
       }
@@ -69,6 +73,7 @@ try {
     t+=90000;await s.midnight();
     assert.equal(completed.length,101);assert.equal(new Set(completed).size,101);
     assert.deepEqual(attempts.slice(101),[1,50,51,101]);
+    console.log('CASE B09 101 due, 97 initial, 4 mixed LIMIT/UNCERTAIN retries with stable event IDs and timestamps');
     console.log('JST expiry across three Firestore pages, 101 processed and exactly 4 retried OK.');
   }
   await fn({ action: 'send', data: { email }, ip: '127.0.0.1' });

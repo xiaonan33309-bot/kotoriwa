@@ -190,6 +190,15 @@ test('B07 a reissued create response cannot reactivate an unverified manual hold
   assert.equal(rows.get(link).state,'review');
   assert.equal(c.events.length,0);assert.equal(c.tickets,0);
 });
+test('B07 a stale suspension cannot claim a newer provider hold and reopen it on renewal',async()=>{
+  const {c,rows,start,run}=fixture();await start();
+  c.t+=1000;c.lastAccepted=c.t+1;c.active=false;
+  rows.get(path('2026-12')).revoked=true;
+  await assert.rejects(run(),/REVIEW/);
+  assert.equal(rows.get(link).state,'review');assert.equal(rows.get(link).lastEvent,undefined);
+  c.t+=11000;rows.set(path('2026-12'),order());await run();
+  assert.equal(c.active,false);assert.deepEqual(c.events.map(v=>v.status),['suspended']);
+});
 test('B07 a renewed sharing grant postdates its suspension even on an old payment',async()=>{
   const {c,rows,service,start,run}=fixture();await start();
   c.t+=11000;delete rows.get(user).sharingAt;await run();

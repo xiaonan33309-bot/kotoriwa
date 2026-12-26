@@ -99,13 +99,15 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
       });
       throw e;
     }
-    const mismatch = result && result.status !== pending.status;
+    // A stale acknowledgement says nothing about who currently owns a hold.
+    const mismatch = result && (result.status !== pending.status ||
+      (result.status==='suspended' && result.result==='stale'));
     const observed = now();
     await db.runTransaction(async tx => {
       const row = (await tx.get(link)).data();
       if (row?.syncClaim !== claim) throw new Failure('REVIEW');
       tx.update(link, { providerStatus: result?.status ?? pending.status,
-        ...(result ? { lastEvent: pending.eventId, lastStatusAt:stamp(pending.occurredAt) } : {}),
+        ...(result && !mismatch ? { lastEvent: pending.eventId, lastStatusAt:stamp(pending.occurredAt) } : {}),
         // This is the response observation time, not IPPO's billing timestamp.
         // Do not infer a free month from a backdated occurred_at or a retry.
         ...(result?.status==='suspended' && !mismatch ? {
@@ -135,7 +137,10 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
   async function recoverCreation(doc, candidate, start) {
     const old=doc.data();
     if (!candidate) {
-      await doc.ref.update({lookupSince:stamp(start),needsReview:true}, {lastUpdateTime:doc.updateTime});
+      // An eventually visible row may still carry the original creation time.
+      // Retain this reference's search window without rewinding other tenants.
+      if (!old.needsReview)
+        await doc.ref.update({needsReview:true}, {lastUpdateTime:doc.updateTime});
       return;
     }
     const restored=await db.runTransaction(async tx=>{
@@ -194,7 +199,11 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
             await doc.ref.update({state:'review', nextAt:null}, {lastUpdateTime:doc.updateTime});
             continue;
           }
-          if ((row.providerStatus ?? 'active') === change.status) continue;
+          if ((row.providerStatus ?? 'active') === change.status) {
+            if (change.status==='suspended' && change.lastEvent && row.lastEvent!==change.lastEvent)
+              await doc.ref.update({state:'review',needsReview:true,nextAt:null},{lastUpdateTime:doc.updateTime});
+            continue;
+          }
           // A suspension in the provider console must not be undone by the app.
           const manualHold = change.status !== 'active';
           await doc.ref.update({state:manualHold?'review':'enabled', providerStatus:change.status,

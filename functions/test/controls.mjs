@@ -72,7 +72,7 @@ async function lostCreation(kind,index){
   async setCourses(){calls.courses++;return []},
   async changes(since,cursor){
    calls.changes++;
-   if(remote.at<since)return {learners:[],cursor:null};
+   if(remote.at<since || (kind==='late-listing' && now<T))return {learners:[],cursor:null};
    const row={...remote};
    if(kind==='wrong-external')row.externalId='unrelated';
    if(kind==='ambiguous'){
@@ -95,8 +95,8 @@ async function lostCreation(kind,index){
  assert.equal(remote.status,'active');
  assert.deepEqual(calls,{create:1,tickets:0,remove:0,courses:0,changes:0});
  const work=kind==='wrong-tenant'?makeService(db,{...provider,tenant:'other-'+randomUUID()},()=>now):owner;
- const expire=kind==='expired-claim',manual=kind==='manual-hold';
- const success=expire||kind==='refund-month-end'||kind==='refund-midnight';
+ const expire=kind==='expired-claim',manual=kind==='manual-hold'||kind==='other-event';
+ const success=expire||kind==='refund-month-end'||kind==='refund-midnight'||kind==='late-listing';
  if(expire){
   // Simulate process loss before the retry flag was persisted. The original
   // claim time and the provider's accepted external ID remain unchanged.
@@ -108,6 +108,10 @@ async function lostCreation(kind,index){
  }
  now=T-20*60000;
  if(manual)remote={...remote,status:'suspended',at:now};
+ if(kind==='other-event'){
+  await link.update({state:'enabled',learnerId:id,providerStatus:'suspended',lastEvent:'ours',nextAt:null});
+  remote.lastEvent='manual';
+ }
  if(!expire&&!manual){
   await month.update({state:'refunded',revoked:true});
   await owner.changed(uid,now);
@@ -125,6 +129,11 @@ async function lostCreation(kind,index){
  now=T;
  await work.midnight();
  const first=await readLink();
+ if(kind==='other-event'){
+  assert.equal(first.state,'review');
+  await db.doc('memberships/'+uid+'/months/2027-01').set({...record('new-'+index),period:'2027-01',paidAt:convert(now)});
+  await owner.changed(uid,now);
+ }
  const expected=success?[{id,status:'suspended',at:kind==='refund-month-end'?T-60000:T}]:[];
  assert.deepEqual(events,expected);
  assert.ok(calls.changes>0);
@@ -220,7 +229,7 @@ try{
   assert.ok(!(await service.profile(a.who)).order);
   console.log('CASE W02-15 January expired, zero renewals or new payments at simulated February midnight');
   const losses=['refund-month-end','refund-midnight','expired-claim','wrong-external',
-   'wrong-tenant','ambiguous','claimed','manual-hold'];
+   'wrong-tenant','ambiguous','claimed','manual-hold','late-listing','other-event'];
   for(const [i,kind] of losses.entries())await lostCreation(kind,i);
  }
 } catch(e) {

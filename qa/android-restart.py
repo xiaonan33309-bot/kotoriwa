@@ -1,7 +1,28 @@
 # Executed only after the disposable emulator has been prepared.
-from phone import adb, sh, pkg, wait_for_display, screenshot, rotate
+from phone import adb, sh, pkg, wait_for_display, screenshot, rotate, out
 import re
 import time
+
+def capture_stage(pid,n,i,page):
+    assert page==('H01','A01','H01','D01','A01','A01')[i]
+    label=n+'-X'+str(i)+'-'+page
+    screenshot(label)
+    # screenshot() returns after write_bytes. Require the PNG's final chunk
+    # before releasing the pending profile, opening logout or confirming it.
+    with (out/(label+'.png')).open('rb') as png:
+        png.seek(-12,2)
+        assert png.read()==bytes.fromhex('0000000049454e44ae426082')
+    assert sh('pidof',pkg)==pid
+    sh('input','keyevent','KEYCODE_F'+str(i+1))
+    ack='KW-PASS-'+str(80+i)+'-'+page
+    for _ in range(32):
+        events=adb('logcat','--pid='+pid,'-d','-s','KWProbe:I')
+        if 'KW-FAIL-' in events:break
+        if ack in events:
+            assert events.count(ack)==1
+            return
+        time.sleep(.25)
+    raise RuntimeError('Screenshot acknowledgement failed at '+label)
 
 def start():
     sh('am','force-stop',pkg)
@@ -47,9 +68,8 @@ for n,w,h in [('S',320,568),('L',440,956)]:
                         assert all(events.count(key)==1 for key in marks)
                         assert [events.index(key) for key in marks]==sorted(events.index(key) for key in marks)
                         print('QA-NATIVE U01-02',n,'U11 tapped, ACTION_SENDTO fixed recipient and subject, body and extras absent, offline draft cancelled, U11 to U01 to H01 PASS',flush=True)
+                    capture_stage(pid,n,i,m[1])
                     print('NATIVE real restart',n,i,m[1],flush=True)
-                    time.sleep(.5)
-                    screenshot(n+'-X'+str(i)+'-'+m[1])
                     reached=True
                     break
                 time.sleep(.55)
@@ -57,4 +77,5 @@ for n,w,h in [('S',320,568),('L',440,956)]:
                 if i!=0:screenshot(n+'-T'+str(i))
                 raise RuntimeError('Timeout at '+n+str(i)+' '+str(re.findall(r'KW-[A-Za-z0-9-]+',events)[-7:]))
         time.sleep(2)
+    print('QA-NATIVE restart',n,'6 PNGs saved before stage release, 6 post-save checks PASS',flush=True)
     print('NATIVE session persistence and logout '+n+' 6 OK.',flush=True)

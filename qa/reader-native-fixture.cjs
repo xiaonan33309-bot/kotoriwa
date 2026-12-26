@@ -3,6 +3,21 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 assert.equal(fs.realpathSync('.'),fs.realpathSync(path.join(process.env.RUNNER_TEMP,'bridge-test')));
 assert.equal(process.env.KOTORIWA_PROJECT,'demo-kotoriwa');
 require('./restart-mail.cjs');
+// Only in the disposable restart APK. F1..F6 carry the screenshot stage
+// back to this Activity without launching another Activity or resuming it.
+const java='android/app/src/main/java/app/kotoriwa/preview/MainActivity.java';
+const source=fs.readFileSync(java,'utf8'),anchor='private WebView client;';
+assert.equal(source.split(anchor).length,2);
+assert.ok(!source.includes('boolean dispatchKeyEvent('));
+fs.writeFileSync(java,source.replace(anchor,()=>anchor+`
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        int stage = event.getKeyCode() - android.view.KeyEvent.KEYCODE_F1;
+        if (stage < 0 || stage > 5) return super.dispatchKeyEvent(event);
+        if (event.getAction() == android.view.KeyEvent.ACTION_UP && client != null)
+            client.evaluateJavascript("window.qaRestartSaved?.(" + stage + ")", null);
+        return true;
+    }
+`));
 function exercise(){
  const pause=ms=>new Promise(ok=>setTimeout(ok,ms));
  const sel=s=>document.querySelector(s);
@@ -27,6 +42,23 @@ function exercise(){
   if(!ok||!at(page))fail(i);
   console.log('KW-PASS-'+i+'-'+page);
  };
+ // Stop in the asserted state until the driver has written this PNG. The
+ // post-save marker is sent only if the same state still holds. Never
+ // progress on timeout or on an acknowledgement for another stage.
+ const capture=async(i,page,valid)=>{
+  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+  await new Promise((done,reject)=>{
+   const timeout=setTimeout(()=>reject(Error('capture acknowledgement missing')),90000);
+   window.qaRestartSaved=stage=>{
+    if(stage!==i)return;
+    delete window.qaRestartSaved;
+    clearTimeout(timeout);
+    done();
+   };
+   pass(i,page,valid());
+  });
+  pass(80+i,page,valid());
+ };
  const check=async cb=>{for(let i=0;i<100;i++){if(cb())return;await pause(120)}fail(97)};
  async function run(){
   await check(()=>document.documentElement.dataset.checked==='yes');
@@ -48,23 +80,22 @@ function exercise(){
    await go('home');await check(()=>at('H01'));
    pass(74,'H01',calls===1);
    localStorage.setItem('simulationStage','recover');
-   pass(0,'H01',calls===1);
+   await capture(0,'H01',()=>calls===1);
   }else if(phase==='recover'){
    await check(()=>!!release);
    for(let i=0;i<100;i++)window.kotoriwaResume();
-   pass(1,'A01',!!sel('[aria-busy=true] .hello5 [role=status]')&&calls===1);
-   await pause(6800);release();await check(()=>at('H01'));
+   await capture(1,'A01',()=>!!sel('[aria-busy=true] .hello5 [role=status]')&&calls===1);
+   release();await check(()=>at('H01'));
    for(let i=0;i<100;i++)window.kotoriwaResume();
-   pass(2,'H01',calls===1&&!sel('[role=status]'));
-   await pause(5200);
+   await capture(2,'H01',()=>calls===1&&!sel('[role=status]'));
    await go('U01');await go('D01');
-   pass(3,'D01',!!sel('[role=dialog]'));
-   await pause(5200);await go('logout');await check(()=>at('A01'));
+   await capture(3,'D01',()=>!!sel('[role=dialog]')&&calls===1);
+   await go('logout');await check(()=>at('A01'));
    localStorage.setItem('simulationStage','logout');
-   pass(4,'A01',calls===1);
+   await capture(4,'A01',()=>calls===1);
   }else{
    await pause(1200);
-   localStorage.removeItem('simulationStage');pass(5,'A01',!calls&&!sel('[aria-busy=true]'));
+   localStorage.removeItem('simulationStage');await capture(5,'A01',()=>!calls&&!sel('[aria-busy=true]'));
   }
  }
  run().catch(()=>console.log('KW-FAIL-99-ERR'));
