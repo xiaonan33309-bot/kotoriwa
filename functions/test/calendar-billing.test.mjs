@@ -147,6 +147,20 @@ test('B05 B06 pause after refund, skip an unpaid month, then resume the same lea
   assert.deepEqual([...c.allocated],['2026-12','2027-02']);
   assert.equal(c.created,1);assert.equal(c.removed,0);assert.ok(c.active);
 });
+test('B05 January 15 verified repurchase reuses the suspended ID even after a second pause',async()=>{
+  const {c,rows,start,run}=fixture();await start();
+  rows.get(path('2026-12')).revoked=true;await run();
+  c.t=Date.parse('2027-01-15T12:00:00+09:00');
+  const january=path('2027-01');
+  rows.set(january,{...order('2027-01'),paidAt:stamp(c.t),paymentVerified:false});
+  await run();assert.equal(c.active,false);assert.deepEqual([...c.allocated],['2026-12']);
+  rows.get(january).paymentVerified=true;await run();
+  c.t+=1000;rows.get(january).revoked=true;await run();
+  c.t+=1000;rows.set(january,{...order('2027-01'),orderId:'second',paidAt:stamp(c.t)});await run();
+  assert.deepEqual(c.events.map(v=>v.status),['suspended','active','suspended','active']);
+  assert.equal(c.created,1);assert.equal(c.removed,0);assert.equal(rows.get(link).learnerId,85);
+  assert.deepEqual([...c.allocated],['2026-12','2027-01']);
+});
 test('B07 future and malformed consents cannot reopen access',async()=>{
   const {c,rows,start,service,run}=fixture();await start();
   for(const bad of [stamp(c.t+86400000),true,'invalid']){

@@ -49,30 +49,50 @@ try {
     let t=Date.parse('2027-04-01T00:00:00+09:00');
     const ids=Array.from({length:101},(_,i)=>i+1);
     const fail=new Set([1,50,51,101]), completed=[], attempts=[], retryEvents=new Map();
-    const batch=db.batch();
+    const batch=db.batch(), received=new Map(), boundary=t;
     for(const id of ids)batch.set(db.doc('ippoBindings/fixture-'+String(id).padStart(3,'0')),{
-      state:'enabled',learnerId:id,providerStatus:'active',nextAt:Timestamp.fromMillis(t)
+      state:'enabled',learnerId:id,providerStatus:'active',nextAt:Timestamp.fromMillis(t),entitledUntil:Timestamp.fromMillis(t)
     });
+    const renewed='april-renewed', inactive='april-inactive', address='control@example.invalid';
+    batch.set(db.doc('ippoBindings/'+inactive),{state:'enabled',learnerId:102,providerStatus:'suspended',nextAt:null});
+    batch.set(db.doc('ippoBindings/'+renewed),{state:'enabled',learnerId:103,email:address,providerStatus:'active',
+      nextAt:Timestamp.fromMillis(t),entitledUntil:Timestamp.fromMillis(t)});
+    batch.set(db.doc('profiles/'+renewed),{email:address,sharingAt:Timestamp.fromMillis(t-5000)});
+    batch.set(db.doc('memberships/'+renewed+'/months/2027-04'),{period:'2027-04',state:'paid',amountJPY:1000,
+      currency:'JPY',store:'square',mode:'sandbox',paymentVerified:true,paidAt:Timestamp.fromMillis(t-1000),orderId:randomUUID()});
     await batch.commit();
     const s=makeService(db,{
       changes:async()=>({learners:[],cursor:null}),
       setStatus:async(id,ev)=>{
         attempts.push(id);
+        assert.ok(ids.includes(id));assert.equal(ev.status,'suspended');
         if(fail.delete(id)){
           retryEvents.set(id,[ev.eventId,ev.occurredAt]);
+          // One accepted event loses its response; the others have not been accepted.
+          if(id===51)received.set(id,{at:t+250,event:ev.eventId});
           throw new Failure(id%2===0?'LIMIT':'UNCERTAIN');
         }
         if(retryEvents.has(id))assert.deepEqual([ev.eventId,ev.occurredAt],retryEvents.get(id));
+        const first=received.get(id);
+        if(first)assert.equal(first.event,ev.eventId);
+        else received.set(id,{at:t+id,event:ev.eventId});
         completed.push(id);
-        return {result:'applied',status:ev.status};
+        return {result:first?'duplicate':'applied',status:ev.status};
       }
     },()=>t);
     await assert.rejects(s.midnight(),/SYNCING/);
     assert.equal(attempts.length,101);
     assert.equal(new Set(completed).size,97);
+    assert.equal(received.size,98);
     t+=90000;await s.midnight();
     assert.equal(completed.length,101);assert.equal(new Set(completed).size,101);
     assert.deepEqual(attempts.slice(101),[1,50,51,101]);
+    assert.equal(received.size,101);assert.equal(received.get(51).at,boundary+250);
+    assert.ok([...received.values()].every(v=>v.at>=boundary && month(v.at)==='2027-04'));
+    const [a,b]=await db.getAll(db.doc('ippoBindings/'+inactive),db.doc('ippoBindings/'+renewed));
+    assert.equal(a.data().providerStatus,'suspended');assert.equal(b.data().providerStatus,'active');
+    assert.equal(month(b.data().nextAt.toMillis()),'2027-05');
+    console.log('CASE B09 simulated April receipts 98 then 101, one accepted duplicate, active renewal unchanged, inactive excluded');
     console.log('CASE B09 101 due, 97 initial, 4 mixed LIMIT/UNCERTAIN retries with stable event IDs and timestamps');
     console.log('JST expiry across three Firestore pages, 101 processed and exactly 4 retried OK.');
   }
