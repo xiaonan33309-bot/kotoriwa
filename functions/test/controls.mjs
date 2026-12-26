@@ -121,6 +121,11 @@ async function lostCreation(kind,index){
  now=T-60000;
  if(kind!=='refund-midnight'){
   await work.monthEnd();
+  if(kind==='late-listing'){
+   const missing=await readLink();
+   assert.equal(missing.lookupSince.toMillis(),lost.claimedAt.toMillis());
+   assert.ok(!missing.learnerId && missing.needsReview);
+  }
   assert.deepEqual(events,kind==='refund-month-end'?[{id,status:'suspended',at:now}]:[]);
   if(kind==='refund-month-end'){
    assert.equal((await readLink()).learnerId,id);assert.ok(calls.changes>0);
