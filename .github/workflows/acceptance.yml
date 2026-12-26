@@ -6,7 +6,7 @@ on:
         description: 'Which checks to run'
         type: choice
         default: all
-        options: [all, services, web, devices, study, recovery, restart]
+        options: [all, services, web, devices, study, study-ios, recovery, restart]
 permissions:
   contents: read
 env:
@@ -156,6 +156,8 @@ jobs:
           }
           selected = [{'suite': s, 'area': a} for s, areas in suites.items()
                       if os.environ['SUITE'] in ('all', s) for a in areas]
+          if os.environ['SUITE'] == 'study-ios':
+              selected = [{'suite': 'study', 'area': 'iphone-small'}]
           assert selected
           with open(os.environ['GITHUB_OUTPUT'],'a') as output:
               print('tests='+json.dumps({'include':selected}),file=output)
@@ -169,7 +171,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.tests) }}
-    runs-on: ${{ matrix.area == 'android' && 'ubuntu-24.04' || 'macos-15-intel' }}
+    runs-on: ${{ matrix.area == 'android' && 'ubuntu-24.04' || inputs.scope == 'study-ios' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 36
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
