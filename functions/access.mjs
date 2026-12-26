@@ -1,5 +1,5 @@
 import { Failure, mailbox, cleanName, mailLanguage } from './ippo.mjs';
-import { lifecycle, sameProvider } from './lifecycle.mjs';
+import { consentInForce, lifecycle, sameProvider } from './lifecycle.mjs';
 import { Timestamp } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 
@@ -139,14 +139,13 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     const start = millis(p.seat.start), end = millis(p.seat.end);
     return matches(p) && start <= at && at < end && end - start <= 30 * day ? {start,end} : null;
   }
-  const { sync, midnight, removePending } = lifecycle(db, provider, now, docs, access, month, bounds, removeIdentity);
+  const { sync, midnight, monthEnd, removePending } = lifecycle(db, provider, now, docs, access, month, bounds, removeIdentity);
   const allowed = (p, r, who) => {
     if (
       !p ||
       p.blocked === true ||
       p.closure ||
-      !p.sharingAt ||
-      !(millis(p.sharingAt) <= now()) ||
+      !consentInForce(p, now()) ||
       !matches(p,who) || !access(p, r, now()) ||
       (who && p.email !== who.email)
     )
@@ -177,7 +176,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         const window=access(account,null,now());
         if (!window) throw new Failure('DENIED');
         return { profile:{name:account.name,nick:account.nick,email}, authTime:who.authTime,
-          consented:!!account.sharingAt, dataConsent:account.dataConsent===true,
+          consented:consentInForce(account,now()), dataConsent:account.dataConsent===true,
           accessState:'active', assignedWindow:window };
       }
       if (!old && data.register !== true) throw new Failure('REGISTER');
@@ -222,7 +221,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         accessState: order ? 'active' : upcoming ? 'future' :
           b.data()?.state==='review' ? 'review' :
           (b.data()?.revoked || b.data()?.state === 'refunded') ? 'revoked' : 'inactive',
-        consented: !!record.sharingAt,
+        consented: consentInForce(record,at),
         dataConsent: record.dataConsent === true,
         authTime: who.authTime,
       };
@@ -235,7 +234,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     const plan = await db.runTransaction(async (tx) => {
       const [a, b, c] = await tx.getAll(profile, paid, link);
       const stored = a.data();
-      const consent = stored && who && acceptSharing === true && !stored.sharingAt;
+      const consent = stored && who && acceptSharing === true && !consentInForce(stored,now());
       const p = allowed(
         consent ? { ...stored, sharingAt: Timestamp.fromMillis(now()) } : stored,
         b.data(),
@@ -316,10 +315,11 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     return (await binding(uid)).id;
   }
   async function changed(uid, eventTime) {
-    const { paid, link } = docs(uid);
+    const { link } = docs(uid);
     const b = (await link.get()).data();
     if (b?.learnerId) return sync(uid,eventTime);
-    if (receipt((await paid.get()).data(),now())) await provision(uid);
+    // Creating a learner is billable even without a login. A receipt alone
+    // never provisions an ID. The learner must request the authorized handoff.
   }
   async function close(who, removeAuth) {
     const { profile, link } = docs(who.uid);
@@ -414,7 +414,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     // A bounded seat can be renewed by signing in after an idle suspension.
     // Only recover automatic holds. Provider-side manual holds stay in review.
     if (recover && !allowRevocation && user?.seat && who.assigned && row?.state==='enabled' && row.learnerId &&
-        row.providerStatus==='suspended' && !row.pending && user?.sharingAt &&
+        row.providerStatus==='suspended' && !row.pending && consentInForce(user,now()) &&
         !user.blocked && !user.closure && matches(user,who) && user.email===who.email &&
         paid.id===month(now()) && access(user,r.data(),now())){
       await sync(who.uid);
@@ -512,5 +512,5 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       throw new Failure('CONSENT');
     return {results:report};
   }
-  return { profile, provision, enter, close, catalog, dataConsent, results, changed, midnight };
+  return { profile, provision, enter, close, catalog, dataConsent, results, changed, midnight, monthEnd };
 }

@@ -5,49 +5,49 @@
   "updated": "Last updated",
   "contact": "Contact us",
   "web": "Open in browser",
-  "intro": "MBTIX Co., Ltd. operates Kotoriwa (ことりわ), a Japanese learning app for iOS and Android. This policy covers registration, membership and the connection to IPPO. This policy also covers the member website used for registration and account management.",
+  "intro": "MBTIX Co., Ltd. operates Kotoriwa (ことりわ), a Japanese learning app for iOS and Android, and the member website. This policy covers both. You sign in to the app to study and use the member website to register and manage orders.",
   "sections": [
     [
       "Account and sign-in",
-      "We use your email address, given name, display name, user ID, registration and sign-in times, and consent records to verify your identity and manage your account. We use your language for sign-in emails. Your device stores your language preference. The app protects a renewal credential and expiry time on this device for up to 30 days and clears them on sign-out. The member site holds a temporary sign-in credential in the current tab."
+      "We use your email address, given name, display name, user ID, registration and sign-in times, and consent records to verify your identity and manage your account. Your device saves your language preference, which we use for sign-in emails. The app securely stores a session renewal credential and its expiry time on your device for up to 30 days and clears them when you sign out. The member website keeps a temporary sign-in credential in the current tab."
     ],
     [
       "Membership and payments",
-      "For paid plans we use the order ID, month, amount, currency, payment time, verification and cancellation status to check access and handle enquiries. Kotoriwa does not collect your card number or security code."
+      "When checkout is available on the member website, Square processes payment information. Kotoriwa does not receive your card number or security code. To verify access and answer questions, we use the order ID, membership period, amount, currency, payment time and the status of verification, cancellations and refunds."
     ],
     [
       "Connecting to IPPO",
-      "After checking your active membership and consent, we share your email address, given name and display name with GLOBAL ASTRA, Inc., the operator of IPPO, to create your learning account. We store the link status and learner ID and use that ID to request a temporary sign-in ticket. Without consent, you cannot start learning through IPPO. We also send a randomly assigned linking ID and the registration email language, and synchronize suspensions and reactivations."
+      "Registration alone does not create an IPPO learning account. Once we confirm your membership is active and you agree to link your account, we send your email address, given name, display name, a random linking ID and email language to GLOBAL ASTRA, Inc., the operator of IPPO, to create your learning account. We record the link status and learner ID and use that ID to request a temporary sign-in ticket. We also sync suspensions and reactivations. This consent is required to study on IPPO."
     ],
     [
       "Learning activity",
-      "Your device connects directly to IPPO. IPPO handles access logs, cookies, answers, scores, study time, progress and input to features you use. Rankings may show your display name and pass rate. If you link an organization, its administrator may receive your estimated Japanese level, total study time and consecutive study days as described on IPPO’s consent screen. Check the recipient and data before agreeing. With your permission, IPPO shares your total study time, target level and JLPT pass estimates (overall and by section) with MBTIX株式会社 solely to show them to you in this app. Withdraw at any time without losing access to learning."
+      "Your device connects directly to IPPO. IPPO processes access logs, cookies, answers, scores, study time, progress and information you enter. Uploading a profile picture is optional. Rankings may show your display name and pass rate. If you link an organization, its administrator may see your estimated Japanese level, total study time and consecutive study days. Check the recipients and data on IPPO’s consent screen. With your separate permission, IPPO shares your total study time, target level and estimated JLPT pass rates, overall and by section, with us solely to display them to you in the app. You can withdraw that permission at any time and keep studying."
     ],
     [
-      "Service providers and security",
-      "We use Google Firebase and Google Cloud for authentication, storage and server processing. Firebase Authentication processes data in the United States. We encrypt traffic and block direct database access from the app. To prevent abuse we process IP addresses, access times, hashes derived from IP and email addresses, and attempt counts. GitHub Pages logs visitors’ IP addresses to protect these public pages."
+      "External services on IPPO pages",
+      "After you sign in, IPPO may use Google Analytics to analyze usage (cookies, IP address, pages visited, device and browser information) and MIERUCA (ミエルカ) to improve the dashboard. The initial consent page may use Mailchimp to connect to the email system, sharing pages visited and browser information. When you view pages in a language other than Japanese, GTranslate or Google Translate may receive the text to translate, your IP address and browser information. Google Fonts and BootstrapCDN may receive your IP address and browser information when loading page resources. The IPPO sign-in page shown after sign-out or suspension may include tags that measure ad performance."
     ],
     [
-      "Use and retention",
-      "We use correspondence to respond to support requests. We do not sell personal data or use it for targeted advertising. Apart from the processing and sharing described here, we disclose data with consent or as permitted by law. We keep account and link data while needed to manage your account. We retain transaction, support and security records as necessary for legal obligations, refunds, disputes and abuse prevention. We delete or anonymize data when no longer needed. Membership expiry or uninstalling the app does not delete your account."
+      "Security, use and retention",
+      "We use Google Firebase and Google Cloud for authentication, storage and server processing. Firebase Authentication processes authentication data in the United States. We encrypt data in transit and block direct database access from the app. To prevent abuse, we use IP addresses, access times, hashes of IP and email addresses, and attempt counts. GitHub Pages logs visitors’ IP addresses for security. We use correspondence to respond to support requests. MBTIX does not sell personal data or use it for targeted advertising. Apart from the sharing described here, we disclose data only with consent or as permitted by law. We keep account and link data as needed to manage your account. We retain transaction, support and security records as needed for legal obligations, refunds, disputes and abuse prevention. We delete or anonymize data when no longer needed."
     ],
     [
       "Your rights and choices",
-      "In Account and privacy, you can withdraw learning data consent or delete your account. Deletion also requests removal of the linked IPPO learner account. Deleted learning records cannot be recovered. A separate personal IPPO subscription keeps its own account. For access, corrections or restrictions, contact us below using your registered email. We verify your identity and handle requests under applicable law."
+      "Go to Account and privacy to withdraw consent to share learning data or request account deletion. When membership expires, study access pauses and your records remain. Uninstalling the app does not delete your account. When you delete your account, we also request deletion of the linked IPPO learning account. Deleted learning records cannot be recovered or transferred to a new account. If you have a separate personal IPPO account, you keep it. To access, correct or restrict the use of your data, contact us from your registered email address. We verify your identity and handle requests under applicable law."
     ]
   ],
   "help": [
     [
       "I can’t sign in",
-      "Check your registered email address and spam folder. Copy the sign-in link from the latest email and paste it into the app’s verification screen."
+      "Use the member website to register and manage orders. Sign in to the app with your registered email address. If you don’t receive an email, check the address and your spam folder. Copy the sign-in link from the latest email and paste it into the app’s verification screen."
     ],
     [
       "I can’t open IPPO",
-      "Sign in with your registered email and check access again on the learning screen. Connecting to IPPO requires your consent. If the issue continues, tell us when it happened and what the screen said."
+      "Select “Check access again” in the app. Linking to IPPO requires your consent. Sharing learning statistics is optional. If your membership expires, study access pauses and your records remain. If the problem persists, tell us when it happened and what the screen said."
     ],
     [
       "Delete my account or withdraw consent",
-      "In Account and privacy, you can withdraw learning data consent or delete your account. Deletion also requests removal of the linked IPPO learner account. Deleted learning records cannot be recovered. A separate personal IPPO subscription keeps its own account. If you cannot sign in, email us from your registered address and specify what to delete or withdraw. After verification, we keep only records needed for legal obligations, refunds and abuse prevention."
+      "In Account and privacy, you can withdraw consent to share learning data or request account deletion. If you delete your account, we also ask IPPO to delete the linked learning account. Deleted learning records cannot be recovered or transferred to a new account. If you have a separate personal IPPO account, you keep it. If you cannot sign in, email us from your registered address and specify your request. After verification, we retain only the records needed for legal obligations, refunds and abuse prevention, for as long as necessary."
     ]
   ],
   "warning": "Never send sign-in links, verification codes, passwords or payment card details."

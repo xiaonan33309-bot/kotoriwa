@@ -6,6 +6,11 @@ const stamp = t => Timestamp.fromMillis(t);
 const day = 86400000;
 const deferred = e => e instanceof Failure && ['UNCERTAIN','LIMIT','CONFIG'].includes(e.message);
 
+// Match the grant checks used at entry. A malformed or future consent is not a grant.
+export function consentInForce(profile, at) {
+  return profile?.sharingAt instanceof Timestamp && profile.sharingAt.toMillis() <= at;
+}
+
 // IDs are only meaningful within one IPPO tenant. Legacy records without
 // site metadata require an explicit migration mapping. Never infer their
 // ownership from the current API destination.
@@ -47,7 +52,7 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
       if (!sameProvider(provider,row,user)) throw new Failure('REVIEW');
       const t = now();
       if (month(t) !== paid.id) throw new Failure('SYNCING');
-      const current = user?.sharingAt && !user.blocked && !user.closure &&
+      const current = consentInForce(user,t) && !user.blocked && !user.closure &&
         user.email === row.email && access(user, order, t);
       const status = current ? 'active' : 'suspended';
       const next = current ? stamp(current.end) : null;
@@ -62,16 +67,19 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
       }
       const change = current ? (user.seat ? current.start : Math.max(bounds(t)[0], order.paidAt.toMillis())) :
         (row.entitledUntil?.toMillis() <= t ? row.entitledUntil.toMillis() : changedAt);
-      // If a timed-out activation lost its entitlement, reconcile to a
-      // suspension without replaying the stale grant first.
-      const override = row.pending?.status === 'active' && status === 'suspended';
+      // A timed-out request may already have reached IPPO. Supersede an obsolete
+      // suspension on renewal just as we supersede an obsolete grant on refund.
+      // Repeating an unchanged operation still uses its original event and time.
+      const override = row.pending && row.pending.status !== status;
+      if (override && row.pending.occurredAt >= t) throw new Failure('SYNCING');
       const pending = override ? {status,eventId:randomUUID(),occurredAt:Math.min(t,Math.max(change,row.pending.occurredAt+1)),
-        changeStatus:true,coursesChanged:false,visible:null} : row.pending ?? { status, eventId: randomUUID(), occurredAt: Math.min(t, change),
+        changeStatus:true,coursesChanged,visible} : row.pending ?? { status, eventId: randomUUID(), occurredAt: Math.min(t, change),
         changeStatus: (row.providerStatus ?? 'active') !== status, coursesChanged, visible };
       const claim = randomUUID();
       tx.update(link, { ...(provider.origin ? {providerOrigin:provider.origin} : {}), pending, syncClaim: claim, claimUntil: stamp(t+35000), nextAt: stamp(t+36000) });
       return { pending, claim, assigned:!!user?.seat, email:row.email, id: row.learnerId, stale: pending.status !== status ||
-        (pending.coursesChanged && JSON.stringify(pending.visible) !== JSON.stringify(visible)), next };
+        (pending.coursesChanged && JSON.stringify(pending.visible) !== JSON.stringify(visible)), next,
+        priorEnd:row.entitledUntil?.toMillis() };
     });
     if (!work) return;
     const { pending, id, claim, next } = work;
@@ -90,11 +98,20 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
       throw e;
     }
     const mismatch = result && result.status !== pending.status;
+    const observed = now();
     await db.runTransaction(async tx => {
       const row = (await tx.get(link)).data();
       if (row?.syncClaim !== claim) throw new Failure('REVIEW');
       tx.update(link, { providerStatus: result?.status ?? pending.status,
         ...(result ? { lastEvent: pending.eventId } : {}),
+        // This is the response observation time, not IPPO's billing timestamp.
+        // Do not infer a free month from a backdated occurred_at or a retry.
+        ...(result?.status==='suspended' && !mismatch ? {
+          suspensionObservedAt:stamp(observed),
+          ...(month(observed)!==month(pending.occurredAt) ||
+             (work.priorEnd && observed>=work.priorEnd && month(observed)!==month(work.priorEnd-1))
+            ? {billingCheckMonth:month(observed)} : {}),
+        } : {}),
         ...(visible ? { scope: pending.visible, visible: pending.visible ? visible : null } : {}),
         pending:null, claimUntil:null, syncClaim:null, entitledUntil:next,
         state: mismatch ? 'review' : 'enabled',
@@ -104,10 +121,10 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
     if (work.stale) return sync(uid);
     // A refund or renewal may have arrived while IPPO was processing the request.
     const latest = docs(uid);
-    const owner=work.assigned ? (await latest.profile.get()).data() : null;
-    const purchase=work.assigned
-      ? owner?.seat && owner.sharingAt && !owner.blocked && !owner.closure && owner.email===work.email && access(owner,null,now())
-      : access(null,(await latest.paid.get()).data(),now());
+    const value = work.assigned ? null : (await latest.paid.get()).data();
+    const owner=work.assigned || access(null,value,now()) ? (await latest.profile.get()).data() : null;
+    const purchase=consentInForce(owner,now()) && !owner.blocked && !owner.closure &&
+      owner.email===work.email && access(owner,value,now());
     if (!!purchase !== (pending.status === 'active') || latest.paid.id !== paid.id) return sync(uid);
   }
 
@@ -141,17 +158,7 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
     } while (cursor);
     await marker.set({checkedAt:stamp(start)});
   }
-  async function midnight() {
-    const start = now();
-    // Bootstrap pre-v2 bindings once. Subsequent days only touch due accounts and changes.
-    const marker = db.doc('ippoJobs/bootstrap'+(provider.tenant?':'+provider.tenant:''));
-    if (!(await marker.get()).exists) {
-      for (const entry of (await links().where('state','==','enabled').get()).docs) {
-        if (sameProvider(provider,entry.data()) && !Object.hasOwn(entry.data(),'nextAt'))
-          await entry.ref.update({nextAt:stamp(start)}, {lastUpdateTime:entry.updateTime});
-      }
-      await marker.set({at:stamp(start)});
-    }
+  async function drainDue(start) {
     let errors = 0;
     let after;
     for (;;) {
@@ -180,6 +187,27 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
       after=due.docs.at(-1);
       if (due.docs.length < 50) break;
     }
+    return errors;
+  }
+  // A last-day pass only retries work that is ALREADY due. Never turn a
+  // precautionary sweep into a shorter membership or an assumed billing waiver.
+  async function monthEnd() {
+    const start = now();
+    if (month(start) === month(start+3600000)) return;
+    if (await drainDue(start)) throw new Failure('SYNCING');
+  }
+  async function midnight() {
+    const start = now();
+    // Bootstrap pre-v2 bindings once. Subsequent days only touch due accounts and changes.
+    const marker = db.doc('ippoJobs/bootstrap'+(provider.tenant?':'+provider.tenant:''));
+    if (!(await marker.get()).exists) {
+      for (const entry of (await links().where('state','==','enabled').get()).docs) {
+        if (sameProvider(provider,entry.data()) && !Object.hasOwn(entry.data(),'nextAt'))
+          await entry.ref.update({nextAt:stamp(start)}, {lastUpdateTime:entry.updateTime});
+      }
+      await marker.set({at:stamp(start)});
+    }
+    let errors = await drainDue(start);
     for (const doc of (await closures().where('providerPending','==',true).get()).docs) {
       const r=doc.data();
       if (!sameProvider(provider,r)) continue;
@@ -208,5 +236,5 @@ export function lifecycle(db, provider, now, docs, access, month, bounds, remove
     await reconcile(start);
     if (errors) throw new Failure('SYNCING');
   }
-  return { sync, midnight, removePending };
+  return { sync, midnight, monthEnd, removePending };
 }

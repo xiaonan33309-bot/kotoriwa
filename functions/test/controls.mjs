@@ -92,7 +92,7 @@ try{
   assert.equal(readSA(job),'scheduled@example.invalid');
   assert.equal(readSA(kotoriwa.__endpoint),'gateway@example.invalid');
   assert.ok(job.scheduleTrigger&&!job.httpsTrigger);
-  for(const key of ['midnight','removePending','deleteUsers','midnightIppo'])await assert.rejects(call(key),/ACTION/);
+  for(const key of ['midnight','removePending','deleteUsers','midnightIppo','monthEnd'])await assert.rejects(call(key),/ACTION/);
   assert.deepEqual(deleted,[]);
   const person=await member('archived');
   await db.doc('profiles/'+person.who.uid).update({blocked:true,closure:'lock'});
@@ -100,7 +100,8 @@ try{
   const schedule=job.scheduleTrigger;
   const clock=CronExpressionParser.parse(schedule.schedule,{tz:schedule.timeZone,currentDate:new Date(time)});
   const first=clock.next().getTime(),second=clock.next().getTime();
-  assert.equal(first,next);assert.equal(second,first+86400000);
+  assert.equal(first,next);assert.equal(second,first+23*3600000);
+  assert.equal(clock.next().getTime(),first+86400000);
   assert.ok((await service.profile(a.who)).order);
   let starts=0;
   for(let t=time;t<=next+60000;t+=60000){
@@ -111,7 +112,7 @@ try{
   assert.deepEqual(deleted,[person.who.uid]);
   assert.equal((await read(db.doc('closureRequests/'+person.who.uid))).authPending,false);
   console.log('CASE OP-13 source schedule simulated 23:59 to 00:01 JST, exactly 1 run at 00:00');
-  console.log('CASE OP-14 separate runtime identities, no HTTP scheduler export, 4 public commands rejected, private retry=1 (offline; no live IAM)');
+  console.log('CASE OP-14 separate runtime identities, no HTTP scheduler export, 5 public commands rejected, private retry=1 (offline; no live IAM)');
   assert.deepEqual(await read(a.month),before);
   assert.equal((await a.month.parent.get()).size,1);assert.deepEqual(requests,[]);
   assert.ok(!(await service.profile(a.who)).order);

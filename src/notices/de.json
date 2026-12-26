@@ -5,7 +5,7 @@
   "updated": "Stand",
   "contact": "Kontakt",
   "web": "Im Browser öffnen",
-  "intro": "MBTIX Co., Ltd. betreibt Kotoriwa (ことりわ), eine App zum Japanischlernen für iOS und Android. Diese Erklärung gilt für die Registrierung, die Mitgliedschaft und die Verbindung mit IPPO. Diese Erklärung gilt auch für die Website zur Registrierung und Kontoverwaltung.",
+  "intro": "MBTIX Co., Ltd. betreibt Kotoriwa (ことりわ), eine App zum Japanischlernen für iOS und Android, und die Mitgliederwebsite. Diese Erklärung gilt für beide Dienste. In der App meldest du dich zum Lernen an. Auf der Website registrierst du dich und verwaltest deine Bestellungen.",
   "sections": [
     [
       "Konto und Anmeldung",
@@ -13,41 +13,41 @@
     ],
     [
       "Mitgliedschaft und Zahlungen",
-      "Um deinen Zugang zu prüfen und Anfragen zu bearbeiten, nutzen wir Bestellnummer, Monat, Betrag, Währung, Zahlungszeitpunkt sowie Bestätigungs- und Stornierungsstatus. Kotoriwa erfasst weder Kartennummer noch Sicherheitscode."
+      "Wenn die Zahlungsfunktion auf der Mitgliederwebsite verfügbar ist, verarbeitet Square deine Zahlungsdaten. Kotoriwa erhält weder deine Kartennummer noch den Sicherheitscode. Um deinen Zugang zu prüfen und Anfragen zu beantworten, verwenden wir Bestellnummer, Mitgliedschaftszeitraum, Betrag, Währung, Zahlungszeitpunkt sowie den Stand der Zahlungsprüfung, Stornierung und Erstattung."
     ],
     [
       "Verbindung mit IPPO",
-      "Bei aktiver Mitgliedschaft und mit deiner Einwilligung übermitteln wir deine E-Mail-Adresse, deinen Vornamen und Anzeigenamen an GLOBAL ASTRA, Inc., den Betreiber von IPPO. Damit wird dein Lernkonto angelegt. Wir speichern den Verknüpfungsstatus und deine Lernenden-ID, mit der wir einen temporären Anmeldezugang anfordern. Ohne Einwilligung kannst du IPPO nicht zum Lernen nutzen. Wir übermitteln auch eine zufällige Verknüpfungs-ID und die Sprache der Registrierungs-E-Mail. Sperrungen und Reaktivierungen werden abgeglichen."
+      "Bei der Registrierung entsteht noch kein IPPO-Lernkonto. Ist deine Mitgliedschaft aktiv und stimmst du der Verknüpfung zu, übermitteln wir deine E-Mail-Adresse, deinen Vornamen und Anzeigenamen, eine zufällige Verknüpfungs-ID und die Sprache der Benachrichtigungen an den IPPO-Betreiber GLOBAL ASTRA, Inc. Damit wird dein Lernkonto eingerichtet. Wir speichern den Verknüpfungsstatus und deine Lernenden-ID, mit der wir einen vorübergehenden Zugang anfordern. Sperrungen und Reaktivierungen werden abgeglichen. Um mit IPPO zu lernen, musst du der Verknüpfung zustimmen."
     ],
     [
       "Lerndaten",
-      "Dein Gerät verbindet sich direkt mit IPPO. IPPO verarbeitet Zugriffsprotokolle, Cookies, Antworten, Ergebnisse, Lernzeit, Fortschritt und deine Eingaben. Ranglisten können deinen Anzeigenamen und die Bestehensquote zeigen. Bei einer Verknüpfung mit einer Organisation kann deren Verwaltung gemäß der Einwilligung in IPPO dein geschätztes Sprachniveau, die gesamte Lernzeit und aufeinanderfolgende Lerntage sehen. Prüfe vor der Zustimmung die Empfänger und Daten. Mit deiner Einwilligung übermittelt IPPO deine Lernzeit, dein Zielniveau und die JLPT-Prognose (gesamt und je Bereich) an MBTIX株式会社. Die Daten werden nur dir in dieser App angezeigt. Du kannst jederzeit widerrufen und weiterlernen."
+      "Dein Gerät verbindet sich direkt mit IPPO. IPPO verarbeitet Zugriffsprotokolle, Cookies, Antworten, Ergebnisse, Lernzeit, Fortschritt und deine Eingaben. Du kannst freiwillig ein Profilbild hochladen. Ranglisten können deinen Anzeigenamen und deine Bestehensquote zeigen. Bei einer Verknüpfung mit einer Organisation kann deren Verwaltung etwa dein geschätztes Japanischniveau, deine gesamte Lernzeit und die Zahl aufeinanderfolgender Lerntage sehen. Prüfe die Empfänger und Daten auf der Einwilligungsseite von IPPO. Nur mit deiner gesonderten Einwilligung übermittelt IPPO uns deine gesamte Lernzeit, dein Zielniveau und die geschätzte Wahrscheinlichkeit, den JLPT zu bestehen (insgesamt und je Bereich). Wir verwenden diese Daten nur, um sie dir in der App anzuzeigen. Du kannst die Einwilligung jederzeit widerrufen und weiterlernen."
     ],
     [
-      "Dienstleister und Sicherheit",
-      "Für Authentifizierung, Speicherung und Verarbeitung auf Servern nutzen wir Firebase und Google Cloud von Google. Firebase Authentication verarbeitet Daten in den USA. Wir verschlüsseln die Übertragung und sperren direkte Datenbankzugriffe aus der App. Zum Schutz vor Missbrauch verarbeiten wir IP-Adressen, Zugriffszeiten, Hashwerte von IP- und E-Mail-Adressen und die Anzahl der Versuche. GitHub Pages protokolliert IP-Adressen von Besuchern zur Sicherheit der Website."
+      "Externe Dienste auf IPPO-Seiten",
+      "Nach der Anmeldung kann IPPO Google Analytics zur Nutzungsanalyse (Cookies, IP-Adresse, besuchte Seiten, Geräte- und Browserdaten) und MIERUCA (ミエルカ) zur Verbesserung der Dashboard-Bedienung nutzen. Auf der ersten Einwilligungsseite können besuchte Seiten und Browserdaten zur Anbindung des E-Mail-Systems an Mailchimp übermittelt werden. Bei einer anderen Anzeigesprache als Japanisch können GTranslate oder Google Übersetzer den zu übersetzenden Text, deine IP-Adresse und Browserdaten erhalten. Beim Laden von Schriftarten und anderen Ressourcen können Google Fonts und BootstrapCDN deine IP-Adresse und Browserdaten erhalten. Die IPPO-Anmeldeseite, die nach einer Abmeldung oder Sperrung erscheint, kann Tags zur Messung der Werbewirkung enthalten."
     ],
     [
-      "Nutzung und Speicherdauer",
-      "Wir verwenden deine Nachrichten zur Bearbeitung deiner Anfragen. Wir verkaufen keine personenbezogenen Daten und nutzen sie nicht für gezielte Werbung. Über die genannten Fälle hinaus geben wir Daten nur mit Einwilligung oder bei gesetzlicher Erlaubnis weiter. Konto- und Verknüpfungsdaten speichern wir, solange die Kontoverwaltung es erfordert. Zahlungs-, Support- und Sicherheitsdaten bewahren wir auf, soweit dies für gesetzliche Pflichten, Erstattungen, Streitfälle und Missbrauchsschutz nötig ist. Danach löschen oder anonymisieren wir sie. Die Deinstallation oder das Ende der Mitgliedschaft löscht das Konto nicht."
+      "Sicherheit, Nutzung und Speicherdauer",
+      "Für Authentifizierung, Speicherung und Verarbeitung auf Servern nutzen wir Firebase und Google Cloud von Google. Firebase Authentication verarbeitet Anmeldedaten in den USA. Wir verschlüsseln die Übertragung und blockieren direkte Datenbankzugriffe aus der App. Zum Schutz vor Missbrauch nutzen wir IP-Adressen, Zugriffszeiten, Hashwerte von IP- und E-Mail-Adressen und die Anzahl der Versuche. GitHub Pages protokolliert IP-Adressen zur Sicherheit der öffentlichen Seiten. Wir verwenden deine Nachrichten zur Bearbeitung deiner Anfragen. MBTIX verkauft keine personenbezogenen Daten und nutzt sie nicht für gezielte Werbung. Über die genannten Fälle hinaus geben wir Daten nur mit Einwilligung oder bei gesetzlicher Erlaubnis weiter. Konto- und Verknüpfungsdaten speichern wir, solange die Kontoverwaltung es erfordert. Zahlungs-, Support- und Sicherheitsdaten bewahren wir auf, soweit dies für gesetzliche Pflichten, Erstattungen, Streitfälle und Missbrauchsschutz nötig ist. Danach löschen oder anonymisieren wir sie."
     ],
     [
       "Deine Rechte",
-      "Unter Konto und Datenschutz kannst du die Einwilligung zur Weitergabe von Lerndaten widerrufen oder dein Konto löschen. Bei Löschung beantragen wir auch die Löschung des verknüpften IPPO-Lernkontos. Gelöschte Lernverläufe sind nicht wiederherstellbar. Ein privates IPPO-Konto mit separatem Abo bleibt bestehen. Für Auskunft, Berichtigung oder Einschränkung der Verarbeitung kontaktiere uns über deine registrierte E-Mail-Adresse. Nach der Identitätsprüfung bearbeiten wir deine Anfrage gemäß geltendem Recht."
+      "Unter „Konto und Datenschutz“ kannst du deine Einwilligung zur Weitergabe von Lerndaten widerrufen oder die Löschung deines Kontos beantragen. Wenn deine Mitgliedschaft abläuft, ruht dein Lernzugang. Dein Lernverlauf bleibt erhalten. Das Deinstallieren der App löscht dein Konto nicht. Bei der Kontolöschung beantragen wir auch die Löschung des verknüpften IPPO-Lernkontos. Ein gelöschter Lernverlauf lässt sich weder wiederherstellen noch bei einer erneuten Registrierung übernehmen. Ein privates IPPO-Konto mit separatem Abo bleibt bestehen. Für Auskunft, Berichtigung oder Einschränkung der Verarbeitung kontaktiere uns über deine registrierte E-Mail-Adresse. Wir prüfen deine Identität und bearbeiten deine Anfrage nach geltendem Recht."
     ]
   ],
   "help": [
     [
       "Anmeldung nicht möglich",
-      "Prüfe deine registrierte E-Mail-Adresse und den Spamordner. Kopiere den Anmeldelink aus der neuesten Nachricht und füge ihn im Bestätigungsbildschirm der App ein."
+      "Auf der Mitgliederwebsite registrierst du dich und verwaltest deine Bestellungen. Melde dich mit deiner registrierten E-Mail-Adresse in der App an. Falls keine Nachricht ankommt, prüfe die Adresse und den Spamordner. Kopiere den Anmeldelink aus der neuesten Nachricht und füge ihn auf der Bestätigungsseite der App ein."
     ],
     [
       "IPPO öffnet sich nicht",
-      "Melde dich mit deiner registrierten E-Mail-Adresse an und prüfe deinen Zugang auf der Lernseite erneut. Für die Verbindung mit IPPO ist deine Zustimmung erforderlich. Nenne uns bei Problemen bitte die Uhrzeit und die angezeigte Meldung."
+      "Tippe in der App auf „Zugriff erneut prüfen“. Für die Verknüpfung mit IPPO ist deine Einwilligung erforderlich. Die Weitergabe von Lernstatistiken ist freiwillig. Nach Ablauf der Mitgliedschaft ruht dein Zugang, dein Lernverlauf bleibt erhalten. Besteht das Problem weiterhin, teile uns bitte den Zeitpunkt und die angezeigte Meldung mit."
     ],
     [
       "Konto löschen oder Einwilligung widerrufen",
-      "Unter Konto und Datenschutz kannst du die Einwilligung zur Weitergabe von Lerndaten widerrufen oder dein Konto löschen. Bei Löschung beantragen wir auch die Löschung des verknüpften IPPO-Lernkontos. Gelöschte Lernverläufe sind nicht wiederherstellbar. Ein privates IPPO-Konto mit separatem Abo bleibt bestehen. Falls du dich nicht anmelden kannst, teile uns von deiner registrierten E-Mail-Adresse aus mit, was du löschen oder widerrufen möchtest. Nach der Prüfung behalten wir nur Daten, die für gesetzliche Pflichten, Erstattungen und Missbrauchsschutz erforderlich sind."
+      "Unter „Konto und Datenschutz“ kannst du deine Einwilligung zur Weitergabe von Lerndaten widerrufen oder die Kontolöschung beantragen. Bei der Löschung beantragen wir auch die Löschung des verknüpften IPPO-Lernkontos. Gelöschte Lernverläufe sind nicht wiederherstellbar und werden bei einer erneuten Registrierung nicht übernommen. Ein privates IPPO-Konto mit separatem Abo bleibt bestehen. Falls du dich nicht anmelden kannst, teile uns dein Anliegen von deiner registrierten E-Mail-Adresse aus mit. Nach der Identitätsprüfung behalten wir nur die für gesetzliche Pflichten, Erstattungen und Missbrauchsschutz notwendigen Daten und nur so lange wie erforderlich."
     ]
   ],
   "warning": "Sende keine Anmeldelinks, Bestätigungscodes, Passwörter oder Kartendaten."

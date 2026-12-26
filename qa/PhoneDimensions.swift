@@ -61,7 +61,21 @@ private final class PhoneDimensions: NSObject {
         case "1-Flow":
             web.evaluateJavaScript("void window.dispatchEvent(new Event('qaFlow'))")
         case "2-Login":
-            web.evaluateJavaScript("document.querySelector('[data-go=A02]')?.click()")
+            // Render diagnostics only. Do not delay the first screenshot, and
+            // never substitute a DOM measurement for a visible frame.
+            web.evaluateJavaScript("""
+                (() => {
+                    const button = document.querySelector('[data-go=A02]');
+                    if (!button) return;
+                    const begin = performance.now();
+                    button.click();
+                    const marks = window.__qaTransition = {domMs:Math.round(performance.now()-begin)};
+                    requestAnimationFrame(() => requestAnimationFrame(() => {
+                        if (document.querySelector('input[name=email]'))
+                            marks.secondFrameMs = Math.round(performance.now()-begin);
+                    }));
+                })()
+                """)
         case "3-Keyboard","6-LandscapeKey":
             web.evaluateJavaScript("document.querySelector('input[name=email]')?.focus()")
         case "4-Hide":
@@ -87,7 +101,7 @@ private final class PhoneDimensions: NSObject {
             if w.isLoading { PhoneDimensions.mark("loading") }
             if w.estimatedProgress >= 1 { PhoneDimensions.mark("progress-complete") }
             let js = """
-            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {entry:document.querySelector("input[name=email]")?.value==="kwtest",flow:document.documentElement.dataset.flow||"not-run",bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
+            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {entry:document.querySelector("input[name=email]")?.value==="kwtest",transition:window.__qaTransition||null,flow:document.documentElement.dataset.flow||"not-run",bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
             """
             w.evaluateJavaScript(js) { value,error in
                 PhoneDimensions.mark("response-" + cmd)

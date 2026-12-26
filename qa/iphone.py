@@ -60,9 +60,12 @@ def photo(step):
 def visible(name,row):
     # Keep each failing capture beside the report, including the last cold frame.
     frame=out/(k+'-'+name+'.png')
-    for attempt,delay in enumerate((0,5,12,20)):
+    start=time.monotonic()
+    for attempt,delay in enumerate((0,0.25,2,5,12,20)):
         if delay:time.sleep(delay)
         photo(name)
+        if row.get('step')=='2-Login':
+            print('PAINT capture',name,'attempt',attempt+1,'elapsed including simctl',round(time.monotonic()-start,3),flush=True)
         if frame.is_file():
             code=sp.run(['node','qa/visible.cjs',str(frame),json.dumps(row)],timeout=45).returncode
             if code==0:

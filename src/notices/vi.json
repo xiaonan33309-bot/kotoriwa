@@ -5,49 +5,49 @@
   "updated": "Cập nhật lần cuối",
   "contact": "Liên hệ",
   "web": "Mở trong trình duyệt",
-  "intro": "MBTIX Co., Ltd. vận hành ứng dụng học tiếng Nhật Kotoriwa (ことりわ) trên iOS và Android. Chính sách này áp dụng cho việc đăng ký, quản lý gói thành viên và kết nối với IPPO. Chính sách cũng áp dụng cho trang web đăng ký và quản lý tài khoản thành viên.",
+  "intro": "MBTIX Co., Ltd. vận hành ứng dụng học tiếng Nhật Kotoriwa (ことりわ) và trang web thành viên. Chính sách này áp dụng cho cả hai dịch vụ. Bạn đăng nhập để học trên ứng dụng iOS hoặc Android, đăng ký tài khoản và quản lý đơn hàng trên trang web thành viên.",
   "sections": [
     [
       "Tài khoản và đăng nhập",
-      "Chúng tôi dùng email, tên gọi, tên hiển thị, mã người dùng, thời điểm đăng ký và đăng nhập cùng lịch sử đồng ý để xác thực và quản lý tài khoản. Ngôn ngữ được chọn dùng cho email đăng nhập và được lưu trên thiết bị. Thiết bị lưu ngôn ngữ đã chọn. Ứng dụng bảo vệ thông tin gia hạn phiên và thời hạn trên thiết bị trong tối đa 30 ngày, rồi xóa khi bạn đăng xuất. Trang thành viên tạm lưu thông tin đăng nhập trong thẻ hiện tại."
+      "Chúng tôi dùng địa chỉ email, tên, tên hiển thị, mã người dùng, thời điểm đăng ký và đăng nhập cùng lịch sử đồng ý để xác minh danh tính và quản lý tài khoản. Ngôn ngữ bạn chọn được lưu trên thiết bị và dùng cho email đăng nhập. Ứng dụng lưu thông tin gia hạn phiên và thời điểm hết hạn một cách an toàn trên thiết bị trong tối đa 30 ngày, rồi xóa khi bạn đăng xuất. Trang web thành viên tạm lưu thông tin đăng nhập trong thẻ hiện tại."
     ],
     [
       "Gói thành viên và thanh toán",
-      "Để kiểm tra quyền truy cập và hỗ trợ bạn, chúng tôi dùng mã đơn hàng, tháng sử dụng, số tiền, loại tiền, thời điểm thanh toán, trạng thái xác minh và hủy giao dịch. Kotoriwa không thu thập số thẻ hoặc mã bảo mật."
+      "Khi trang web thành viên cho phép thanh toán, Square xử lý thông tin thanh toán. Kotoriwa không nhận số thẻ hoặc mã bảo mật. Để xác minh quyền học và giải đáp thắc mắc, chúng tôi dùng mã đơn hàng, thời hạn sử dụng, số tiền, loại tiền, thời điểm thanh toán và trạng thái xác minh, hủy hoặc hoàn tiền."
     ],
     [
       "Kết nối với IPPO",
-      "Sau khi xác nhận gói còn hiệu lực và được bạn đồng ý, chúng tôi gửi email, tên gọi và tên hiển thị cho GLOBAL ASTRA, Inc., đơn vị vận hành IPPO, để tạo tài khoản học tập. Chúng tôi lưu trạng thái liên kết và mã học viên để xin vé đăng nhập tạm thời. Nếu không đồng ý, bạn không thể học trên IPPO. Chúng tôi cũng gửi mã liên kết ngẫu nhiên, ngôn ngữ email đăng ký và đồng bộ việc tạm dừng hoặc kích hoạt lại tài khoản."
+      "Việc đăng ký thành viên không tự động tạo tài khoản học tập trên IPPO. Khi gói còn hiệu lực và bạn đồng ý liên kết, chúng tôi gửi địa chỉ email, tên, tên hiển thị, mã liên kết ngẫu nhiên và ngôn ngữ email thông báo cho GLOBAL ASTRA, Inc., đơn vị vận hành IPPO, để tạo tài khoản học tập. Chúng tôi lưu trạng thái liên kết và mã học viên, dùng mã này để yêu cầu cấp quyền đăng nhập tạm thời và đồng bộ trạng thái tạm ngừng hoặc kích hoạt lại. Bạn cần đồng ý liên kết để học trên IPPO."
     ],
     [
       "Dữ liệu học tập",
-      "Thiết bị kết nối trực tiếp với IPPO. IPPO xử lý nhật ký truy cập, cookie, câu trả lời, điểm số, thời gian học, tiến độ và nội dung bạn nhập. Bảng xếp hạng có thể hiển thị tên hiển thị và tỷ lệ đạt. Khi liên kết với tổ chức, quản trị viên có thể xem ước tính trình độ tiếng Nhật, tổng thời gian học và số ngày học liên tiếp theo nội dung bạn đồng ý trên IPPO. Hãy kiểm tra bên nhận và dữ liệu trước khi đồng ý. Nếu bạn đồng ý, IPPO sẽ chia sẻ tổng thời gian học, cấp độ mục tiêu và dự đoán đỗ JLPT (tổng thể và từng phần) với MBTIX株式会社 chỉ để hiển thị cho bạn trong ứng dụng. Bạn có thể rút lại mà không ảnh hưởng đến việc học."
+      "Thiết bị kết nối trực tiếp với IPPO. IPPO xử lý nhật ký truy cập, cookie, câu trả lời, điểm số, thời gian học, tiến độ và nội dung bạn nhập. Việc tải ảnh đại diện lên là tùy chọn. Bảng xếp hạng có thể hiển thị tên hiển thị và tỷ lệ đỗ. Nếu liên kết với một tổ chức, quản trị viên có thể xem ước tính trình độ tiếng Nhật, tổng thời gian học và số ngày học liên tiếp. Hãy kiểm tra bên nhận và dữ liệu trên màn hình đồng ý của IPPO. Chỉ khi bạn đồng ý riêng, IPPO mới chia sẻ với chúng tôi tổng thời gian học, cấp độ mục tiêu và xác suất đỗ JLPT dự kiến (tổng thể và theo từng phần) để hiển thị riêng cho bạn trong ứng dụng. Bạn có thể rút lại sự đồng ý này bất cứ lúc nào mà không ảnh hưởng đến việc học."
     ],
     [
-      "Dịch vụ và bảo mật",
-      "Chúng tôi dùng Firebase và Google Cloud của Google để xác thực, lưu trữ và xử lý trên máy chủ. Firebase Authentication xử lý dữ liệu tại Mỹ. Dữ liệu được mã hóa khi truyền và ứng dụng không thể truy cập trực tiếp cơ sở dữ liệu. Để ngăn lạm dụng, chúng tôi xử lý địa chỉ IP, thời điểm truy cập, mã băm của IP và email cùng số lần thử. GitHub Pages ghi lại IP khách truy cập để bảo vệ trang này."
+      "Dịch vụ bên ngoài trên IPPO",
+      "Sau khi bạn đăng nhập, IPPO có thể dùng Google Analytics để phân tích lượt sử dụng (cookie, địa chỉ IP, trang đã xem, thông tin thiết bị và trình duyệt) và MIERUCA (ミエルカ) để cải thiện thao tác trên bảng điều khiển. Màn hình đồng ý lần đầu có thể dùng Mailchimp để kết nối với hệ thống email, chia sẻ các trang đã xem và thông tin trình duyệt. Nếu bạn chọn ngôn ngữ khác tiếng Nhật, GTranslate hoặc Google Dịch có thể nhận văn bản cần dịch, địa chỉ IP và thông tin trình duyệt. Khi tải tài nguyên như phông chữ, Google Fonts và BootstrapCDN có thể nhận địa chỉ IP và thông tin trình duyệt. Trang đăng nhập IPPO hiện sau khi đăng xuất hoặc bị tạm ngừng truy cập có thể chứa thẻ đo hiệu quả quảng cáo."
     ],
     [
-      "Sử dụng và lưu giữ",
-      "Chúng tôi dùng thư từ để hỗ trợ bạn, không bán dữ liệu cá nhân hoặc dùng cho quảng cáo nhắm mục tiêu. Ngoài các trường hợp nêu trên, việc chia sẻ cần có sự đồng ý hoặc được pháp luật cho phép. Dữ liệu tài khoản và liên kết được giữ khi cần để quản lý tài khoản. Hồ sơ giao dịch, hỗ trợ và bảo mật được giữ trong thời gian cần thiết để tuân thủ pháp luật, hoàn tiền, giải quyết tranh chấp và ngăn lạm dụng. Dữ liệu hết cần thiết được xóa hoặc ẩn danh. Gỡ ứng dụng hay hết hạn gói không xóa tài khoản."
+      "Bảo mật, sử dụng và lưu giữ",
+      "Chúng tôi dùng Firebase và Google Cloud của Google để xác thực, lưu trữ và xử lý trên máy chủ. Firebase Authentication xử lý dữ liệu xác thực tại Mỹ. Dữ liệu được mã hóa khi truyền và ứng dụng không thể truy cập trực tiếp cơ sở dữ liệu. Để ngăn lạm dụng, chúng tôi dùng địa chỉ IP, thời điểm truy cập, mã băm của IP và email, cùng số lần thử. GitHub Pages ghi lại địa chỉ IP của khách truy cập để bảo vệ trang công khai. Chúng tôi dùng thư từ để giải đáp thắc mắc. MBTIX không bán dữ liệu cá nhân hoặc dùng cho quảng cáo nhắm mục tiêu. Ngoài các trường hợp nêu trên, chúng tôi chỉ chia sẻ khi bạn đồng ý hoặc pháp luật cho phép. Dữ liệu tài khoản và liên kết được lưu trong thời gian cần thiết để quản lý tài khoản. Hồ sơ giao dịch, hỗ trợ và bảo mật được lưu khi cần tuân thủ pháp luật, hoàn tiền, giải quyết tranh chấp và ngăn lạm dụng. Chúng tôi xóa hoặc ẩn danh dữ liệu khi không còn cần thiết."
     ],
     [
       "Quyền của bạn",
-      "Trong mục tài khoản và quyền riêng tư, bạn có thể rút lại đồng ý chia sẻ dữ liệu học tập hoặc xóa tài khoản. Khi xóa, chúng tôi cũng yêu cầu IPPO xóa tài khoản học tập đã liên kết. Lịch sử học tập không thể khôi phục. Tài khoản cá nhân có đăng ký IPPO riêng sẽ được giữ lại. Để xem, sửa hoặc hạn chế sử dụng dữ liệu, vui lòng liên hệ bằng email đã đăng ký. Chúng tôi sẽ xác minh danh tính và xử lý theo pháp luật."
+      "Trong mục “Tài khoản và quyền riêng tư”, bạn có thể rút lại sự đồng ý chia sẻ dữ liệu học tập hoặc yêu cầu xóa tài khoản. Khi gói hết hạn, quyền học tạm ngừng nhưng lịch sử học vẫn được giữ lại. Gỡ ứng dụng không xóa tài khoản. Khi bạn xóa tài khoản, chúng tôi cũng yêu cầu IPPO xóa tài khoản học tập đã liên kết. Lịch sử đã xóa không thể khôi phục hay chuyển sang tài khoản mới khi bạn đăng ký lại. Tài khoản IPPO cá nhân đăng ký riêng vẫn được giữ lại. Để xem, sửa hoặc hạn chế sử dụng dữ liệu, hãy liên hệ bằng email đã đăng ký. Chúng tôi sẽ xác minh danh tính và xử lý theo pháp luật."
     ]
   ],
   "help": [
     [
       "Không đăng nhập được",
-      "Kiểm tra email đã đăng ký và thư rác. Sao chép liên kết đăng nhập trong email mới nhất rồi dán vào màn hình xác minh của ứng dụng."
+      "Bạn đăng ký và quản lý đơn hàng trên trang web thành viên. Dùng email đã đăng ký để đăng nhập vào ứng dụng. Nếu chưa nhận được thư, hãy kiểm tra địa chỉ email và thư mục thư rác. Sao chép liên kết đăng nhập từ email mới nhất rồi dán vào màn hình xác minh của ứng dụng."
     ],
     [
       "Không mở được IPPO",
-      "Đăng nhập bằng email đã đăng ký và kiểm tra lại quyền học. Bạn cần đồng ý trước khi kết nối với IPPO. Nếu vẫn không mở được, hãy cho chúng tôi biết thời điểm và thông báo trên màn hình."
+      "Trong ứng dụng, chọn “Kiểm tra lại quyền truy cập”. Bạn cần đồng ý liên kết với IPPO, còn việc chia sẻ số liệu học tập là tùy chọn. Khi gói hết hạn, quyền học tạm ngừng nhưng lịch sử học vẫn được giữ lại. Nếu vẫn không mở được, hãy cho chúng tôi biết thời điểm xảy ra và thông báo trên màn hình."
     ],
     [
       "Xóa tài khoản hoặc rút lại sự đồng ý",
-      "Trong mục tài khoản và quyền riêng tư, bạn có thể rút lại đồng ý chia sẻ dữ liệu học tập hoặc xóa tài khoản. Khi xóa, chúng tôi cũng yêu cầu IPPO xóa tài khoản học tập đã liên kết. Lịch sử học tập không thể khôi phục. Tài khoản cá nhân có đăng ký IPPO riêng sẽ được giữ lại. Nếu không đăng nhập được, hãy dùng email đã đăng ký để nêu rõ nội dung muốn xóa hoặc rút lại. Sau khi xác minh, chúng tôi chỉ giữ hồ sơ cần thiết theo luật, để hoàn tiền và ngăn chặn lạm dụng."
+      "Trong mục “Tài khoản và quyền riêng tư”, bạn có thể rút lại sự đồng ý chia sẻ dữ liệu học tập hoặc yêu cầu xóa tài khoản. Khi bạn xóa tài khoản, chúng tôi cũng yêu cầu IPPO xóa tài khoản học tập đã liên kết. Lịch sử đã xóa không thể khôi phục hay chuyển sang tài khoản mới khi bạn đăng ký lại. Tài khoản IPPO cá nhân đăng ký riêng vẫn được giữ lại. Nếu không đăng nhập được, hãy dùng email đã đăng ký để nêu rõ yêu cầu. Sau khi xác minh, chúng tôi chỉ lưu các hồ sơ cần thiết trong thời hạn phù hợp để tuân thủ pháp luật, hoàn tiền và ngăn lạm dụng."
     ]
   ],
   "warning": "Không gửi liên kết đăng nhập, mã xác minh, mật khẩu hoặc thông tin thẻ."

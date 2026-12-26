@@ -183,15 +183,20 @@ export const syncIppo = onDocumentWritten(
 );
 export const midnightIppo = onSchedule({
   ...common, serviceAccount:syncAccount, secrets:[access], timeoutSeconds:1500,
-  schedule:'0 0 * * *', timeZone:'Asia/Tokyo', retryCount:3, minBackoffSeconds:90,
-},async () => {
+  schedule:'0 0,23 * * *', timeZone:'Asia/Tokyo', retryCount:3, minBackoffSeconds:90,
+},async (event) => {
   try {
+    const scheduled=Date.parse(event.scheduleTime);
+    if (!Number.isFinite(scheduled)) throw Error('Missing schedule time');
+    const evening=new Date(scheduled+9*3600000).getUTCHours()===23;
+    if (evening && month(scheduled)===month(scheduled+3600000)) return;
     const scheduler=makeService(db, provider(), Date.now,
       async uid=>{
         try { await getAuth().deleteUser(uid); }
         catch (e) { if (e.code!=='auth/user-not-found') throw e; }
       });
-    await scheduler.midnight();
+    if (evening) await scheduler.monthEnd();
+    else await scheduler.midnight();
   }
   catch { throw Error('IPPO reconciliation pending.'); }
 });

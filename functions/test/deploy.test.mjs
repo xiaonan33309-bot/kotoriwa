@@ -53,5 +53,5 @@ for(const enabled of [false,true])test('webhook admission and JST job definition
   env:{...process.env,GCLOUD_PROJECT:'demo-kotoriwa',KOTORIWA_ENABLE_SQUARE:String(enabled),
     SQUARE_SIGNATURE_KEY:'test-fixture',SQUARE_NOTIFICATION_URL:'https://fake.invalid/square/webhook'}
  });
- assert.deepEqual(JSON.parse(text.trim().split('\n').at(-1)),[enabled?403:503,'0 0 * * *','Asia/Tokyo']);
+ assert.deepEqual(JSON.parse(text.trim().split('\n').at(-1)),[enabled?403:503,'0 0,23 * * *','Asia/Tokyo']);
 });

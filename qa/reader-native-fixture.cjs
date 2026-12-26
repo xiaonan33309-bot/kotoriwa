@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 assert.equal(fs.realpathSync('.'),fs.realpathSync(path.join(process.env.RUNNER_TEMP,'bridge-test')));
 assert.equal(process.env.KOTORIWA_PROJECT,'demo-kotoriwa');
+require('./restart-mail.cjs');
 function exercise(){
  const pause=ms=>new Promise(ok=>setTimeout(ok,ms));
  const sel=s=>document.querySelector(s);
@@ -34,6 +35,18 @@ function exercise(){
    sel('[name=email]').value='demo@example.invalid';
    sel('[name=password]').value=String(Date.now());
    await go('passwordSignIn');await check(()=>at('H01'));
+   await go('U01');await go('U11');await check(()=>at('U11'));
+   const link=sel('a[href^="mailto:"]');
+   link.scrollIntoView({block:'center',behavior:'instant'});
+   await pause(500);
+   const b=link.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;
+   if(!link.contains(document.elementFromPoint(x,y)))fail(70);
+   console.log('KW-MAIL-'+Math.round(x/innerWidth*10000)+'-'+Math.round(y/innerHeight*10000));
+   await check(()=>window.qaMailCancelled===true&&document.visibilityState==='visible');
+   if(!at('U11')||calls!==1)fail(73);
+   await go('back');await check(()=>at('U01'));
+   await go('home');await check(()=>at('H01'));
+   pass(74,'H01',calls===1);
    localStorage.setItem('simulationStage','recover');
    pass(0,'H01',calls===1);
   }else if(phase==='recover'){

@@ -10,7 +10,7 @@ import es from './es.json';
 import de from './de.json';
 
 export const notices: Record<Locale, typeof ja> = { ja, en, zh, vi, ko, bn, th, es, de };
-export const updated = '2026-12-23';
+export const updated = '2026-12-26';
 export const supportEmail = 'info@mbtix-g.com';
 export const site = 'https://xiaonan33309-bot.github.io/kotoriwa/';
 export function publicUrl(page: 'privacy' | 'support', lang: Locale): string {

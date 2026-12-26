@@ -28,3 +28,7 @@ for(const root of ['public-pages','build/pages']){
 }
 const different=pages.filter(name=>!fs.readFileSync(path.join('public-pages',name)).equals(fs.readFileSync(path.join('build/pages',name))));
 console.log('CASE MERGE-02 nine locales, 23 static files per tree; published vs generated differing files='+different.length);
+for (const name of pages) {
+  const bytes = fs.readFileSync(path.join('build/pages', name));
+  console.log('CASE PAGE', name, require('node:crypto').createHash('sha256').update(bytes).digest('hex'));
+}
