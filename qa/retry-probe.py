@@ -113,6 +113,15 @@ app=once(app,'            // A slow navigation','            self.qaMark("timer"
 app=once(app,'        retry.isHidden = false','        retry.isHidden = false\n        qaMark("shown" + String(qaLoads))')
 app=once(app,'        if firstTick { firstTick = false; return }',
          '        if firstTick { qaMark("prepared"); firstTick = false; return }')
+# Only the isolated observer in the manual retry fixture misses a frame.
+# The actual page, its frame callbacks, cold baseline and screenshot clocks
+# are unchanged. Require a completed redraw without issuing a navigation.
+app=once(app,'webView.callAsyncJavaScript(check, arguments: [:]',
+         'webView.callAsyncJavaScript(check, arguments: ["qaHold": qaLoads == 2 && !CommandLine.arguments.contains("-qaBaseline")]')
+app=once(app,'                    requestAnimationFrame(() => requestAnimationFrame(() => {',
+         '                    if (!qaHold) requestAnimationFrame(() => requestAnimationFrame(() => {')
+app=once(app,'            self.flushLocalDisplay {}',
+         '            self.flushLocalDisplay { [weak self] in self?.qaMark("paintSynced") }')
 app=once(app,'        clientReady = true\n        startup?.invalidate()\n        spinner.stopAnimating()\n        retry.isHidden = true','        clientReady = true\n        startup?.invalidate()\n        spinner.stopAnimating()\n        retry.isHidden = true\n        qaMark("ready")')
 key='    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {'
 app=once(app,key,key+r'''
@@ -250,6 +259,10 @@ def verify():
     first=step('1-Start',110)
     second=step('2-Login',120)
     assert first.get('interactive') and first.get('page')=='A01' and second.get('interactive') and second.get('page')=='A02'
+    synced=wait_for('paintSynced',40)
+    assert synced['paintSynced']>=synced['ready'] and synced['paintSyncedLoads']==2
+    assert synced['paintSyncedEnabled']==1 and 'start3' not in synced
+    print('CASE OBS-A02-SYNC missed frame signal, redraw without navigation PASS',flush=True)
     print('CASE OS-01 PASS manual recovery, no auto reload, two distinct navigations, old callback ignored, fresh A01 and A02 visible',flush=True)
     before=step('R3-Before',90)
     assert before.get('entry') and before.get('page')=='A02' and before.get('calls')==0

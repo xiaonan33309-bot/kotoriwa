@@ -331,9 +331,53 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         if visibleScene { UIAccessibility.post(notification: .layoutChanged, argument: retry) }
     }
 
+    // Ask WebKit to finish its pending drawing transaction. Only request one
+    // point of the empty top margin of the bundled client. Never inspect, retain
+    // or transmit the result. This is not used on the separate lesson view.
+    private func flushLocalDisplay(_ finished: @escaping () -> Void) {
+        let config = WKSnapshotConfiguration()
+        config.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        config.afterScreenUpdates = true
+        webView.takeSnapshot(with: config) { [weak self, weak client = webView] _, _ in
+            guard let self, let client, client === self.webView else { return }
+            client.setNeedsDisplay()
+            finished()
+        }
+    }
+
+    // Observe only the first change away from the welcome screen. On a cold
+    // WebKit process the DOM can change without the next frame being delivered.
+    // Normal transitions never wait for the timeout or call back for a redraw.
+    private func watchFirstSignIn() {
+        let check = """
+            const app = document.getElementById('app');
+            const current = () => app?.firstElementChild?.dataset.p;
+            if (current() !== 'A01') return false;
+            return await new Promise(done => {
+                const observer = new MutationObserver(() => {
+                    if (current() === 'A01') return;
+                    observer.disconnect();
+                    if (current() !== 'A02') { done(false); return; }
+                    const timer = setTimeout(() => done(current() === 'A02' &&
+                        document.visibilityState === 'visible'), 250);
+                    requestAnimationFrame(() => requestAnimationFrame(() => {
+                        clearTimeout(timer);
+                        done(false);
+                    }));
+                });
+                observer.observe(app, {childList:true, subtree:true, attributeFilter:['data-p']});
+            });
+            """
+        webView.callAsyncJavaScript(check, arguments: [:], in: nil, in: .defaultClient) { [weak self, weak client = webView] result in
+            guard let self, let client, client === self.webView, self.clientReady,
+                  self.visibleScene, self.study == nil,
+                  case .success(let stale) = result, stale as? Bool == true else { return }
+            self.flushLocalDisplay {}
+        }
+    }
+
     // A DOM layout and two WebKit animation frames do not guarantee a UIKit
-    // display update. Invalidate the existing view, then allow a full display
-    // interval before removing the native loading UI. Never sample page pixels.
+    // display update. Allow a full interval before removing the native loading UI.
     private func requestDisplay() {
         guard visibleScene, displayLink == nil else { return }
         view.layoutIfNeeded()
@@ -365,6 +409,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         }
         awaitingDisplay = false
         startupNavigation = nil
+        watchFirstSignIn()
         startupCover.isHidden = true
         webView.accessibilityElementsHidden = false
         webView.isUserInteractionEnabled = true
@@ -389,8 +434,18 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
                 self.failedStartup()
                 return
             }
-            self.awaitingDisplay = true
-            self.requestDisplay()
+            let present = { [weak self] in
+                guard let self, self.startupNavigation === navigation else { return }
+                self.awaitingDisplay = true
+                self.requestDisplay()
+            }
+            // Do not expose a late document until WebKit has processed the
+            // pending update. The retry button stays active throughout.
+            if !self.retry.isHidden && !self.canReplaceLateWelcome {
+                self.flushLocalDisplay(present)
+            } else {
+                present()
+            }
         }
     }
 
