@@ -63,14 +63,16 @@ settings.setdefault('NSAppTransportSecurity',{})['NSAllowsLocalNetworking']=True
 plist.write_bytes(plistlib.dumps(settings))
 shell = read('qa/iphone.sh')
 shell = once(shell, 'defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false',
-             '''export PHONE_SIZE=iphone-small CHECK_BRIDGE=1
+             '''export CHECK_BRIDGE=1
+case "${PHONE_SIZE:?}" in iphone-small|iphone-large) ;; *) exit 2 ;; esac
 test "$PWD" = "$RUNNER_TEMP/bridge-test"
 study_tmp="$(mktemp -d "$RUNNER_TEMP/ios-study.XXXXXXXX")"
 export RUNNER_TEMP="$study_tmp"
 mkdir -p evidence''')
 run = read('qa/iphone.py')
 run = once(run, "devices=listing('devices')", "devices={}  # only a new disposable simulator")
-run = once(run, "if not dtype:continue", "if not dtype or n!='iPhone SE (3rd generation)':continue")
+run = once(run, "if not dtype:continue",
+    "if not dtype or n!=('iPhone SE (3rd generation)' if kind=='S' else 'iPhone 16 Pro Max'):continue")
 run = once(run, "    event('installed')", """    event('installed')
     sim('launch',udid,'com.apple.Preferences',seconds=150)
     event('system app preloaded on disposable simulator')""")

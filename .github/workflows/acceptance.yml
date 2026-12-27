@@ -6,7 +6,7 @@ on:
         description: 'Which checks to run'
         type: choice
         default: all
-        options: [all, services, web, devices, study, study-ios, study-ios-intel, recovery, restart]
+        options: [all, services, web, devices, study, study-ios, study-ios-intel, recovery, restart, supplement, study-large, calendars]
 permissions:
   contents: read
 env:
@@ -66,7 +66,7 @@ jobs:
           }
           grep -E '^QA-CROSS |^CASE | OK\.|Script exited' "$RUNNER_TEMP/demo.log" | cut -c1-180 | tail -32 || true
   verify:
-    if: inputs.scope == 'all' || inputs.scope == 'web'
+    if: contains(fromJSON('["all","web","supplement","calendars"]'),inputs.scope)
     name: ${{ matrix.engine }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -94,51 +94,58 @@ jobs:
           fi
           sudo apt-get update -qq >/dev/null && sudo apt-get install -qq -y fonts-noto-cjk fonts-noto-core >/dev/null || true
       - name: Check member journeys and capture samples
+        if: inputs.scope == 'all' || inputs.scope == 'web'
         run: node qa/nordic.cjs ${{ matrix.engine }} | grep -v "^KWT"
         shell: bash
       - name: Offline checkout and sign-in fixtures
-        if: always()
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web')
         run: node qa/portal-exceptions.cjs ${{ matrix.engine }}
       - name: Inspect nine locales and phone sizes
-        if: always()
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web')
         run: node qa/screens.cjs ${{ matrix.engine }}
 
       - name: Check H5 and app scenarios
-        if: always()
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web')
         run: node qa/reader-audit.cjs ${{ matrix.engine }} | grep -v '^KWT'
         shell: bash
       - name: Check assigned sign-in and App to portal boundary
-        if: always() && matrix.engine == 'chromium'
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web') && matrix.engine == 'chromium'
         run: |
           node qa/accept.cjs
       - name: Verify login-only navigation and resumptions
-        if: always() && matrix.engine == 'chromium'
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web') && matrix.engine == 'chromium'
         run: node test/web-membership.cjs
 
       - name: Verify keyboard inset and invalid links
-        if: always()
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web')
         run: node qa/link-keyboard.cjs ${{ matrix.engine }}
       - name: Cross-check device restarts and expiry
-        if: always()
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web')
         run: node qa/session-return.cjs ${{ matrix.engine }}
       - name: Assigned login input and device locales
-        if: always() && matrix.engine == 'chromium'
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web') && matrix.engine == 'chromium'
         run: node qa/assigned.cjs
       - name: Boundaries across app sessions and purchases
-        if: always()
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web')
         run: node qa/boundaries.cjs ${{ matrix.engine }}
       - name: Compare signed in and signed out App links and recovery
-        if: always()
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web')
         run: node qa/portal-coverage.cjs ${{ matrix.engine }}
       - name: Exercise controls, invoice details and authenticated navigation
-        if: always()
+        if: always() && (inputs.scope == 'all' || inputs.scope == 'web')
         run: |
           node qa/portal-supplement.cjs ${{ matrix.engine }}
           node qa/customer-paths.cjs ${{ matrix.engine }}
           node qa/order-recheck.cjs ${{ matrix.engine }}
+      - name: Confirm the session boundary in the released client HTML
+        if: always()
+        run: node functions/test/term-session.mjs ${{ matrix.engine }}
+      - name: Invoke the scheduler callback with an isolated service
+        if: always() && matrix.engine == 'chromium'
+        run: node functions/test/schedule-route.mjs
   matrix:
     runs-on: ubuntu-24.04
-    if: inputs.scope != 'services' && inputs.scope != 'web'
+    if: inputs.scope != 'services' && inputs.scope != 'web' && inputs.scope != 'calendars'
     outputs:
       tests: ${{ steps.select.outputs.tests }}
     steps:
@@ -158,6 +165,8 @@ jobs:
                       if os.environ['SUITE'] in ('all', s) for a in areas]
           if os.environ['SUITE'] in ('study-ios','study-ios-intel'):
               selected = [{'suite': 'study', 'area': 'iphone-small'}]
+              if os.environ['SUITE'] in ('study-large','supplement','all','study'):
+                  selected.append({'suite':'study','area':'iphone-large'})
           assert selected
           with open(os.environ['GITHUB_OUTPUT'],'a') as output:
               print('tests='+json.dumps({'include':selected}),file=output)
