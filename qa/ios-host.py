@@ -187,10 +187,14 @@ def judge(flows):
     for key in results:
         results[key]=safe and results[key]
         print('QA-NATIVE',key,'PASS' if results[key] else 'UNCONFIRMED',flush=True)
+    overlay=seq('retained','isolatedOverlay','closed1') and all(
+        seq('dismiss'+str(i),'restored'+str(i),'course'+str(i)) for i in (1,2,3))
+    print('QA-NATIVE lesson touch and accessibility isolation, three restores', 'PASS' if overlay else 'UNCONFIRMED',flush=True)
+    report['overlayIsolation']=overlay
     report['studyChecks']=results
     report['studyTransport']='loopback HTTP server (offline responses, no live service)'
     save()
-    return all(results.values()) and flows.get('probe')=='done'
+    return overlay and all(results.values()) and flows.get('probe')=='done'
 def step(name,timeout,keep=True,capture=None):''')
 run = once(run, '        time.sleep(.6)', "        if name=='1-Flow':pump()\n        time.sleep(.28 if name=='1-Flow' else .6)")
 start = run.index('def verify():')

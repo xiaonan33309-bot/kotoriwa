@@ -88,6 +88,17 @@ private final class QAOffline: NSObject {
                             }
                             stamp("retained")
                             ack("retained") {
+                                // Both views should remain attached. A tap or
+                                // accessibility navigation must reach only the lesson.
+                                if let window = browser.window, let root = window.rootViewController?.view,
+                                   let nav = owner.navigationController, let underlying = client,
+                                   underlying.window === window, !root.isUserInteractionEnabled,
+                                   root.accessibilityElementsHidden, nav.view.accessibilityViewIsModal,
+                                   nav.view.isOpaque, browser.isOpaque,
+                                   let hit = window.hitTest(CGPoint(x:window.bounds.midX,y:window.bounds.midY),with:nil),
+                                   hit === browser || hit.isDescendant(of:browser) {
+                                    stamp("isolatedOverlay")
+                                } else { stamp("overlayMismatch") }
                                 guard let item = owner.navigationItem.leftBarButtonItem,
                                       item.isEnabled, let selector = item.action,
                                       UIApplication.shared.sendAction(selector, to: item.target, from: item, for: nil)
@@ -122,6 +133,13 @@ private final class QAOffline: NSObject {
             """
             view.evaluateJavaScript(js) { value, _ in
                 guard value as? Bool == true else { again(); return }
+                if let root = window.rootViewController?.view,
+                   root.isUserInteractionEnabled, !root.accessibilityElementsHidden,
+                   view.isUserInteractionEnabled, !view.accessibilityElementsHidden,
+                   let hit = window.hitTest(CGPoint(x:window.bounds.midX,y:window.bounds.midY),with:nil),
+                   hit === view || hit.isDescendant(of:view) {
+                    stamp("restored\(num)")
+                } else { stamp("restoreMismatch\(num)") }
                 stamp("course\(num)")
                 ack("course\(num)") {
                     view.evaluateJavaScript("void window.qaSignal('\(signal)')") { _, error in

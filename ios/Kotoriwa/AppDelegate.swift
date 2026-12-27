@@ -99,7 +99,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     // progressively, including on a slow first launch of its content process.
     private lazy var webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     private let deviceSession = DeviceSession()
-    private weak var study: StudyController?
+    private var study: StudyController?
     private let startupCover = UIView()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let retry = UIButton(type: .system)
@@ -259,7 +259,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     // Initializing WebKit before the scene is visible can leave a cold window
     // empty even when JavaScript can already query its document.
     private func mountWhenVisible() {
-        guard visibleScene else { return }
+        guard visibleScene, study == nil else { return }
         if mounted {
             if needsReload { loadClient() }
             else if awaitingDisplay { requestDisplay() }
@@ -411,9 +411,18 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
 
     @objc private func resume(_ note: Notification) {
         guard let scene = note.object as? UIScene, scene === viewIfLoaded?.window?.windowScene else { return }
-        study?.checkDeadline()
+        if let study = study { study.checkDeadline(); return }
+        resumeClient()
+    }
+
+    private func resumeClient(studyFailed: Bool = false) {
         if !clientReady || needsReload { mountWhenVisible(); return }
         webView.setNeedsDisplay()
+        if studyFailed {
+            webView.evaluateJavaScript("window.kotoriwaStudyUnavailable?.()", completionHandler: nil)
+            return
+        }
+        guard visibleScene else { return }
         webView.evaluateJavaScript("window.kotoriwaResume?.()", completionHandler: nil)
     }
 
@@ -452,14 +461,34 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             target.fragment = nil
             guard end > Date(), let login = target.url else { return }
             deviceSession.providerHost = nil
+            guard visibleScene, presentedViewController == nil, !isBeingDismissed else {
+                resumeClient(studyFailed: true)
+                return
+            }
             let vc = StudyController(login: login, end: end)
-            vc.onFailure = { [weak self] in
-                self?.webView.evaluateJavaScript("window.kotoriwaStudyUnavailable?.()", completionHandler: nil)
+            vc.onFinish = { [weak self] failed in
+                guard let self = self else { return }
+                self.study = nil
+                self.view.isUserInteractionEnabled = true
+                self.view.accessibilityElementsHidden = false
+                self.resumeClient(studyFailed: failed)
             }
             let nav = UINavigationController(rootViewController: vc)
-            nav.modalPresentationStyle = .fullScreen
+            // Keep the local course composited while the isolated viewer covers it.
+            // The underlying controller must not receive input or accessibility focus.
+            nav.modalPresentationStyle = .overFullScreen
             study = vc
-            present(nav, animated: true)
+            self.view.isUserInteractionEnabled = false
+            self.view.accessibilityElementsHidden = true
+            present(nav, animated: true) { [weak vc] in vc?.presentationCompleted() }
+            // A rejected or cancelled transition may not call its completion.
+            if presentedViewController !== nav {
+                vc.presentationRejected()
+            } else {
+                nav.transitionCoordinator?.animate(alongsideTransition: nil) { [weak vc] context in
+                    if context.isCancelled { vc?.presentationRejected() }
+                }
+            }
             return
         }
         if action.navigationType == .linkActivated, action.targetFrame?.isMainFrame == true,
@@ -487,7 +516,9 @@ final class StudyController: UIViewController, WKNavigationDelegate {
     private let host: String?
     private let end: Date
     private var expiration: Timer?
-    var onFailure: (() -> Void)?
+    var onFinish: ((Bool) -> Void)?
+    private var presented = false
+    private var closeRequested = false
     private var closing = false
 
     init(login: URL, end: Date) {
@@ -532,8 +563,24 @@ final class StudyController: UIViewController, WKNavigationDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "IPPO"
+        navigationController?.view.backgroundColor = .white
+        navigationController?.view.isOpaque = true
+        navigationController?.view.accessibilityViewIsModal = true
+        browser.isOpaque = true
+        browser.backgroundColor = .white
         browser.allowsBackForwardNavigationGestures = true
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .close, target: self, action: #selector(close))
+    }
+
+    // A fast failure must never try to dismiss a presentation still in flight.
+    func presentationCompleted() {
+        guard !closing, !presented else { return }
+        guard let nav = navigationController, nav.presentingViewController?.presentedViewController === nav else {
+            presentationRejected()
+            return
+        }
+        presented = true
+        guard !closeRequested, Date() < end else { close(); return }
         browser.navigationDelegate = self
         WKContentRuleListStore.default().compileContentRuleList(
             forIdentifier: "kotoriwa.study.privacy.1", encodedContentRuleList: Self.privacyRules
@@ -553,9 +600,16 @@ final class StudyController: UIViewController, WKNavigationDelegate {
 
     func checkDeadline() { if Date() >= end { close() } }
 
-    @objc private func close() { finish(failed: false) }
+    @objc private func close() {
+        guard presented else { closeRequested = true; return }
+        finish(failed: false)
+    }
 
     private func failed() { finish(failed: true) }
+
+    func presentationRejected() {
+        if !presented { finish(failed: true) }
+    }
 
     private func finish(failed: Bool) {
         guard !closing else { return }
@@ -564,9 +618,14 @@ final class StudyController: UIViewController, WKNavigationDelegate {
         entry = nil
         browser.navigationDelegate = nil
         browser.stopLoading()
-        let callback = failed && Date() < end ? onFailure : nil
-        onFailure = nil
-        dismiss(animated: true, completion: callback)
+        let notifyFailure = failed && Date() < end
+        let finish = onFinish
+        onFinish = nil
+        let callback: (() -> Void)? = { finish?(notifyFailure) }
+        // Dismiss from the presenter, including any full-screen media above the lesson.
+        guard presented, let nav = navigationController, let presenter = nav.presentingViewController,
+              presenter.presentedViewController === nav else { callback?(); return }
+        presenter.dismiss(animated: true, completion: callback)
     }
 
     // A login ticket is single use. Return to the course instead of reloading it.
