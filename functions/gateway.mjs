@@ -89,7 +89,7 @@ export function burstFilter(now = Date.now) {
 // Learning clients only need server-verified intervals. Web account responses stay unchanged.
 export function learningView(value) {
   const {profile,authTime,consented,dataConsent,order,upcoming,accessState}=value;
-  const windows=[value.assignedWindow,order,upcoming].filter(Boolean).map(({start,end})=>({start,end}));
+  const windows=[value.assignedWindow,order,upcoming,value.extraWindow].filter(Boolean).map(({start,end})=>({start,end}));
   return {profile,authTime,consented,dataConsent,windows,...(accessState ? {accessState} : {})};
 }
 export function gateway({ db, auth, identity, service, store, checkout, studyOrigin, studyTenant=null, now = Date.now, burst = burstFilter(now) }) {

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Timestamp} from 'firebase-admin/firestore';
-import {gateway} from '../gateway.mjs';
+import {gateway,learningView} from '../gateway.mjs';
 import {ippo,Failure} from '../ippo.mjs';
-import {makeService,receipt,month} from '../access.mjs';
+import {makeService,receipt,month,trackedKey} from '../access.mjs';
 import {square} from '../square.mjs';
 import {lifecycle} from '../lifecycle.mjs';
 
@@ -63,6 +63,89 @@ test('extend only across a verified contiguous month with the same scope',async(
     const entry=await s.enter(who,true);
     assert.equal(entry.until,state==='paid'?clock+30*86400000:boundary);
   }
+});
+function januarySession(year=2027) {
+  const {db,rows}=fixture();
+  const time=Date.parse(year+'-01-31T12:00:00+09:00');
+  const feb=Date.parse(year+'-02-01T00:00:00+09:00');
+  const mar=Date.parse(year+'-03-01T00:00:00+09:00');
+  const account=rows.get('profiles/fixture');
+  account[trackedKey()]=year+'-03';
+  const ref=m=>'memberships/fixture/months/'+year+'-0'+m;
+  for(const n of [1,2,3])rows.set(ref(n),{...record(year+'-0'+n),paidAt:Timestamp.fromMillis(time-1000)});
+  const person={...who,authTime:time};
+  const link='ippoBindings/fixture';
+  const origin='https://course.invalid';
+  rows.set(link,{email:person.email,providerOrigin:origin,providerTenant:'site-test',
+    learnerId:1,providerStatus:'active',state:'enabled'});
+  const calls=[];
+  const run=db.runTransaction,doc=db.doc;
+  db.runTransaction=fn=>run(tx=>fn({...tx,getAll:async(...refs)=>{
+    calls.push(refs.map(r=>r.path));
+    return tx.getAll(...refs);
+  }}));
+  db.doc=path=>({...doc(path),get:async()=>{calls.push([path]);return doc(path)}});
+  const service=makeService(db,{origin,tenant:'site-test',enter:async()=>({expiresAt:time+60000})},()=>time);
+  const windows=async()=>learningView(await service.profile(person,{},false)).windows;
+  return {time,feb,mar,rows,ref,account,link,person,windows,service,
+    thirdReads:()=>calls.filter(paths=>paths.includes(ref(3)))};
+}
+test('F01 short February keeps a paid session until its original 30-day limit',async()=>{
+  for(const year of [2027,2028]){
+    const f=januarySession(year);
+    const end=f.time+30*86400000;
+    assert.equal((end-f.mar)/3600000,year===2027?36:12);
+    const windows=await f.windows();
+    assert.equal(windows.length,3);
+    assert.deepEqual(windows[2],{start:f.mar,end});
+    assert.deepEqual(f.thirdReads(),[[f.ref(3),f.link]]);
+    assert.equal((await f.service.enter(f.person)).until,end);
+    assert.deepEqual(f.thirdReads(),[[f.ref(3),f.link],[f.ref(3)]]);
+    const portal=await f.service.profile(f.person);
+    assert.equal(portal.paidThrough,year+'-03');
+    assert.equal(portal.extraWindow,undefined);
+  }
+});
+test('F01 no third lookup at the exact limit or without a paid-month hint',async()=>{
+  for(const kind of ['limit','hint','interrupted']){
+    const f=januarySession();
+    if(kind==='limit')f.person.authTime=f.mar-30*86400000;
+    if(kind==='hint')f.account[trackedKey()]='2027-02';
+    if(kind==='interrupted')f.rows.delete(f.ref(2));
+    const end=kind==='interrupted'?f.feb:f.mar;
+    assert.equal((await f.windows()).at(-1).end,end);
+    assert.equal((await f.service.enter(f.person)).until,end);
+    assert.deepEqual(f.thirdReads(),[]);
+  }
+});
+test('F02 future timestamps, unverified, wrong period or wrong mode never extend a session',async()=>{
+  for(const n of [2,3])for(const change of [
+    {paidAt:Timestamp.fromMillis(Date.parse('2027-01-31T12:00:01+09:00'))},
+    {period:undefined},{period:'2027-04'},{mode:'production'},{paymentVerified:false},
+    {state:'review'},{revoked:true},{amountJPY:1}
+  ]){
+    const f=januarySession();
+    Object.assign(f.rows.get(f.ref(n)),change);
+    const end=n===2?f.feb:f.mar;
+    assert.equal((await f.windows()).at(-1).end,end);
+    assert.equal((await f.service.enter(f.person)).until,end);
+    if(n===2)assert.deepEqual(f.thirdReads(),[]);
+  }
+});
+test('F02 a course change ends the viewer but preserves sign-in; another tenant cannot extend',async()=>{
+  for(const n of [2,3]){
+    const f=januarySession();
+    f.rows.get(f.ref(n)).visibleCourseIds=[21];
+    assert.equal((await f.windows()).at(-1).end,f.time+30*86400000);
+    assert.equal((await f.service.enter(f.person)).until,n===2?f.feb:f.mar);
+  }
+  const f=januarySession();
+  f.rows.get(f.link).providerTenant='other-site';
+  assert.equal((await f.windows()).at(-1).end,f.mar);
+  await assert.rejects(f.service.enter(f.person),/REVIEW/);
+  f.rows.delete(f.link);
+  assert.equal((await f.windows()).at(-1).end,f.time+30*86400000);
+  assert.ok(!f.rows.has(f.link));
 });
 test('course ancestors do not expose siblings and scoped provisioning confirms effective visibility',async()=>{
   const {db,rows}=fixture();

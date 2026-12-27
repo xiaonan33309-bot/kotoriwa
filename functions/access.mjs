@@ -139,6 +139,27 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     const start = millis(p.seat.start), end = millis(p.seat.end);
     return matches(p) && start <= at && at < end && end - start <= 30 * day ? {start,end} : null;
   }
+  // A future month's effective date is not the payment verification clock.
+  function prepaid(row, start, at) {
+    if (row?.period !== month(start) || !(millis(row.paidAt) <= at)) return null;
+    return receipt(row, start);
+  }
+  // Thirty days can touch a third JST month only across a short February.
+  // Require a verified uninterrupted chain. Hints only avoid unneeded reads.
+  async function thirdWindow(who, account, current, follow, at, read, scope) {
+    const limit = who.authTime + 30 * day;
+    if (!current || !follow || current.end !== follow.start || !(limit > follow.end)) return;
+    const period = month(follow.end);
+    const hints = [account?.[trackedKey()], current.termEnd, follow.termEnd];
+    if (!hints.some(p => validPeriod(p) && p >= period)) return;
+    const row = await read(db.doc(root + who.uid + '/months/' + period));
+    const extra = prepaid(row, follow.end, at);
+    if (!extra || extra.start !== follow.end) return;
+    // The account may remain signed in when the next course selection changes.
+    // An existing study page, however, must end at the scope boundary.
+    if (scope !== undefined && JSON.stringify(scope) !== JSON.stringify(row.visibleCourseIds ?? null)) return;
+    return { start: extra.start, end: Math.min(extra.end, limit) };
+  }
   const { sync, midnight, monthEnd, removePending } = lifecycle(db, provider, now, docs, access, month, bounds, removeIdentity);
   const allowed = (p, r, who) => {
     if (
@@ -153,7 +174,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     return p;
   };
   async function profile(who, data = {}, portal = true) {
-    const { profile, paid } = docs(who.uid);
+    const { profile, paid, link } = docs(who.uid);
     return db.runTransaction(async (tx) => {
       const [a, b] = await tx.getAll(profile, paid);
       const old = a.data(),
@@ -190,8 +211,16 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         tracked >= nextPeriod || b.data()?.termEnd >= nextPeriod
         ? (await tx.get(db.doc(root + who.uid + '/months/' + nextPeriod))).data()
         : null;
-      const upcoming = receipt(nextRow, next);
+      const upcoming = portal ? receipt(nextRow, next) : prepaid(nextRow, next, at);
       const order = receipt(b.data(), at);
+      const extra = !portal && await thirdWindow(who, old, order, upcoming, at, async ref => {
+        // Receipts do not identify the learning tenant. Check an existing
+        // binding in the same read, without requiring the first handoff.
+        const [third, linked] = await tx.getAll(ref, link);
+        const bound = linked.data();
+        if (bound && (bound.email !== email || !sameProvider(provider, bound, old))) return;
+        return third.data();
+      });
       // H5 can prepay repeatedly. The learner App only needs its bounded session window.
       const tail = portal && order ? await paidTail(tx,k=>db.doc(root+who.uid+'/months/'+k),at,order,
         tracked>nextPeriod?tracked:nextPeriod,nextRow??null) : {};
@@ -214,6 +243,7 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
         profile: { name: record.name, nick: record.nick, email },
         order,
         upcoming,
+        ...(extra ? {extraWindow:extra} : {}),
         ...(pendingPlans.length?{pendingPlans}:{}),
         ...(tail.through?{paidThrough:tail.through,lastPurchase:tail.latest}:{}),
         ...(reviewPeriods.length?{reviewPeriods}:{}),
@@ -393,16 +423,20 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       if(bound.email!==who.email || JSON.stringify(bound.scope??null)!==JSON.stringify(scope) ||
           (scope!==null && !Array.isArray(bound.visible))) throw new Failure('SYNCING');
       if(scope!==null && courseId!==undefined && !bound.visible.includes(courseId)) throw new Failure('COURSE');
-      const current = access(a.data(), b.data(), now());
-      if (final && !a.data().seat &&
+      const at = now();
+      const current = access(a.data(), b.data(), at);
+      if (!current || paid.id !== month(at)) throw new Failure('DENIED');
+      if (final && !a.data().seat && current.end < who.authTime + 30 * day &&
           (a.data().nextPeriod===month(current.end)||b.data()?.termEnd>=month(current.end)||
            a.data()[trackedKey()]>=month(current.end))) {
         const future = await db.doc(root + uid + '/months/' + month(current.end)).get();
-        const follow = receipt(future.data(), current.end);
+        const follow = prepaid(future.data(), current.end, at);
         // Never extend the viewer across a change in course scope.
         if (follow && follow.start === current.end &&
-            JSON.stringify(b.data()?.visibleCourseIds ?? null) === JSON.stringify(future.data()?.visibleCourseIds ?? null))
-          return follow.end;
+            JSON.stringify(scope) === JSON.stringify(future.data()?.visibleCourseIds ?? null)) {
+          const extra = await thirdWindow(who, a.data(), current, follow, at, async ref => (await ref.get()).data(), scope);
+          return extra?.end ?? follow.end;
+        }
       }
       return current.end;
     }
