@@ -10,9 +10,12 @@ app=host.read_text()
 def once(s,needle,r):
     assert s.count(needle)==1,needle
     return s.replace(needle,r)
+app=once(app, 'var hasLocalSession: Bool { UserDefaults.standard.bool(forKey: savedHere) }',
+    'var hasLocalSession: Bool { CommandLine.arguments.contains("-qaSavedFlag") || UserDefaults.standard.bool(forKey: savedHere) }')
 app=once(app,'    private var clientReady = false',r'''    private var clientReady = false
     private var qaStart: TimeInterval = 0
     private var qaLoads = 0
+    private weak var qaFirstView: WKWebView?
     private var qaOld: WKNavigation?
     private var qaNext: WKNavigation?
     private var qaResumes = 0
@@ -65,6 +68,11 @@ app=once(app,'    private var clientReady = false',r'''    private var clientRea
         }
         qaLoads += 1
         qaMark("start\(qaLoads)")
+        if CommandLine.arguments.contains("-qaLate") {
+            if qaLoads == 1 { qaFirstView = webView }
+            if qaLoads == 2 && qaFirstView !== webView { qaMark("replaced") }
+            return
+        }
         if qaLoads == 1 {
             DispatchQueue.main.asyncAfter(deadline:.now()+1) { self.qaMark("early") }
             qaPoll()
@@ -106,6 +114,17 @@ key='    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!)
 app=once(app,key,key+r'''
         if CommandLine.arguments.contains("-qaBaseline") { qaForward(webView,didFinish:navigation);return }
         guard let actual = navigation else { qaMark("missingNavigation");return }
+        if CommandLine.arguments.contains("-qaLate") {
+            guard actual === startupNavigation else { return }
+            if qaLoads == 1 {
+                qaMark("firstFinish")
+                let delay = max(0, 16 - (ProcessInfo.processInfo.systemUptime - qaStart))
+                DispatchQueue.main.asyncAfter(deadline:.now() + delay) {
+                    self.qaForward(webView,didFinish:actual)
+                }
+            } else { qaForward(webView,didFinish:actual) }
+            return
+        }
         if qaLoads == 1 {
             qaOld = actual
             qaMark("firstFinish")
@@ -157,6 +176,7 @@ s=once(s,'\n        case "1-Flow":',r'''
 driver.write_text(s)
 runner=Path('qa/iphone.py')
 s=runner.read_text()
+s=once(s,'time.monotonic()-started<1390','time.monotonic()-started<1880')
 s=s[:s.index('def verify():')]+r'''
 def state():
     f=doc/'qa-state.json'
@@ -179,8 +199,9 @@ def verify():
     sim('launch',udid,bid,'-qaBaseline','-AppleLanguages','(en)','-AppleLocale','en_US',seconds=220)
     a=step('1-Start',195,True,'1-Normal')
     b=step('2-Login',150,True,'2-Normal')
-    assert a.get('interactive') and a.get('page')=='A01' and b.get('interactive') and b.get('page')=='A02'
-    print('CASE OS-01 PASS ordinary cold launch A01 and A02 without notification delay',flush=True)
+    ordinary=bool(a.get('interactive') and a.get('page')=='A01' and b.get('interactive') and b.get('page')=='A02')
+    print('NATIVE load seconds',k,json.dumps(report['timings']),flush=True)
+    print('CASE OS-01','PASS' if ordinary else 'FAIL','ordinary cold launch A01 and A02 without notification delay',flush=True)
     sim('terminate',udid,bid,seconds=55)
     for filename in ['kw-action','kw-1-Start.json','kw-2-Login.json']:
         (doc/filename).unlink(missing_ok=True)
@@ -252,7 +273,23 @@ def verify():
     assert typed.get('entry') and typed.get('keyInput') and data['realInputLate']==0
     assert data['realInputLoads']==3 and 'start4' not in data
     print('CASE MAIN-IOS-01 native typed input retires fallback; no extra load PASS',flush=True)
-    return True
+    for flag in ['Guest','SavedFlag']:
+        sim('terminate',udid,bid,seconds=55)
+        for filename in ['kw-action','kw-1-Start.json','qa-state.json','qa-ack','qa-late-ack']:
+            (doc/filename).unlink(missing_ok=True)
+        wall_start=time.time()
+        sim('launch',udid,bid,'-qaLate','-qa'+flag,'-AppleLanguages','(en)','-AppleLocale','en_US',seconds=220)
+        record=wait_for('ready',245)
+        assert record['timer1']>=14.95 and record['shown1CanRetry']==1
+        assert record['shown1Enabled']==0 and record['shown1Cover']==1
+        assert record['readyEnabled']==1 and record['readyLate']==1 and 'press' not in record
+        expected=2 if flag=='Guest' else 1
+        assert record['readyLoads']==expected and ('replaced' in record)==(expected==2)
+        row=step('1-Start',100,True,'Slow-'+flag)
+        assert row.get('interactive') and row.get('page')=='A01' and state()['readyLoads']==expected
+        assert 'start'+str(expected+1) not in state()
+        print('CASE MAIN-IOS-01 delayed first document',flag,'local loads',expected,'visible A01 PASS',flush=True)
+    return ordinary
 '''+s[s.index('passed=False\n'):]
 runner.write_text(s)
 print('QA-NATIVE prepared isolated slow navigation study')

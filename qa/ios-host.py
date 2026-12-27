@@ -50,6 +50,7 @@ study = once(study, 'dismiss(animated: true, completion: callback)',
 
 driver = read('qa/PhoneDimensions.swift')
 driver = once(driver, 'runner.view = web', 'runner.view = web\n        QAOffline.client = web')
+driver = once(driver, 'runner.view = newClient', 'runner.view = newClient\n        QAOffline.client = newClient')
 driver = once(driver, 'let limit = cmd == "1-Start" ? 58 : 14',
               'let limit = cmd == "1-Flow" ? 900 : (cmd == "1-Start" ? 58 : 14)')
 driver = once(driver, 'flow:document.documentElement.dataset.flow', 'probe:document.documentElement.dataset.hostProbe||"none",flow:document.documentElement.dataset.flow')

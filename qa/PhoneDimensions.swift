@@ -38,6 +38,12 @@ private final class PhoneDimensions: NSObject {
         mark("observer")
         runner.observe()
     }
+    static func rebound(to newClient: WKWebView) {
+        guard let runner = trial, runner.view !== newClient else { return }
+        runner.view = newClient
+        runner.last = ""
+        runner.attempts = 0
+    }
     private static func findIn(_ v: UIView) -> WKWebView? {
         if let web = v as? WKWebView { return web }
         for c in v.subviews { if let hit = findIn(c) { return hit } }
@@ -89,7 +95,7 @@ private final class PhoneDimensions: NSObject {
         default: break
         }
         DispatchQueue.main.asyncAfter(deadline:.now() + 2.1) { [weak self] in
-            guard let runner=self,let w=runner.view else {return}
+            guard let runner=self,let w=runner.view,w === web else {return}
             PhoneDimensions.mark("observe-" + cmd)
             if cmd == "3-Keyboard" && !runner.usedKeyInput && runner.keyboard.height > 0,
                let target = PhoneDimensions.inputTarget(w) {
@@ -104,6 +110,7 @@ private final class PhoneDimensions: NSObject {
             (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {entry:document.querySelector("input[name=email]")?.value==="kwtest",transition:window.__qaTransition||null,flow:document.documentElement.dataset.flow||"not-run",bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
             """
             w.evaluateJavaScript(js) { value,error in
+                guard runner.view === w else { return }
                 PhoneDimensions.mark("response-" + cmd)
                 if error != nil { PhoneDimensions.mark("js-error-" + cmd) }
                 var rec = value as? [String:Any] ?? [:]

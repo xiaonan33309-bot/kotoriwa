@@ -220,7 +220,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
 
     @objc private func reloadLateClient() {
         guard clientReady, visibleScene, !lateRetry.isHidden, study == nil else { return }
-        loadClient()
+        replaceClient(keepRecovery: false)
     }
 
     private func clearRecovery() {
@@ -261,11 +261,28 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     private func mountWhenVisible() {
         guard visibleScene, study == nil else { return }
         if mounted {
-            if needsReload { loadClient() }
+            if needsReload { replaceClient(keepRecovery: false) }
             else if awaitingDisplay { requestDisplay() }
             return
         }
         mounted = true
+        installClient(keepRecovery: false)
+    }
+
+    // Reloading the same document does not replace a stalled rendering surface.
+    // Retire its bridge and callbacks before installing a fresh local view.
+    private func replaceClient(keepRecovery: Bool) {
+        startupNavigation = nil
+        webView.navigationDelegate = nil
+        webView.configuration.userContentController.removeScriptMessageHandler(
+            forName: "kotoriwaSession", contentWorld: .page)
+        webView.stopLoading()
+        webView.removeFromSuperview()
+        webView = WKWebView(frame: view.bounds, configuration: WKWebViewConfiguration())
+        installClient(keepRecovery: keepRecovery)
+    }
+
+    private func installClient(keepRecovery: Bool) {
         let guide = view.safeAreaLayoutGuide
         webView.configuration.userContentController.addScriptMessageHandler(
             deviceSession, contentWorld: .page, name: "kotoriwaSession")
@@ -287,7 +304,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         edge.edges = .left
         webView.addGestureRecognizer(edge)
         view.layoutIfNeeded()
-        loadClient()
+        loadClient(keepRecovery: keepRecovery)
     }
 
     private func coverClient() {
@@ -334,7 +351,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         // surface. Replace the bundled welcome document once, while covered.
         // Never replay session restoration, a manual retry, or learner input.
         if startupTimedOut, canReplaceLateWelcome, !deviceSession.hasLocalSession {
-            loadClient(keepRecovery: true)
+            replaceClient(keepRecovery: true)
             return
         }
         awaitingDisplay = false
@@ -376,7 +393,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         if navigation === startupNavigation, (error as NSError).code != NSURLErrorCancelled { failedStartup() }
     }
 
-    private func loadClient(keepRecovery: Bool = false) {
+    private func loadClient(keepRecovery: Bool) {
         canReplaceLateWelcome = firstDocument && !deviceSession.hasLocalSession
         firstDocument = false
         startupTimedOut = false
@@ -427,6 +444,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.webView else { return }
         stopDisplayWait()
         awaitingDisplay = false
         startupNavigation = nil
@@ -441,7 +459,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
 
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url else {
+        guard view === webView, let url = action.request.url else {
             decisionHandler(.cancel)
             return
         }
@@ -594,8 +612,11 @@ final class StudyController: UIViewController, WKNavigationDelegate {
             self.browser.configuration.userContentController.add(rules)
             self.browser.load(URLRequest(url: login, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
         }
-        expiration = Timer.scheduledTimer(timeInterval: max(0.01, end.timeIntervalSinceNow),
-                                          target: self, selector: #selector(close), userInfo: nil, repeats: false)
+        // Continue checking expiry while a learner is dragging or scrolling.
+        let timer = Timer(timeInterval: max(0.01, end.timeIntervalSinceNow),
+                          target: self, selector: #selector(close), userInfo: nil, repeats: false)
+        expiration = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     func checkDeadline() { if Date() >= end { close() } }
