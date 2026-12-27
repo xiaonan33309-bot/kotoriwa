@@ -6,7 +6,7 @@ on:
         description: 'Which checks to run'
         type: choice
         default: all
-        options: [all, services, web, devices, study, study-ios, study-ios-intel, recovery, restart, supplement, study-large, calendars, study-android, study-extra]
+        options: [all, services, web, devices, study, study-ios, study-ios-intel, recovery, restart, supplement, study-large, calendars, study-android, study-extra, ios-check, ios-small, ios-large, ios-retry-small, ios-retry-large]
 permissions:
   contents: read
 env:
@@ -169,6 +169,12 @@ jobs:
               selected.append({'suite':'study','area':'iphone-large'})
           if os.environ['SUITE'] in ('study-android','study-extra'):
               selected.append({'suite':'study','area':'android'})
+          if os.environ['SUITE'] == 'ios-check':
+              selected = [{'suite':suite, 'area':area} for suite in ('devices','recovery','study')
+                          for area in ('iphone-small','iphone-large')]
+          if os.environ['SUITE'] in ('ios-small','ios-large','ios-retry-small','ios-retry-large'):
+              mode=os.environ['SUITE']
+              selected=[{'suite':'recovery' if '-retry-' in mode else 'devices','area':'iphone-'+mode.split('-')[-1]}]
           assert selected
           with open(os.environ['GITHUB_OUTPUT'],'a') as output:
               print('tests='+json.dumps({'include':selected}),file=output)

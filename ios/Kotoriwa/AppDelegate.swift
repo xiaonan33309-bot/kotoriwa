@@ -95,17 +95,17 @@ private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
 }
 
 final class LearnerController: UIViewController, WKNavigationDelegate {
-    private lazy var webView: WKWebView = {
-        let config = WKWebViewConfiguration()
-        // The client is one local, self-contained document. Present it as one unit.
-        config.suppressesIncrementalRendering = true
-        return WKWebView(frame: .zero, configuration: config)
-    }()
+    // The native cover already shields partial content. Let WebKit paint
+    // progressively, including on a slow first launch of its content process.
+    private lazy var webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     private let deviceSession = DeviceSession()
     private weak var study: StudyController?
     private let startupCover = UIView()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let retry = UIButton(type: .system)
+    private let lateRetry = UIButton(type: .system)
+    private var clientBottom: NSLayoutConstraint?
+    private var recoveryAttempt = 0
     private var startup: Timer?
     private var clientReady = false
     private var mounted = false
@@ -158,6 +158,24 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         button.cornerStyle = .large
         retry.configuration = button
         retry.addTarget(self, action: #selector(retryStartup), for: .touchUpInside)
+        // Keep a native recovery action outside the document if a timed-out
+        // load later completes. It never covers a web control.
+        var recovery = UIButton.Configuration.plain()
+        recovery.title = button.title
+        recovery.image = button.image
+        recovery.imagePadding = 8
+        recovery.baseForegroundColor = UIColor(white: 0.13, alpha: 1)
+        lateRetry.configuration = recovery
+        lateRetry.translatesAutoresizingMaskIntoConstraints = false
+        lateRetry.isHidden = true
+        lateRetry.addTarget(self, action: #selector(reloadLateClient), for: .touchUpInside)
+        view.insertSubview(lateRetry, belowSubview: startupCover)
+        NSLayoutConstraint.activate([
+            lateRetry.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            lateRetry.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor),
+            lateRetry.heightAnchor.constraint(equalToConstant: 48),
+            lateRetry.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        ])
         for item in [spinner as UIView, retry as UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
             startupCover.addSubview(item)
@@ -195,6 +213,44 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         mountWhenVisible()
     }
 
+    @objc private func reloadLateClient() {
+        guard clientReady, visibleScene, !lateRetry.isHidden, study == nil else { return }
+        loadClient()
+    }
+
+    private func clearRecovery() {
+        recoveryAttempt += 1
+        lateRetry.isHidden = true
+        clientBottom?.constant = 0
+    }
+
+    private func offerRecovery() {
+        let attempt = recoveryAttempt
+        lateRetry.isHidden = false
+        clientBottom?.constant = -48
+        view.layoutIfNeeded()
+        // A document can report ready before the first visible frame. Keep
+        // recovery until a user actually interacts with the local client.
+        // No pixels, field values, gestures or URLs cross this boundary.
+        let interaction = """
+            return await new Promise(done => {
+                const touched = e => {
+                    if (!e.isTrusted || !e.target.closest?.('button, a, input, select, textarea')) return;
+                    document.removeEventListener('click', touched, true);
+                    document.removeEventListener('input', touched, true);
+                    done(true);
+                };
+                document.addEventListener('click', touched, true);
+                document.addEventListener('input', touched, true);
+            });
+            """
+        webView.callAsyncJavaScript(interaction, arguments: [:], in: nil, in: .defaultClient) { [weak self] result in
+            guard let self = self, self.recoveryAttempt == attempt,
+                  case .success(let value) = result, value as? Bool == true else { return }
+            self.clearRecovery()
+        }
+    }
+
     // Initializing WebKit before the scene is visible can leave a cold window
     // empty even when JavaScript can already query its document.
     private func mountWhenVisible() {
@@ -214,11 +270,13 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         webView.scrollView.bounces = false
         webView.allowsLinkPreview = false
         view.insertSubview(webView, at: 0)
+        let bottom = webView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        clientBottom = bottom
         NSLayoutConstraint.activate([
             webView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
             webView.topAnchor.constraint(equalTo: guide.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+            bottom
         ])
         let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(goBack(_:)))
         edge.edges = .left
@@ -228,6 +286,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     }
 
     private func coverClient() {
+        clearRecovery()
         startupCover.isHidden = false
         webView.isUserInteractionEnabled = false
         webView.accessibilityElementsHidden = true
@@ -271,6 +330,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         startupCover.isHidden = true
         webView.accessibilityElementsHidden = false
         webView.isUserInteractionEnabled = true
+        if !retry.isHidden { offerRecovery() }
         clientReady = true
         startup?.invalidate()
         spinner.stopAnimating()

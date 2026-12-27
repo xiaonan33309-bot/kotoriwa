@@ -33,11 +33,29 @@ app=once(app,'    private var clientReady = false',r'''    private var clientRea
         qaTimes[label+"Hidden"] = startupCover.isHidden ? 1 : 0
         qaTimes[label+"Cover"] = !startupCover.isHidden && startupCover.isOpaque && startupCover.frame.contains(view.bounds) ? 1 : 0
         qaTimes[label+"Spinner"] = spinner.isAnimating ? 1 : 0
+        qaTimes[label+"Late"] = lateRetry.isHidden ? 0 : 1
         qaTimes[label+"Resumes"] = Double(qaResumes)
         if let raw = try? JSONSerialization.data(withJSONObject:qaTimes) { try? raw.write(to:qaFile,options:.atomic) }
     }
     @objc private func qaBackground(_ note: Notification) {
         if let scene = note.object as? UIScene, scene === viewIfLoaded?.window?.windowScene { qaMark("background") }
+    }
+    private func qaWaitLate() {
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.25) { [weak self] in
+            guard let self = self, self.qaLoads == 2 else { return }
+            let ack = self.qaFile.deletingLastPathComponent().appendingPathComponent("qa-late-ack")
+            guard FileManager.default.fileExists(atPath:ack.path) else { self.qaWaitLate(); return }
+            self.view.layoutIfNeeded()
+            let box = self.lateRetry.convert(self.lateRetry.bounds, to:self.view)
+            let hit = self.view.hitTest(CGPoint(x:box.midX, y:box.midY),with:nil)
+            guard self.visibleScene, !self.lateRetry.isHidden, self.lateRetry.isEnabled,
+                  box.height >= 44, box.minY >= self.webView.frame.maxY - 0.5,
+                  hit === self.lateRetry || hit?.isDescendant(of:self.lateRetry) == true
+            else { self.qaMark("miss"); return }
+            self.qaMark("latePress")
+            self.lateRetry.sendActions(for:.touchUpInside)
+            if self.qaLoads != 3 || !self.lateRetry.isHidden { self.qaMark("badRetry") }
+        }
     }
     private func qaObserve() {
         if CommandLine.arguments.contains("-qaBaseline") { return }
@@ -99,13 +117,21 @@ app=once(app,key,key+r'''
                 guard self.startupNavigation === actual, !self.clientReady, !self.awaitingDisplay,
                       self.displayLink == nil, !webView.isUserInteractionEnabled else { self.qaMark("staleAccepted");return }
                 self.qaMark("oldIgnored")
+                // Reproduce a delayed second completion. Simulate only the
+                // timeout handler here; load 1 uses the live 15 s timer.
+                self.failedStartup()
+                self.qaWaitLate()
                 self.qaForward(webView, didFinish:actual)
             }
+        } else if qaLoads == 3, qaTimes["latePress"] != nil, actual === startupNavigation {
+            failedStartup()
+            qaForward(webView, didFinish:actual)
         } else { qaMark("unplanned") }
     }
 
     private func qaForward(_ webView: WKWebView, didFinish navigation: WKNavigation!) {''')
 app=once(app,'        webView.evaluateJavaScript("window.kotoriwaResume?.()"','        qaResumes += 1\n        qaMark("active")\n        webView.evaluateJavaScript("window.kotoriwaResume?.()"')
+app=once(app,'            self.clearRecovery()','            self.clearRecovery()\n            self.qaMark("realInput")')
 host.write_text(app)
 driver=Path('qa/PhoneDimensions.swift')
 s=driver.read_text()
@@ -139,7 +165,7 @@ def wait_for(mark,t=140):
     end=time.monotonic()+t
     while time.monotonic()<end:
         data=state()
-        if any(err in data for err in ('miss','badRetry','staleAccepted','unplanned','missingNavigation','start3')):
+        if any(err in data for err in ('miss','badRetry','staleAccepted','unplanned','missingNavigation')) or ('start3' in data and 'latePress' not in data):
             raise ValueError('unexpected transition before '+mark)
         if mark in data:return data
         time.sleep(.25)
@@ -184,6 +210,7 @@ def verify():
     assert data['pressLoads']==1 and data['pressCanRetry']==1 and data['newNavigationCanRetry']==0
     assert data['oldIgnoredLoads']==2 and data['oldIgnoredEnabled']==data['newNavigationEnabled']==0
     assert data['readyEnabled']==1 and data['readyCanRetry']==data['readySpinner']==0
+    assert data['readyLate']==1
     assert data['shown1']<=data['press']<=data['start2']<=data['newNavigation']<=data['secondFinish']<data['oldIgnored']<data['ready']
     first=step('1-Start',110)
     second=step('2-Login',120)
@@ -207,6 +234,24 @@ def verify():
     assert data['activeHidden']==1 and data['activeCover']==data['activeAX']==0
     assert before['actualResume']==0 and after['actualResume']==1
     print('CASE A04-01 PASS iOS A02 same process, input retained, extra file loads=0, resume calls=1, extra JS fetch/XHR=0',flush=True)
+    assert data['activeLate']==1 and 'start3' not in data
+    (doc/'kw-1-Start.json').unlink(missing_ok=True)
+    (doc/'qa-late-ack').touch()
+    late=wait_for('start3',45)
+    assert late['latePressLoads']==2 and late['start3Loads']==3 and late['start3Late']==0
+    fresh=step('1-Start',180,True,'Late-Reloaded')
+    assert fresh.get('interactive') and fresh.get('page')=='A01'
+    assert state()['readyLoads']==3 and 'start4' not in state()
+    print('CASE MAIN-IOS-01 late recovery button outside content, retained through synthetic input, one explicit reload, visible A01 PASS',flush=True)
+    assert state()['readyLate']==1
+    (doc/'kw-2-Login.json').unlink(missing_ok=True)
+    login=step('2-Login',120,True,'Late-Login')
+    assert login.get('page')=='A02' and 'realInput' not in state()
+    typed=step('3-Keyboard',165)
+    data=wait_for('realInput',50)
+    assert typed.get('entry') and typed.get('keyInput') and data['realInputLate']==0
+    assert data['realInputLoads']==3 and 'start4' not in data
+    print('CASE MAIN-IOS-01 native typed input retires fallback; no extra load PASS',flush=True)
     return True
 '''+s[s.index('passed=False\n'):]
 runner.write_text(s)
