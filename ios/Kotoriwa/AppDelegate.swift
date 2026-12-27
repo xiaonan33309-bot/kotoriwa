@@ -106,6 +106,9 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     private let lateRetry = UIButton(type: .system)
     private var clientBottom: NSLayoutConstraint?
     private var recoveryAttempt = 0
+    private var firstDocument = true
+    private var canReplaceLateWelcome = false
+    private var startupTimedOut = false
     private var startup: Timer?
     private var clientReady = false
     private var mounted = false
@@ -209,6 +212,8 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
 
     @objc private func retryStartup() {
         guard !clientReady else { return }
+        firstDocument = false
+        canReplaceLateWelcome = false
         needsReload = true
         mountWhenVisible()
     }
@@ -325,6 +330,13 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         stopDisplayWait()
         guard awaitingDisplay, visibleScene, webView.window === view.window,
               !webView.bounds.isEmpty else { return }
+        // A very slow WebKit launch may return a laid-out but blank first
+        // surface. Replace the bundled welcome document once, while covered.
+        // Never replay session restoration, a manual retry, or learner input.
+        if startupTimedOut, canReplaceLateWelcome, !deviceSession.hasLocalSession {
+            loadClient(keepRecovery: true)
+            return
+        }
         awaitingDisplay = false
         startupNavigation = nil
         startupCover.isHidden = true
@@ -364,19 +376,23 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         if navigation === startupNavigation, (error as NSError).code != NSURLErrorCancelled { failedStartup() }
     }
 
-    private func loadClient() {
+    private func loadClient(keepRecovery: Bool = false) {
+        canReplaceLateWelcome = firstDocument && !deviceSession.hasLocalSession
+        firstDocument = false
+        startupTimedOut = false
         stopDisplayWait()
         awaitingDisplay = false
         needsReload = false
         clientReady = false
         coverClient()
         startup?.invalidate()
-        retry.isHidden = true
-        spinner.startAnimating()
+        retry.isHidden = !keepRecovery
+        if !keepRecovery { spinner.startAnimating() }
         startup = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
             guard let self = self, !self.clientReady else { return }
-            // A slow navigation may still complete. Offer explicit recovery
-            // without cancelling it or replaying the client's session restore.
+            self.startupTimedOut = true
+            // A slow navigation can still finish. Keep recovery available
+            // without cancelling it or replaying a saved session.
             self.failedStartup()
         }
         guard let page = Bundle.main.url(forResource: "client", withExtension: "html") else {

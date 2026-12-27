@@ -183,7 +183,7 @@ try:
         status=sim('bootstatus',udid,'-b',seconds=595,check=False)
         event('bootstatus '+str(status.returncode))
     except sp.TimeoutExpired:event('bootstatus timeout')
-    sim('install',udid,str(app),seconds=200)
+    sim('install',udid,str(app),seconds=600)
     event('installed')
     doc=P(sim('get_app_container',udid,bid,'data',seconds=120).stdout.strip())/'Documents'
     assert doc.is_absolute() and ('CoreSimulator' in str(doc) or '/Containers/Data/Application/' in str(doc))

@@ -28,6 +28,9 @@ for point,stage in [('let window = UIWindow(windowScene: scene)','scene'),('star
 needle='    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {'
 assert app.count(needle)==1
 app=app.replace(needle,needle+'\n        PhoneDimensions.mark("navigation-complete")')
+marker='            loadClient(keepRecovery: true)'
+assert app.count(marker)==1
+app=app.replace(marker,'            PhoneDimensions.mark("late-welcome")\n'+marker)
 target.write_text(app.replace(line,line+'\n        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { PhoneDimensions.begin(window) }')+Path('qa/PhoneDimensions.swift').read_text())
 PY
 xcodebuild -project "$RUNNER_TEMP/qa-host"/Kotoriwa.xcodeproj -scheme Kotoriwa -configuration Release \
