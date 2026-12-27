@@ -6,7 +6,7 @@ on:
         description: 'Which checks to run'
         type: choice
         default: all
-        options: [all, services, web, devices, study, study-ios, study-ios-intel, recovery, restart, supplement, study-large, calendars]
+        options: [all, services, web, devices, study, study-ios, study-ios-intel, recovery, restart, supplement, study-large, calendars, study-android, study-extra]
 permissions:
   contents: read
 env:
@@ -165,8 +165,10 @@ jobs:
                       if os.environ['SUITE'] in ('all', s) for a in areas]
           if os.environ['SUITE'] in ('study-ios','study-ios-intel'):
               selected = [{'suite': 'study', 'area': 'iphone-small'}]
-              if os.environ['SUITE'] in ('study-large','supplement','all','study'):
-                  selected.append({'suite':'study','area':'iphone-large'})
+          if os.environ['SUITE'] in ('study-large','supplement','all','study','study-extra'):
+              selected.append({'suite':'study','area':'iphone-large'})
+          if os.environ['SUITE'] in ('study-android','study-extra'):
+              selected.append({'suite':'study','area':'android'})
           assert selected
           with open(os.environ['GITHUB_OUTPUT'],'a') as output:
               print('tests='+json.dumps({'include':selected}),file=output)

@@ -21,7 +21,12 @@ async function runIsolatedFlows(){
     const node=dom.querySelector('[data-go="'+k+'"]');
     requireState(node&&!node.disabled,k);
     node.click();
-    for(let i=0;i<150&&document.querySelector('[aria-busy=true]');i++)await new Promise(r=>setTimeout(r,8));
+    // Authorizing a viewer crosses the native bridge. A 1.2 s polling
+    // budget could expire before its own three-second acknowledgement.
+    const stop=performance.now()+10000;
+    while(document.querySelector('[aria-busy=true]')&&performance.now()<stop){
+      await new Promise(r=>setTimeout(r,25));
+    }
     requireState(!document.querySelector('[aria-busy=true]'),'busy');
     screen(s);
   };
