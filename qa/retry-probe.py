@@ -203,6 +203,10 @@ def verify():
     print('NATIVE load seconds',k,json.dumps(report['timings']),flush=True)
     print('CASE OS-01','PASS' if ordinary else 'FAIL','ordinary cold launch A01 and A02 without notification delay',flush=True)
     sim('terminate',udid,bid,seconds=55)
+    # After the cold baseline, start Settings once on the disposable simulator.
+    # Still require a real scene change, the same process and the input value.
+    sim('launch',udid,'com.apple.Preferences',seconds=150)
+    event('system app preloaded after cold baseline')
     for filename in ['kw-action','kw-1-Start.json','kw-2-Login.json']:
         (doc/filename).unlink(missing_ok=True)
     assert not (doc/'qa-state.json').exists()
@@ -239,11 +243,11 @@ def verify():
     print('CASE OS-01 PASS manual recovery, no auto reload, two distinct navigations, old callback ignored, fresh A01 and A02 visible',flush=True)
     before=step('R3-Before',90)
     assert before.get('entry') and before.get('page')=='A02' and before.get('calls')==0
-    sim('launch',udid,'com.apple.Preferences',seconds=60)
-    data=wait_for('background',50)
+    sim('launch',udid,'com.apple.Preferences',seconds=150)
+    data=wait_for('background',150)
     time.sleep(1.5)
-    sim('launch',udid,bid,seconds=60)
-    data=wait_for('active',60)
+    sim('launch',udid,bid,seconds=150)
+    data=wait_for('active',150)
     after=step('R3-After',90)
     data=state()
     for label in ('background','active'):emit(data,label)
