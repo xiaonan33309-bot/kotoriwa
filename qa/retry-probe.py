@@ -37,6 +37,8 @@ app=once(app,'    private var clientReady = false',r'''    private var clientRea
         qaTimes[label+"Cover"] = !startupCover.isHidden && startupCover.isOpaque && startupCover.frame.contains(view.bounds) ? 1 : 0
         qaTimes[label+"Spinner"] = spinner.isAnimating ? 1 : 0
         qaTimes[label+"Late"] = lateRetry.isHidden ? 0 : 1
+        qaTimes[label+"Height"] = Double(webView.bounds.height)
+        qaTimes[label+"Bottom"] = Double(view.keyboardLayoutGuide.layoutFrame.minY - webView.frame.maxY)
         qaTimes[label+"Resumes"] = Double(qaResumes)
         if let raw = try? JSONSerialization.data(withJSONObject:qaTimes) { try? raw.write(to:qaFile,options:.atomic) }
     }
@@ -109,6 +111,8 @@ app=once(app,'    private var clientReady = false',r'''    private var clientRea
 app=once(app,'        startupNavigation = webView.loadFileURL','        qaObserve()\n        startupNavigation = webView.loadFileURL')
 app=once(app,'            // A slow navigation','            self.qaMark("timer" + String(self.qaLoads))\n            // A slow navigation')
 app=once(app,'        retry.isHidden = false','        retry.isHidden = false\n        qaMark("shown" + String(qaLoads))')
+app=once(app,'        if firstTick { firstTick = false; return }',
+         '        if firstTick { qaMark("prepared"); firstTick = false; return }')
 app=once(app,'        clientReady = true\n        startup?.invalidate()\n        spinner.stopAnimating()\n        retry.isHidden = true','        clientReady = true\n        startup?.invalidate()\n        spinner.stopAnimating()\n        retry.isHidden = true\n        qaMark("ready")')
 key='    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {'
 app=once(app,key,key+r'''
@@ -235,7 +239,13 @@ def verify():
     assert data['pressLoads']==1 and data['pressCanRetry']==1 and data['newNavigationCanRetry']==0
     assert data['oldIgnoredLoads']==2 and data['oldIgnoredEnabled']==data['newNavigationEnabled']==0
     assert data['readyEnabled']==1 and data['readyCanRetry']==data['readySpinner']==0
-    assert data['readyLate']==1
+    def stable_viewport(info):
+        assert info['preparedCover']==1 and info['preparedEnabled']==0 and info['readyCover']==0
+        assert info['preparedLoads']==info['readyLoads'] and info['preparedHeight']>0
+        assert abs(info['preparedBottom']-48)<0.5 and abs(info['readyBottom']-48)<0.5
+        assert info['preparedHeight']==info['readyHeight'] and info['readyLate']==1
+        print('CASE OBS-A01 recovery space reserved before display, viewport unchanged PASS',flush=True)
+    stable_viewport(data)
     assert data['shown1']<=data['press']<=data['start2']<=data['newNavigation']<=data['secondFinish']<data['oldIgnored']<data['ready']
     first=step('1-Start',110)
     second=step('2-Login',120)
@@ -269,6 +279,7 @@ def verify():
     assert state()['readyLoads']==3 and 'start4' not in state()
     print('CASE MAIN-IOS-01 late recovery button outside content, retained through synthetic input, one explicit reload, visible A01 PASS',flush=True)
     assert state()['readyLate']==1
+    stable_viewport(state())
     (doc/'kw-2-Login.json').unlink(missing_ok=True)
     login=step('2-Login',120,True,'Late-Login')
     assert login.get('page')=='A02' and 'realInput' not in state()
@@ -287,6 +298,7 @@ def verify():
         assert record['timer1']>=14.95 and record['shown1CanRetry']==1
         assert record['shown1Enabled']==0 and record['shown1Cover']==1
         assert record['readyEnabled']==1 and record['readyLate']==1 and 'press' not in record
+        stable_viewport(record)
         expected=2 if flag=='Guest' else 1
         assert record['readyLoads']==expected and ('replaced' in record)==(expected==2)
         row=step('1-Start',100,True,'Slow-'+flag)

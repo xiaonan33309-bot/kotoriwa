@@ -104,6 +104,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let retry = UIButton(type: .system)
     private let lateRetry = UIButton(type: .system)
+    private static let recoveryHeight: CGFloat = 48
     private var clientBottom: NSLayoutConstraint?
     private var recoveryAttempt = 0
     private var firstDocument = true
@@ -176,7 +177,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         NSLayoutConstraint.activate([
             lateRetry.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
             lateRetry.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor),
-            lateRetry.heightAnchor.constraint(equalToConstant: 48),
+            lateRetry.heightAnchor.constraint(equalToConstant: Self.recoveryHeight),
             lateRetry.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
         ])
         for item in [spinner as UIView, retry as UIView] {
@@ -229,11 +230,18 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         clientBottom?.constant = 0
     }
 
+    private func reserveRecoverySpace() {
+        // Keep the frame we verify identical to the one the learner sees.
+        // A resize at reveal invalidates the first WebKit surface on slow starts.
+        guard let bottom = clientBottom, bottom.constant != -Self.recoveryHeight else { return }
+        bottom.constant = -Self.recoveryHeight
+        view.layoutIfNeeded()
+        if awaitingDisplay { firstTick = true }
+    }
+
     private func offerRecovery() {
         let attempt = recoveryAttempt
         lateRetry.isHidden = false
-        clientBottom?.constant = -48
-        view.layoutIfNeeded()
         // A document can report ready before the first visible frame. Keep
         // recovery until a user actually interacts with the local client.
         // No pixels, field values, gestures or URLs cross this boundary.
@@ -318,6 +326,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         guard !clientReady else { return }
         startup?.invalidate()
         spinner.stopAnimating()
+        reserveRecoverySpace()
         retry.isHidden = false
         if visibleScene { UIAccessibility.post(notification: .layoutChanged, argument: retry) }
     }
@@ -404,7 +413,8 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         coverClient()
         startup?.invalidate()
         retry.isHidden = !keepRecovery
-        if !keepRecovery { spinner.startAnimating() }
+        if keepRecovery { reserveRecoverySpace() }
+        else { spinner.startAnimating() }
         startup = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
             guard let self = self, !self.clientReady else { return }
             self.startupTimedOut = true
