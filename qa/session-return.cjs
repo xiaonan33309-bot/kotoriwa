@@ -50,7 +50,30 @@ let stage='launch';
    stage='select '+tag;await key('A06');await key('set-'+tag.slice(0,2));
    await check('switch '+tag,(await lang())===tag&&await at('A01'));
    await open();await check('manual selection across relaunch '+tag,(await lang())===tag&&await at('A01'));
+   stage='first sign-in layout '+tag;
+   const first=await p.evaluate(()=>{
+    const surface=document.querySelector('main.view');
+    document.querySelector('[data-go=A02]').click();
+    const field=document.querySelector('[data-p=A02] input[name=email]');
+    const send=document.querySelector('[data-go=send]');
+    if(!field||!send||!surface.contains(field)||!surface.contains(send))return false;
+    const box=field.getBoundingClientRect();
+    field.focus();
+    return document.activeElement===field && box.width>0 && box.height>=44 &&
+     document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)===field &&
+     [...surface.children].every(el=>getComputedStyle(el).animationName==='none');
+   });
+   await check(stage,first);
+   await p.fill('[name=email]','reader@example.invalid');
+   await key('A07');
+   await check('email retained '+tag,await p.inputValue('[name=email]')==='reader@example.invalid');
+   await p.fill('[name=password]','fixture');
+   await key('back');
+   await check('password removed '+tag,await at('A02') && !await p.locator('[name=password]').count());
+   await key('back');
+   await check('return without requests '+tag,await at('A01') && !calls.length);
   }
+  console.log('CASE OBS-A02',engine,'9 languages, synchronous email input, focus, back and no requests PASS');
   await key('A06');await key('set-en');await check('English before language reset',(await lang())==='en-US');
   await key('A06');await key('set-auto');await open();
   await check('reset locale restores system language without requests',(await lang())==='ja-JP'&&!calls.length);

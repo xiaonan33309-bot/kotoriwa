@@ -155,6 +155,12 @@ def verify():
         print('QA-NATIVE',k,'PASS 20 screen states and dialogs',flush=True)
     login=step('2-Login',135,True)
     if login.get('page')!='A02':return False
+    for i in (2,3):
+        for name in ('2-Return','2-Login'):(doc/('kw-'+name+'.json')).unlink(missing_ok=True)
+        back=step('2-Return',90,False)
+        if back.get('page')!='A01':return False
+        again=step('2-Login',135,True,'2-Repeat-'+str(i))
+        if again.get('page')!='A02':return False
     ok=True
     if k in ('S','L'):
         vertical=step('3-Keyboard',145)
@@ -190,6 +196,16 @@ try:
     doc.mkdir(exist_ok=True)
     time.sleep(15)
     passed=verify()
+    # Preserve all retries as diagnostics, but fail even if a later image
+    # recovers. This also applies to the cold and recovery-only probes.
+    for row in report['readings']:
+        if row.get('step')!='2-Login':continue
+        transition=row.get('transition') or {}
+        first=(row.get('paintAttempt')==1 and row.get('staticForm') and
+               transition.get('retained') and transition.get('ready'))
+        print('CASE OBS-A02',k,row.get('capture','2-Login'),'attempt',row.get('paintAttempt'),
+              'PASS' if first else 'FAIL',flush=True)
+        passed=bool(first and passed)
 except Exception as e:
     event('problem '+type(e).__name__+' '+str(e)[:120])
 finally:

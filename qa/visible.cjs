@@ -29,9 +29,18 @@ async function main() {
     .removeAlpha().greyscale().raw().toBuffer({resolveWithObject:true});
   const sx = info.width / r.windowWidth, sy = info.height / r.windowHeight;
   if (!Number.isFinite(sx+sy+r.webX+r.webY) || Math.abs(sx-sy) > .03) return false;
-  if(r.step==='2-Login' && !loginFieldVisible(data,info.width,r,sx,sy)){
-    console.log('PAINT awaiting visible email field');
-    return false;
+  if(r.step==='2-Login'){
+    if(!loginFieldVisible(data,info.width,r,sx,sy)){
+      console.log('PAINT awaiting visible email field');
+      return false;
+    }
+    if(!r.heading || r.heading[0]<0 || r.heading[1]>r.field[0])return false;
+    const [y1,y2,,x1,x2]=r.heading;
+    let ink=0;
+    for(let y=Math.ceil((y1+r.webY)*sy);y<(y2+r.webY)*sy;y++)
+      for(let x=Math.ceil((x1+r.webX)*sx);x<(x2+r.webX)*sx;x++)
+        if(data[y*info.width+x]<100)ink++;
+    if(ink<60*sx*sy){console.log('PAINT awaiting visible login heading');return false;}
   }
   let dark = 0, pixels = 0;
   const pad = (bottom-top) * .21;

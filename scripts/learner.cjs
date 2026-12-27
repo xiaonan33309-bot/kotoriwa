@@ -14,6 +14,8 @@ let live=fresh(), email='', profile, token='', refresh='', renewAt=0, until=0, d
 let current={page:'A01'},history=[],busy=false,epoch=0;
 let assignedLogin=false, port, queuedSave, accessState='inactive', activationAt=0;
 const vault=window.webkit?.messageHandlers?.kotoriwaSession;
+if(vault)host.setAttribute('data-ios','');
+const loginScreens=new Set(['A01','A02','A04','A07']);
 function remember(){
   const value=refresh&&deadline>Date.now()?JSON.stringify({project,refresh,deadline,assignedLogin}):'';
   try{
@@ -126,10 +128,22 @@ function render(){
       (current.page==='D02'?note('freshAuth'):'')+'</div>'+actions(act(yes,go,current.page==='D02'?'primary danger':'primary'),act('cancel','back','alt'))+'</div></div>';
   }
   document.documentElement.lang=lang.code;document.title=lang.appName;
-  const bg=dialog?'<div inert style="display:contents">':'';
-  host.innerHTML='<div class="screen" lang="'+lang.code+'" data-p="'+current.page+'">'+bg+
-    '<div class="appbar topbar">'+start+(base==='A06'?'':act(names[lang.current],'A06','cap','globe'))+'</div>'+
-    '<main class="view">'+page(base)+'</main>'+menu+(dialog?'</div>':'')+modal+'</div>';
+  const bar=start+(base==='A06'?'':act(names[lang.current],'A06','cap','globe'));
+  const content=page(base);
+  const screen=vault && !token && loginScreens.has(current.page) && host.firstElementChild;
+  if(screen && loginScreens.has(screen.dataset.p)){
+    // Keep WebKit's scrolling surface attached across sign-in steps. Replace
+    // the field nodes themselves so no credentials survive a page change.
+    screen.lang=lang.code;
+    screen.dataset.p=current.page;
+    screen.querySelector('.topbar').innerHTML=bar;
+    screen.querySelector('.view').innerHTML=content;
+  }else{
+    const bg=dialog?'<div inert style="display:contents">':'';
+    host.innerHTML='<div class="screen" lang="'+lang.code+'" data-p="'+current.page+'">'+bg+
+      '<div class="appbar topbar">'+bar+'</div>'+
+      '<main class="view">'+content+'</main>'+menu+(dialog?'</div>':'')+modal+'</div>';
+  }
   host.querySelector('.view').scrollTop=(dialog?history.at(-1):current)?.scroll||0;
   host.querySelector('.dialog')?.focus();
 }

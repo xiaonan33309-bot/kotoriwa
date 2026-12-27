@@ -66,6 +66,8 @@ private final class PhoneDimensions: NSObject {
         switch cmd {
         case "1-Flow":
             web.evaluateJavaScript("void window.dispatchEvent(new Event('qaFlow'))")
+        case "2-Return":
+            web.evaluateJavaScript("document.querySelector('[data-go=back]')?.click()")
         case "2-Login":
             // Render diagnostics only. Do not delay the first screenshot, and
             // never substitute a DOM measurement for a visible frame.
@@ -73,9 +75,14 @@ private final class PhoneDimensions: NSObject {
                 (() => {
                     const button = document.querySelector('[data-go=A02]');
                     if (!button) return;
+                    const surface = document.querySelector('.view');
                     const begin = performance.now();
                     button.click();
-                    const marks = window.__qaTransition = {domMs:Math.round(performance.now()-begin)};
+                    const marks = window.__qaTransition = {
+                        domMs:Math.round(performance.now()-begin),
+                        retained:surface === document.querySelector('.view'),
+                        ready:!!document.querySelector('[data-p=A02] input[name=email]')
+                    };
                     requestAnimationFrame(() => requestAnimationFrame(() => {
                         if (document.querySelector('input[name=email]'))
                             marks.secondFrameMs = Math.round(performance.now()-begin);
@@ -107,7 +114,7 @@ private final class PhoneDimensions: NSObject {
             if w.isLoading { PhoneDimensions.mark("loading") }
             if w.estimatedProgress >= 1 { PhoneDimensions.mark("progress-complete") }
             let js = """
-            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {entry:document.querySelector("input[name=email]")?.value==="kwtest",transition:window.__qaTransition||null,flow:document.documentElement.dataset.flow||"not-run",bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]")}})()
+            (()=>{const bounds = k=>{const e=document.querySelector(k); if(!e)return null;const b=e.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom),e.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)),Math.round(b.left),Math.round(b.right)]};return {entry:document.querySelector("input[name=email]")?.value==="kwtest",transition:window.__qaTransition||null,flow:document.documentElement.dataset.flow||"not-run",bridge:document.documentElement.dataset.checked||"none",page:document.querySelector(".screen")?.dataset.p||"none",w:innerWidth,h:innerHeight,login:bounds("[data-go=A02]"),active:document.activeElement?.tagName||"",field:bounds("input"),send:bounds("[data-go=send]"),heading:bounds("h1"),staticForm:[...document.querySelectorAll("[data-p=A02] .view > *")].every(el=>getComputedStyle(el).animationName==="none")}})()
             """
             w.evaluateJavaScript(js) { value,error in
                 guard runner.view === w else { return }
@@ -124,6 +131,7 @@ private final class PhoneDimensions: NSObject {
                         (rec["bridge"] as? String) == "connected" || (rec["bridge"] as? String) == "waiting"
                     if !needsTime { PhoneDimensions.mark("login-visible") }
                 case "1-Flow": needsTime = (rec["bridge"] as? String) == "running"
+                case "2-Return": needsTime = page != "A01"
                 case "2-Login": needsTime = page != "A02"
                 case "3-Keyboard": needsTime = runner.keyboard.height == 0 || (rec["entry"] as? Bool) != true
                 case "6-LandscapeKey": needsTime = runner.keyboard.height == 0
