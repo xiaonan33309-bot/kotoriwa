@@ -85,9 +85,10 @@ function januarySession(year=2027) {
     return tx.getAll(...refs);
   }}));
   db.doc=path=>({...doc(path),get:async()=>{calls.push([path]);return doc(path)}});
-  const service=makeService(db,{origin,tenant:'site-test',enter:async()=>({expiresAt:time+60000})},()=>time);
+  const provider={origin,tenant:'site-test',enter:async()=>({expiresAt:time+60000})};
+  const service=makeService(db,provider,()=>time);
   const windows=async()=>learningView(await service.profile(person,{},false)).windows;
-  return {time,feb,mar,rows,ref,account,link,person,windows,service,
+  return {time,feb,mar,rows,ref,account,link,person,windows,service,db,provider,
     thirdReads:()=>calls.filter(paths=>paths.includes(ref(3)))};
 }
 test('F01 short February keeps a paid session until its original 30-day limit',async()=>{
@@ -117,6 +118,40 @@ test('F01 no third lookup at the exact limit or without a paid-month hint',async
     assert.equal((await f.service.enter(f.person)).until,end);
     assert.deepEqual(f.thirdReads(),[]);
   }
+});
+test('F02 a refund racing the final ticket check cannot join months from different snapshots',async()=>{
+  const f=januarySession();
+  const march=f.rows.get(f.ref(3));
+  f.rows.delete(f.ref(3));
+  const sequence=[],reads=[];
+  const transaction=f.db.runTransaction;
+  f.db.runTransaction=async(fn,options)=>{
+    if(!options?.readOnly){
+      sequence.push('bind');
+      const value=await transaction(fn);
+      sequence.push('bound');
+      return value;
+    }
+    sequence.push('snapshot');
+    const frozen=new Map(f.rows);
+    return fn({getAll:async(...refs)=>{
+      reads.push(...refs.map(ref=>ref.path));
+      if(reads.length===3){
+        // Before the swap only Jan/Feb were paid. Afterwards only Feb/Mar
+        // are paid. There is never a continuous three-month entitlement.
+        f.rows.set(f.ref(1),{...f.rows.get(f.ref(1)),revoked:true});
+        f.rows.set(f.ref(3),march);
+      }
+      return refs.map(ref=>({data:()=>frozen.get(ref.path)}));
+    }});
+  };
+  f.provider.enter=async()=>{sequence.push('issue');return {expiresAt:f.time+60000}};
+  const grant=await f.service.enter(f.person);
+  assert.equal(grant.until,f.mar);
+  assert.deepEqual(sequence,['bind','bound','issue','snapshot']);
+  assert.deepEqual(reads,['profiles/fixture',f.ref(1),f.link,f.ref(2),f.ref(3)]);
+  assert.equal(f.rows.get(f.ref(1)).revoked,true);
+  assert.equal(f.rows.get(f.ref(3)),march);
 });
 test('F02 future timestamps, unverified, wrong period or wrong mode never extend a session',async()=>{
   for(const n of [2,3])for(const change of [

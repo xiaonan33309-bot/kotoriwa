@@ -166,15 +166,14 @@ try {
   await Promise.all([service.provision(uid), service.provision(uid), service.provision(uid)]);
   assert.equal(created.length, 1);
   assert.deepEqual(issued, [1234]);
-  // A returning learner needs one transaction plus the final revocation check.
+  // A returning learner needs one binding transaction and one read-only snapshot.
   let postChecks = 0;
   const measured = makeService(
     {
       doc: (path) => db.doc(path),
-      runTransaction: (work) => db.runTransaction(work),
-      getAll: (...refs) => {
-        postChecks++;
-        return db.getAll(...refs);
+      runTransaction: (work, options) => {
+        if (options?.readOnly) postChecks++;
+        return db.runTransaction(work, options);
       },
     },
     provider,

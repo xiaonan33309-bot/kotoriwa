@@ -412,8 +412,8 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     const { id, created, period } = await binding(uid, who, acceptSharing, true, courseId);
     const { profile, paid, link } = docs(uid);
     if (period !== paid.id) throw new Failure('DENIED');
-    async function check(final = false) {
-      const [a, b, c] = await db.getAll(profile, paid, link);
+    async function check(snapshot) {
+      const [a, b, c] = await (snapshot ?? db).getAll(profile, paid, link);
       allowed(a.data(), b.data(), who);
       if (paid.id !== month(now()) || !sameProvider(provider,c.data(),a.data()) || c.data()?.learnerId !== id || c.data()?.state !== 'enabled' ||
           c.data()?.pending || c.data()?.providerStatus==='suspended')
@@ -426,15 +426,16 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
       const at = now();
       const current = access(a.data(), b.data(), at);
       if (!current || paid.id !== month(at)) throw new Failure('DENIED');
-      if (final && !a.data().seat && current.end < who.authTime + 30 * day &&
+      if (snapshot && !a.data().seat && current.end < who.authTime + 30 * day &&
           (a.data().nextPeriod===month(current.end)||b.data()?.termEnd>=month(current.end)||
            a.data()[trackedKey()]>=month(current.end))) {
-        const future = await db.doc(root + uid + '/months/' + month(current.end)).get();
+        const [future] = await snapshot.getAll(db.doc(root + uid + '/months/' + month(current.end)));
         const follow = prepaid(future.data(), current.end, at);
         // Never extend the viewer across a change in course scope.
         if (follow && follow.start === current.end &&
             JSON.stringify(scope) === JSON.stringify(future.data()?.visibleCourseIds ?? null)) {
-          const extra = await thirdWindow(who, a.data(), current, follow, at, async ref => (await ref.get()).data(), scope);
+          const extra = await thirdWindow(who, a.data(), current, follow, at,
+            async ref => (await snapshot.getAll(ref))[0].data(), scope);
           return extra?.end ?? follow.end;
         }
       }
@@ -444,7 +445,10 @@ export function makeService(db, provider, now = Date.now, removeIdentity) {
     // creation has a network gap before issuance. Always re-check after issuance.
     if (created) await check();
     const ticket = await provider.enter(id,courseId);
-    const until = Math.min(await check(true), who.authTime + 30 * day);
+    // Keep the external call outside Firestore. Read all required months at
+    // one revision so a concurrent reversal cannot create a fictitious term.
+    const verifiedEnd = await db.runTransaction(check, { readOnly: true });
+    const until = Math.min(verifiedEnd, who.authTime + 30 * day);
     if (until <= now() || ticket.expiresAt <= now() + 1000) throw new Failure('EXPIRED');
     return { ...ticket, until };
   }
