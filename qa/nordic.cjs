@@ -47,7 +47,7 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
    assert.equal(await p.locator('#install a[href]').count(),show?3:0);
    if(show){
     assert.equal(await p.getAttribute('#iphone','href'),'https://apps.apple.com/jp/app/id6850769887');
-    assert.equal(await p.getAttribute('#download','href'),'https://github.com/xiaonan33309-bot/kotoriwa/releases/download/android-1.0-8/Kotoriwa-Android-1.0-8.apk');
+    assert.equal(await p.getAttribute('#download','href'),'https://github.com/xiaonan33309-bot/kotoriwa/releases/download/android-1.0-9/Kotoriwa-Android-1.0-9.apk');
    }
  };
  const size=(width,height)=>p.setViewportSize({width,height});

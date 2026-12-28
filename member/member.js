@@ -27,7 +27,7 @@ let openCheck;
 const androidRelease='';
 const iosListed=false;
 const testSite=['https://kotoriwa-staging.web.app','https://kotoriwa-staging.firebaseapp.com'].includes(location.origin);
-const previewAPK='https://github.com/xiaonan33309-bot/kotoriwa/releases/download/android-1.0-8/Kotoriwa-Android-1.0-8.apk';
+const previewAPK='https://github.com/xiaonan33309-bot/kotoriwa/releases/download/android-1.0-9/Kotoriwa-Android-1.0-9.apk';
 function renderDownloads(view){
   const visible=!!token&&!!user?.profile&&(view==='account'||view==='orders');
   if(visible&&$('install').hidden)window.scrollTo(0,0);
