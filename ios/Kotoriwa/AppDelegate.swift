@@ -95,6 +95,8 @@ private final class DeviceSession: NSObject, WKScriptMessageHandlerWithReply {
 }
 
 final class LearnerController: UIViewController, WKNavigationDelegate {
+    private static let paper = UIColor(red: 250/255, green: 251/255, blue: 247/255, alpha: 1)
+    private static let accent = UIColor(red: 11/255, green: 65/255, blue: 53/255, alpha: 1)
     // The native cover already shields partial content. Let WebKit paint
     // progressively, including on a slow first launch of its content process.
     private lazy var webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
@@ -127,9 +129,10 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .white
+        view.backgroundColor = Self.paper
         // Keep WebKit rendering under an opaque, touch-blocking native view.
-        startupCover.backgroundColor = .white
+        startupCover.backgroundColor = Self.paper
+        spinner.color = Self.accent
         startupCover.isOpaque = true
         startupCover.accessibilityViewIsModal = true
         startupCover.translatesAutoresizingMaskIntoConstraints = false
@@ -158,7 +161,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         button.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24)
         button.titleLineBreakMode = .byWordWrapping
         button.baseForegroundColor = .white
-        button.baseBackgroundColor = UIColor(white: 0.13, alpha: 1)
+        button.baseBackgroundColor = Self.accent
         button.cornerStyle = .large
         retry.configuration = button
         retry.addTarget(self, action: #selector(retryStartup), for: .touchUpInside)
@@ -168,7 +171,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         recovery.title = button.title
         recovery.image = button.image
         recovery.imagePadding = 8
-        recovery.baseForegroundColor = UIColor(white: 0.13, alpha: 1)
+        recovery.baseForegroundColor = Self.accent
         lateRetry.configuration = recovery
         lateRetry.translatesAutoresizingMaskIntoConstraints = false
         lateRetry.isHidden = true
@@ -296,6 +299,11 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             deviceSession, contentWorld: .page, name: "kotoriwaSession")
         webView.navigationDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
+        // Keep a solid native backdrop behind local form tiles while the
+        // keyboard changes the viewport. The separate course viewer is unchanged.
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = Self.paper
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.bounces = false
         webView.allowsLinkPreview = false

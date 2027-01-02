@@ -234,7 +234,7 @@ body {
   #app :is([data-p="A02"],[data-p="A04"]) .field {min-width:0;align-self:start}
   #app :is([data-p="A02"],[data-p="A04"]) .actions {margin:16px 0 0;min-width:0;gap:8px}
   #app :is([data-p="A02"],[data-p="A04"]) .primary {height:auto;white-space:normal;font-size:14px;line-height:1.22;padding:6px 8px}
-  #app :is([data-p="A02"],[data-p="A04"]) .error {grid-column:1/-1}
+  #app :is([data-p="A02"],[data-p="A04"]) .feedback {grid-column:1/-1}
 }
 
 /* The actual button meets the hit target. Avoid invisible overlapping edges. */
@@ -276,7 +276,7 @@ body {
 }
 @media(max-height:400px) and (min-width:520px) {
   #app [data-p="A07"] .view {display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;align-content:start}
-  #app [data-p="A07"] .actions,#app [data-p="A07"] .error {grid-column:1/-1}
+  #app [data-p="A07"] .actions,#app [data-p="A07"] .feedback {grid-column:1/-1}
 }
 @media(max-height:220px) {
   #app [data-p="A07"]:focus-within .appbar {display:none}

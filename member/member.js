@@ -410,6 +410,9 @@ document.querySelector('main').onclick=e=>{
     render(a);
   });
 };
+form.addEventListener('input',e=>{
+  if(screen==='verify'&&e.target.name==='link')status.textContent='';
+});
 form.onsubmit=e=>{
   e.preventDefault();
   const values=Object.fromEntries(new FormData(form));

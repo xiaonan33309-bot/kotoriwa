@@ -82,6 +82,12 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  error='AUTH';await fill('link',wrapped);await submit();await state('verify');error='';
  assert.equal(await p.inputValue('[name=link]'),'');assert.deepEqual(calls,['send','send','verify']);
  assert.equal(await p.evaluate(()=>sessionStorage.getItem('session')),null);
+ profile={...sample,profile:null};
+ await fill('link',signIn);assert.equal(await p.innerText('#status'),'');
+ await submit();await state('verify');profile=sample;
+ assert.equal(await p.inputValue('[name=link]'),'');
+ assert.equal(await p.evaluate(()=>sessionStorage.getItem('session')),null);
+ assert.equal(await p.locator('form[aria-busy=true]').count(),0);
  console.log('CASE W01 rejected links cleared, return restores fields without consent');
  await fill('link',signIn);await submit();
  await state('account');await size(369,622);await shot('Account');
@@ -106,9 +112,9 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
   await act('account');await state('account');
   console.log('CASE W02 selected and confirmed months',n,'yen',n*1000);
  }
- assert.deepEqual(calls,['send','send','verify','verify']);
+ assert.deepEqual(calls,['send','send','verify','verify','verify']);
  for(const n of [3,6,12,1,3,6,1,3,12,1])await length(n);
- assert.deepEqual(calls,['send','send','verify','verify']);
+ assert.deepEqual(calls,['send','send','verify','verify','verify']);
  console.log('CASE OP-10 changes 10 requests 0');
  assert.ok(await p.isVisible('#availability'));assert.ok((await p.innerText('#availability')).trim().length);
  console.log('CASE W04-10 JP storefront URL + availability text');

@@ -199,6 +199,10 @@ try:
     # Preserve all retries as diagnostics, but fail even if a later image
     # recovers. This also applies to the cold and recovery-only probes.
     for row in report['readings']:
+        if row.get('step') in ('3-Keyboard','6-LandscapeKey'):
+            immediate=row.get('paintAttempt')==1
+            print('CASE OBS-IME',k,row['step'],'attempt',row.get('paintAttempt'),'PASS' if immediate else 'FAIL',flush=True)
+            passed=bool(immediate and passed)
         if row.get('step')!='2-Login':continue
         transition=row.get('transition') or {}
         first=(row.get('paintAttempt')==1 and row.get('staticForm') and

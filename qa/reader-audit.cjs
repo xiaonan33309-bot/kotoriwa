@@ -53,6 +53,7 @@ async function app(browser){
    calls.push(action);
    const ok=value=>({value,status:200});
    if(defer){const waiting=defer;defer=null;await waiting}
+   if(nextError==='partial'){nextError='';return ok({idToken:'fixture',refreshToken:'fixture',authTime:start})}
    if(nextError){const code=nextError;nextError='';return {status:400,value:{code}}}
    if(action==='send')return ok({ok:true});
    if(['profile','verify','password'].includes(action))return ok({
@@ -106,11 +107,24 @@ async function app(browser){
    await p.evaluate(()=>{const v=document.querySelector('.view');v.scrollTop=v.scrollHeight});await state('P01','P01-end');
    check((await p.innerText('.view')).length>100,'A01-03 bundled notice');
    await back();check(await screen()==='A01','A01-03 returns to start');await key('A02');await state('A02');
+   const colors=await p.evaluate(()=>['.screen','[name=email]'].map(selector=>{
+     const [r,g,b]=getComputedStyle(document.querySelector(selector)).backgroundColor.match(/\d+/g).map(Number);
+     return Math.round(.2126*r+.7152*g+.0722*b);
+   }));
+   const isField=grey=>require('./visible.cjs').loginFieldVisible(new Uint8Array(2000).fill(grey),100,
+     {field:[0,20,true,0,100],webX:0,webY:0},1,1);
+   check(!isField(colors[0])&&isField(colors[1])&&!isField(255),'simulator detects field, rejects page and blank frame');
+   const pixels=Buffer.alloc(100*20*3);
+   const painted=()=>require('./visible.cjs').buttonVisible(pixels,100,{x1:0,x2:100,y1:0,y2:20}).pass;
+   check(!painted(),'black keyboard frame cannot pass as a dark button');
+   pixels.fill(Buffer.from([11,65,53]));check(!painted(),'caption required on green button');
+   pixels.fill(255,1030*3,1060*3);check(painted(),'green button with bright caption accepted');
    await key('send');await assertAlert('E-email');check(!calls.length,'invalid address stays local');
    await field(p,'email',address);await key('A06');await key('set-zh');
    check(await p.inputValue('[name=email]')===address,'email retained across language change');
    await key('send');await state('A04');
-   await field(p,'authLink','discard');await key('resend');await assertAlert('E-resend');
+   await field(p,'authLink','discard');await key('resend');await wait(p,'[role=status]');await state('A04','E-resend');
+   check(!await p.locator('[role=alert]').count(),'resend confirms without an error');
    check(await p.inputValue('[name=authLink]')==='','resend removes previous link');
    nextError='LIMIT';await key('resend');await assertAlert('E-limit');
    await field(p,'authLink','invalid');await key('verified');await assertAlert('E-link');
@@ -125,6 +139,10 @@ async function app(browser){
    }
    await field(p,'authLink',wrapper);nextError='AUTH';await key('verified');
    check(calls.at(-1)==='verify'&&await screen()==='A04'&&await p.inputValue('[name=authLink]')==='','expired wrapped link removed');
+   await field(p,'authLink',link);
+   check(!await p.locator('.feedback').count(),'editing clears stale validation feedback');
+   nextError='partial';await key('verified');await p.evaluate(()=>window.kotoriwaResume());
+   check(await screen()==='A04'&&!await exists('U01'),'incomplete verify cannot create an app session');
    await field(p,'authLink',link);nextError='REGISTER';await key('verified');await assertAlert('E-register');
    await key('A02');await field(p,'email',address);await key('send');
    await field(p,'authLink',link);await key('verified');await state('H02');
@@ -147,18 +165,18 @@ async function app(browser){
    await back();check(await exists('node-2'),'restore parent after nested error');
    if(!await exists('node-2'))await key('liveRetry');
    await state('C09','C-return');await key('node-2');await state('C09');
-    await back();
-    const priorCalls=calls.length;
-    const warm=await p.evaluate(()=>{
-      const root=document.getElementById('app');
-      const observer=new MutationObserver(()=>{});
-      observer.observe(root,{childList:true});
-      root.querySelector('[data-go="node-2"]').click();
-      const screens=observer.takeRecords().flatMap(r=>[...r.addedNodes]).filter(n=>n.matches?.('.screen'));
-      observer.disconnect();
-      return screens.length===1&&!screens[0].querySelector('[role=status]')&&!!screens[0].querySelector('.lesson-list');
-    });
-    await ready();check(warm&&calls.length===priorCalls,'cached course renders once without loading or fetching');
+   await back();
+   const priorCalls=calls.length;
+   const warm=await p.evaluate(()=>{
+     const root=document.getElementById('app');
+     const observer=new MutationObserver(()=>{});
+     observer.observe(root,{childList:true});
+     root.querySelector('[data-go="node-2"]').click();
+     const screens=observer.takeRecords().flatMap(r=>[...r.addedNodes]).filter(n=>n.matches?.('.screen'));
+     observer.disconnect();
+     return screens.length===1&&!screens[0].querySelector('[role=status]')&&!!screens[0].querySelector('.lesson-list');
+   });
+   await ready();check(warm&&calls.length===priorCalls,'cached course renders once without loading or fetching');
    check(await p.locator('.lesson-list li').count()===8&&!await p.locator('.lesson-list a,.lesson-list button').count(),'course only no fake lesson targets');
    await p.evaluate(()=>{const v=document.querySelector('.view');v.scrollTop=v.scrollHeight});await state('C09','C-end');
    const documentCheck=await p.locator('.lesson-list li').allTextContents();check(titles.every((t,i)=>documentCheck[i]?.includes(t)),'C01-02 lesson order and titles');

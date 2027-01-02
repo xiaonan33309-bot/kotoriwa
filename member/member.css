@@ -60,10 +60,10 @@ p{color:var(--sub);font-size:15px}
 /* Keep busy feedback out of the layout, even on a short viewport. */
 form[aria-busy=true]::before{
   content:"";position:fixed;inset:0 0 auto;height:3px;background:var(--ink);pointer-events:none;
-  transform-origin:left;animation:busy 1.4s ease-in-out .16s infinite alternate both;
+  transform:scaleX(0);transform-origin:left;animation:busy 1.4s ease-in-out .16s infinite alternate;
 }
 @keyframes busy{from{transform:scaleX(.05)}to{transform:scaleX(.94)}}
-@media(prefers-reduced-motion:reduce){form[aria-busy=true]::before{animation:none}}
+@media(prefers-reduced-motion:reduce){form[aria-busy=true]::before{animation:none;transform:none}}
 #status:not(:empty),.warning{color:var(--warn);background:#fff0e8;border-radius:12px;padding:12px 14px;font-size:14px;margin-bottom:14px}
 #status[data-tone=good]:not(:empty){background:var(--wash);color:var(--ink)}
 .pending-refresh{margin-bottom:17px}

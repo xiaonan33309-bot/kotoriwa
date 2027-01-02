@@ -153,9 +153,9 @@ function render(){
   host.querySelector('.view').scrollTop=(dialog?history.at(-1):current)?.scroll||0;
   host.querySelector('.dialog')?.focus();
 }
-function message(label){
-  host.querySelector('[role=alert]')?.remove();
-  const el=document.createElement('p');el.setAttribute('role','alert');el.className='error';el.textContent=label;
+function message(label,role='alert'){
+  host.querySelector('.feedback')?.remove();
+  const el=document.createElement('p');el.setAttribute('role',role);el.className='feedback';el.textContent=label;
   (host.querySelector('.modal-copy')||host.querySelector('.view')).append(el);
   el.scrollIntoView({block:'nearest'});
 }
@@ -345,7 +345,7 @@ async function action(k){
     else host.querySelector('[name=authLink]').value='';
     if(!/^\S+@\S+\.\S+$/.test(email))return message(T('badinput'));
     await api('send',{email,locale:lang.current==='zh'?'zh-CN':lang.current},false);
-    return k==='resend'?message(T('check')):go('A04');
+    return k==='resend'?message(T('check'),'status'):go('A04');
   }
   if(k==='passwordSignIn'&&current.page==='A07'){
     const field=host.querySelector('[name=password]');
@@ -408,6 +408,9 @@ host.addEventListener('click',async e=>{
     }
     message(T(e.message==='LIMIT'?'retrylater':e.message==='EXPIRED'?'again':'unavailable'));
   }finally{busy=false;host.removeAttribute('aria-busy')}
+});
+host.addEventListener('input',e=>{
+  if(e.target.matches('.field input'))host.querySelector('.feedback')?.remove();
 });
 host.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!e.isComposing&&host.querySelector('[role=dialog]')){
