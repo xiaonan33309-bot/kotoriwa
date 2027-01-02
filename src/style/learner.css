@@ -2,19 +2,19 @@
   box-sizing: border-box;
 }
 :root {
-  --ink: #242320;
-  --muted: #696966;
-  --paper: #fff;
-  --surface: #f6f6f4;
-  --soft: #fff0e8;
-  --accent: #f4512b;
-  --blue: #b73719;
-  --dark: #232220;
-  --line: #eaeae6;
-  --red: #b52b34;
-  --radius: 22px;
+  --ink: #12362e;
+  --muted: #475a53;
+  --paper: #fafbf7;
+  --surface: #e9f2ea;
+  --soft: #d8ebde;
+  --accent: #14634e;
+  --blue: #0b5947;
+  --dark: #0b4135;
+  --line: #d5e0d8;
+  --red: #a32d28;
+  --radius: 16px;
   --inset: 22px;
-  --actionR: 19px;
+  --actionR: 12px;
   --sans:
     -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', 'PingFang SC',
     'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
@@ -52,7 +52,7 @@ button:active {
   transform: translateY(1px);
 }
 :focus-visible {
-  outline: 3px solid #ef7d45;
+  outline: 3px solid #bc572d;
   outline-offset: 2px;
 }
 h1,
@@ -121,7 +121,7 @@ small {
     'Microsoft YaHei',
     sans-serif;
   border-radius: 31px;
-  box-shadow: inset 0 0 0 1px #e1e9f2;
+  box-shadow: inset 0 0 0 1px var(--line);
   overflow-wrap: anywhere;
 }
 .screen:lang(ja) {
@@ -181,7 +181,7 @@ small {
 }
 .cap {
   color: var(--blue);
-  background: #f1f5ff;
+  background: var(--surface);
   border-radius: 24px;
   gap: 6px;
   min-height: 38px;
@@ -318,7 +318,7 @@ small {
   font-weight: 600;
 }
 .pair + .pair {
-  border-top: 1px solid #e2eaf5;
+  border-top: 1px solid var(--line);
 }
 .item {
   min-height: 55px;
@@ -327,7 +327,7 @@ small {
   gap: 12px;
   width: 100%;
   text-align: left;
-  border-bottom: 1px solid #e4ebf5;
+  border-bottom: 1px solid var(--line);
   line-height: 1.42;
 }
 .item > .fill > b {
@@ -596,6 +596,10 @@ body {
 }
 .screen .error {
   color: var(--red);
+  background: #fff0e8;
+  border-radius: var(--actionR);
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
 }
 .panel{
   border: 0;
@@ -697,7 +701,7 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 .screen {
-  background: #fff;
+  background: var(--paper);
   color: var(--ink);
   letter-spacing: -0.01em;
 }
@@ -726,6 +730,7 @@ body,
   letter-spacing: -0.035em;
 }
 .screen h1 {
+  color: var(--dark);
   font-size: 31px;
 }
 .screen h2 {
@@ -757,7 +762,7 @@ button:hover {
   }
   .screen .item:hover,
   .screen .bare:hover{
-    background: #f7f7f4;
+    background: var(--surface);
   }
 }
 .screen .appbar {
@@ -808,7 +813,7 @@ button:hover {
   background: var(--surface);
   border: 0;
   min-height: 61px;
-  border-radius: 50px;
+  border-radius: 16px;
   gap: 2px;
 }
 .screen .nav .tab {
@@ -821,9 +826,9 @@ button:hover {
   font-size: 14px;
   line-height: 1.18;
   padding: 8px 5px;
-  color: #65635f;
+  color: var(--muted);
   flex: 1;
-  border-radius: 40px;
+  border-radius: var(--actionR);
   font-weight: 550;
   align-self: stretch;
 }
@@ -842,7 +847,7 @@ button:hover {
   stroke: #fff;
 }
 .item > svg:last-child {
-  color: #96958f;
+  color: var(--muted);
 }
 .hello5 {
   margin: 20% 0 45px;
@@ -861,7 +866,7 @@ button:hover {
 .screen .primary,
 .screen .alt,
 .screen .bare {
-  border-radius: 18px;
+  border-radius: var(--actionR);
   min-height: 54px;
   line-height: 1.38;
   letter-spacing: -0.01em;
@@ -880,7 +885,7 @@ button:hover {
 .screen .bare {
   font-size: 15px;
   min-height: 44px;
-  color: #484640;
+  color: var(--dark);
   font-weight: 530;
 }
 .screen .bare.red {
@@ -906,12 +911,12 @@ button:hover {
 }
 .screen .panel {
   padding: 16px 19px;
-  border-radius: 20px;
+  border-radius: var(--radius);
 }
 .screen .note {
-  background: #f6f6f4;
+  background: #e9f2ea;
   border-radius: 16px;
-  color: #5f5e59;
+  color: var(--muted);
   font-size: 14px;
   padding: 15px;
 }
@@ -944,12 +949,24 @@ button:hover {
   font-weight: 570;
   color: var(--ink);
 }
+.field-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.field-control svg {
+  position: absolute;
+  left: 14px;
+  color: var(--muted);
+  pointer-events: none;
+}
 .screen .field input{
-  padding: 15px 16px;
-  border-radius: 16px;
-  min-height: 55px;
-  background: var(--surface);
-  border: 1.5px solid transparent;
+  padding: 13px 14px 13px 44px;
+  border-radius: var(--actionR);
+  min-height: 52px;
+  background: #f4f8f3;
+  border: 1px solid #9eb6aa;
   font-size: 16px;
   font-weight: 450;
   line-height: 1.4;
@@ -957,21 +974,22 @@ button:hover {
 }
 .screen .field input:focus{
   border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--soft);
   outline: none;
   background: white;
 }
 .screen .veil {
-  background: #1e1b195c;
+  background: #0b2e265c;
   backdrop-filter: blur(4px);
 }
 .screen .dialog {
-  border-radius: 29px 29px 0 0;
+  border-radius: 22px 22px 0 0;
   padding: 12px 24px 28px;
   text-align: left;
   box-shadow: none;
 }
 .screen .dialog:before {
-  background: #d5d4cf;
+  background: var(--line);
   height: 4px;
   width: 42px;
   margin: 0 auto 20px;
@@ -981,7 +999,7 @@ button:hover {
   margin: 17px 0 8px;
 }
 .screen .dialog p.sub {
-  color: #5b5955;
+  color: var(--muted);
   font-size: 15px;
   line-height: 1.68;
   margin: 0 0 17px;
@@ -999,7 +1017,7 @@ button:hover {
   grid-column: 1;
   grid-row: 1;
   background: var(--surface);
-  color: #343330;
+  color: var(--ink);
   font-size: 16px;
 }
 .screen .dialog .actions:has(> .bare) .primary {
@@ -1008,7 +1026,7 @@ button:hover {
 }
 .screen .dialog .actions button {
   min-height: 52px;
-  border-radius: 17px;
+  border-radius: var(--actionR);
   padding: 12px;
 }
 .screen .dialog .note {
@@ -1017,21 +1035,8 @@ button:hover {
 .screen .dialog .sub:empty {
   display: none;
 }
-.screen .view > *:not(script) {
-  animation: rise6 0.2s cubic-bezier(0.17, 0.7, 0.25, 1) both;
-}
 .screen .dialog {
   animation: panel6 0.23s cubic-bezier(0.2, 0.8, 0.3, 1);
-}
-@keyframes rise6 {
-  from {
-    opacity: 0.65;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 @keyframes panel6 {
   from {
@@ -1097,10 +1102,10 @@ button:hover {
   min-width: 0;
 }
 .screen .panel .pair + .pair {
-  border-color: #e7e6e1;
+  border-color: var(--line);
 }
 .screen :is(.item small, .pair span, .note) {
-  color: #61615c;
+  color: var(--muted);
 }
 @media (max-width: 369px) {
   .screen .field {
@@ -1121,7 +1126,7 @@ button:hover {
   }
 }
 body {
-  background: #f4f3f0;
+  background: var(--paper);
 }
 
 .screen .brand > svg {

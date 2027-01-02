@@ -5,7 +5,17 @@
   font-size:16px; font-weight:600; color:var(--ink); background:none; overflow-wrap:anywhere;
 }
 .course-row small, .lesson-list span, .screen .study-updated {font-size:13px;color:var(--muted);font-weight:400}
-.course-row small {max-width:32%}
+.course-row small {
+  max-width:32%; min-width:28px; padding:3px 8px; text-align:center;
+  border-radius:9px; background:var(--surface); color:var(--dark);
+  font-weight:600; font-variant-numeric:tabular-nums;
+}
+.course-row > svg, .study-tools .item > svg:first-child {color:var(--accent);flex:none}
+.study-tools {margin-top:24px;padding:0 16px;background:var(--surface);border-radius:var(--radius)}
+.study-tools .item:last-child {border-bottom:0}
+.study-tools .item:active {background:var(--soft)}
+.screen .item[aria-pressed="true"] {color:var(--accent);font-weight:650}
+.screen .item[aria-pressed="true"] .fill {font-weight:650}
 .screen .course-row:active {background:var(--soft)}
 .lesson-list {margin:0;padding:0;list-style:none}
 .lesson-list span {font-variant-numeric:tabular-nums;min-width:26px}
@@ -17,9 +27,9 @@
 .study-duration b {font-size:32px;letter-spacing:-1px;font-variant-numeric:tabular-nums;margin-right:4px}
 .screen .stat-title {font-size:19px;line-height:1.4;margin:24px 0 10px;overflow-wrap:anywhere}
 .score-line {padding:10px 0 6px}
-.score-line progress {display:block;width:100%;height:6px;margin-top:6px;border:none;accent-color:#c54c21}
-.score-line progress::-webkit-progress-bar {background:#e2e0db;border-radius:9px}
-.score-line progress::-webkit-progress-value {background:#c54c21;border-radius:9px}
+.score-line progress {display:block;width:100%;height:6px;margin-top:6px;border:none;accent-color:var(--accent)}
+.score-line progress::-webkit-progress-bar {background:var(--surface);border-radius:9px}
+.score-line progress::-webkit-progress-value {background:var(--accent);border-radius:9px}
 .screen .study-updated {margin:12px 0 22px}
 .screen:is([data-p="C09"],[data-p="L06"]) .actions button {white-space:normal;height:auto;min-height:50px;overflow-wrap:anywhere}
 html,
@@ -30,7 +40,7 @@ body,
   padding: 0;
   margin: 0;
   overflow: hidden;
-  background: white;
+  background: var(--paper);
 }
 body {
   overscroll-behavior: none;
@@ -110,7 +120,8 @@ body {
   user-select: text;
 }
 #app[aria-busy='true'] .primary {
-  opacity: 0.68;
+  opacity: 0.74;
+  transition-delay: 160ms;
 }
 @media (max-width: 355px) {
   #app .appbar .brand > svg {
@@ -208,7 +219,7 @@ body {
   #app .modal-copy .sub {margin:0;line-height:1.4}
   #app :is([data-p="A02"],[data-p="A04"]) .view {padding-block:6px 10px;scroll-padding:5px}
   #app :is([data-p="A02"],[data-p="A04"]) .field {margin-top:8px;gap:4px}
-  #app :is([data-p="A02"],[data-p="A04"]) .field input {min-height:44px;padding:9px 12px;min-width:0}
+  #app :is([data-p="A02"],[data-p="A04"]) .field input {min-height:44px;padding:9px 12px 9px 44px;min-width:0}
   #app :is([data-p="A02"],[data-p="A04"]) .actions {margin-top:10px}
   #app :is([data-p="A02"],[data-p="A04"]) .primary {min-height:44px;padding:9px 10px}
   #app :is([data-p="A02"],[data-p="A04"]) .head {margin:0 0 6px}
@@ -261,7 +272,7 @@ body {
   #app [data-p="A07"] .head {position:absolute;clip-path:inset(50%);height:1px;overflow:hidden}
   #app [data-p="A07"] .view {padding-block:4px 14px;scroll-padding:6px}
   #app [data-p="A07"] .field, #app [data-p="A07"] .actions {margin-top:6px}
-  #app [data-p="A07"] .field input {padding:8px 12px}
+  #app [data-p="A07"] .field input {padding:8px 12px 8px 44px}
 }
 @media(max-height:400px) and (min-width:520px) {
   #app [data-p="A07"] .view {display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;align-content:start}

@@ -94,7 +94,7 @@ function reset(){
   render('login');
 }
 async function api(action,data={}){
-  const res=await fetch('/api',{method:'POST',cache:'no-store',redirect:'error',
+  const res=await fetch('/api',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
     body:JSON.stringify({action,data}),signal:AbortSignal.timeout(25000)});
   const result=await res.json();
@@ -103,15 +103,16 @@ async function api(action,data={}){
 }
 function readCode(raw){
   try {
-  const project=location.hostname.split('.')[0];
-  let u=new URL(raw.trim());
-  for(let i=0;i<2;i++){
-    if(u.origin!=='https://'+project+'.firebaseapp.com'||u.username||u.password) break;
-    if(u.pathname==='/__/auth/action' && u.searchParams.get('mode')==='signIn' && u.searchParams.get('oobCode'))
-      return u.searchParams.get('oobCode');
-    if(u.pathname!=='/__/auth/links')break;
-    u=new URL(u.searchParams.get('link'));
-  }
+    const project=location.hostname.split('.')[0];
+    let u=new URL(raw.trim());
+    for(let i=0;i<2;i++){
+      if(u.origin!=='https://'+project+'.firebaseapp.com'||u.username||u.password)break;
+      const params=u.searchParams,codes=params.getAll('oobCode'),modes=params.getAll('mode');
+      if(u.pathname==='/__/auth/action'&&modes.length===1&&modes[0]==='signIn'&&
+          codes.length===1&&codes[0].trim()&&!params.has('link'))return codes[0];
+      if(i||u.pathname!=='/__/auth/links'||params.getAll('link').length!==1||codes.length||modes.length)break;
+      u=new URL(params.get('link'));
+    }
   } catch { /* malformed or incomplete email URL */ }
   throw Error('LINK');
 }
@@ -268,10 +269,16 @@ function render(view){
   const head=text=>'<h1>'+text+'</h1>';
   const register=view==='register';
   if(view==='login'||register){
+    const address=form.elements.namedItem('email')?.value;
     form.innerHTML=head(t[register?3:2])+(register?'':'<p class="intro">'+copy.signInHelp+'</p>')+
       field('email',4,'email','email')+(register?field('name',5,'text','given-name')+field('nick',6,'text','nickname')+agree(12):'')+
       primary(register?t[7]:copy.sendLink)+
       '<div class="switch-auth"><span>'+(register?copy.returning:copy.newHere)+'</span>'+button(t[register?2:3],register?'login':'register')+'</div>';
+    // Go back to correct a typo without replaying consent or a sign-in link.
+    if(details?.register===register){
+      for(const name of register?['email','name','nick']:['email'])form.elements.namedItem(name).value=details[name];
+      details=undefined;
+    }else if(address)form.elements.namedItem('email').value=address;
   }
   if(view==='recover')form.innerHTML=head(t[1])+'<p class="intro">'+copy.offline+'</p>'+
     button(t[20],'refresh','primary')+button(t[13],'logout','back');
@@ -315,9 +322,11 @@ async function refresh(manual=false){
 }
 async function run(fn){
   if(busy)return;
-  busy=true;status.dataset.tone=''; picker.disabled=true; form.inert=true; sessionActions.inert=true;status.textContent='…';
-  try{await fn();if(status.textContent==='…')status.textContent='';}
+  busy=true;picker.disabled=true;form.inert=true;sessionActions.inert=true;
+  form.setAttribute('aria-busy','true');
+  try{await fn()}
   catch(e){
+    status.dataset.tone='';
     const verify=screen==='verify';
     if(['DENIED','REGISTER'].includes(e.message)||(!verify&&e.message==='AUTH'))reset();
     if(token&&!user){
@@ -353,7 +362,10 @@ async function run(fn){
     if(e.message==='OVERLAP')status.textContent=copy.overlap;
     if(e.message==='PENDING')status.textContent=copy.check;
     status.scrollIntoView({block:'nearest'});
-  }finally{busy=false;picker.disabled=false;form.inert=false;sessionActions.inert=false;}
+  }finally{
+    busy=false;picker.disabled=false;form.inert=false;sessionActions.inert=false;
+    form.removeAttribute('aria-busy');
+  }
 }
 document.querySelector('main').onclick=e=>{
   const b=e.target.closest('button');
@@ -414,7 +426,10 @@ form.onsubmit=e=>{
       details={email,name:values.name?.trim(),nick:values.nick?.trim(),register:screen==='register',locale};
       render('verify');
     }else if(screen==='verify'){
+      form.elements.namedItem('link').value='';
       const result=await api('verify',{...details,code:readCode(values.link)});
+      if(typeof result?.idToken!=='string'||!result.idToken.trim()||
+          typeof result.profile?.email!=='string'||!result.profile.email.trim())throw Error('AUTH');
       token=result.idToken;
       stored('sessionStorage','session',token);
       user={profile:result.profile,order:result.order,upcoming:result.upcoming,pendingPeriod:result.pendingPeriod,accessState:result.accessState,reviewPeriods:result.reviewPeriods};

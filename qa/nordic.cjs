@@ -68,8 +68,22 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
  await language('zh');await submit();await state('register');assert.equal(calls.length,0);
  console.log('CASE W01-02 required registration consent: 0 requests');
  await p.check('[name=consent]');await submit();await state('verify');await shot('Verify');
- await fill('link','bad');await submit();await state('verify');assert.equal(calls.includes('verify'),false);await p.fill('[name=link]','');await shot('BadLink');
- await fill('link','https://kotoriwa-staging.firebaseapp.com/__/auth/action?mode=signIn&oobCode=demo');await submit();
+ const signIn='https://kotoriwa-staging.firebaseapp.com/__/auth/action?mode=signIn&oobCode=demo';
+ const wrapped='https://kotoriwa-staging.firebaseapp.com/__/auth/links?link='+encodeURIComponent(signIn);
+ for(const bad of ['bad',signIn+'&mode=signIn',signIn+'&oobCode=other',wrapped+'&link='+encodeURIComponent(signIn)]){
+   await fill('link',bad);await submit();await state('verify');
+   assert.equal(await p.inputValue('[name=link]'),'');assert.deepEqual(calls,['send']);
+ }
+ await shot('BadLink');
+ await act('register');await state('register');
+ for(const [field,value] of Object.entries({email:address,name:'林',nick:'小林'}))assert.equal(await p.inputValue('[name='+field+']'),value);
+ assert.equal(await p.isChecked('[name=consent]'),false);
+ await p.check('[name=consent]');await submit();await state('verify');
+ error='AUTH';await fill('link',wrapped);await submit();await state('verify');error='';
+ assert.equal(await p.inputValue('[name=link]'),'');assert.deepEqual(calls,['send','send','verify']);
+ assert.equal(await p.evaluate(()=>sessionStorage.getItem('session')),null);
+ console.log('CASE W01 rejected links cleared, return restores fields without consent');
+ await fill('link',signIn);await submit();
  await state('account');await size(369,622);await shot('Account');
  await size(390,844);await shot('Three');
  assert.match(await p.innerText('.month:visible .price'),/3,000/);
@@ -92,9 +106,9 @@ const pendingPlans=[{period:'2026-12',termStart:'2026-12',duration:3,totalJPY:30
   await act('account');await state('account');
   console.log('CASE W02 selected and confirmed months',n,'yen',n*1000);
  }
- assert.deepEqual(calls,['send','verify']);
+ assert.deepEqual(calls,['send','send','verify','verify']);
  for(const n of [3,6,12,1,3,6,1,3,12,1])await length(n);
- assert.deepEqual(calls,['send','verify']);
+ assert.deepEqual(calls,['send','send','verify','verify']);
  console.log('CASE OP-10 changes 10 requests 0');
  assert.ok(await p.isVisible('#availability'));assert.ok((await p.innerText('#availability')).trim().length);
  console.log('CASE W04-10 JP storefront URL + availability text');

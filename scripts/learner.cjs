@@ -70,29 +70,35 @@ async function checkActivation(){
 }
 const active=()=>!!token && Date.now()<until && Date.now()<deadline;
 const home=()=>!token?'A01':active()?'H01':'H02';
-const act=(label,key,cls='primary',icon='')=>'<button type="button" data-go="'+key+'" class="'+cls+'">'+T(label)+(icon?ic(icon,18):'')+'</button>';
+const act=(label,key,cls='primary',icon='')=>'<button type="button" data-go="'+key+'" class="'+cls+'"'+
+  (cls==='tab on'?' aria-current="page"':'')+'>'+T(label)+(icon?ic(icon,18):'')+'</button>';
 const actions=(...a)=>'<div class="actions v">'+a.join('')+'</div>';
 const pair=(a,b)=>'<div class="pair"><span>'+T(a)+'</span><b>'+b+'</b></div>';
 const panel=(...a)=>'<div class="panel">'+a.join('')+'</div>';
 const head=(a,b)=>'<div class="head"><h1>'+T(a)+'</h1>'+(b?'<p class="sub">'+T(b)+'</p>':'')+'</div>';
 const note=k=>'<div class="note">'+ic('info',18)+'<span>'+T(k)+'</span></div>';
 const item=(a,k,i)=>'<button class="item" data-go="'+k+'">'+ic(i,20)+'<b class="fill">'+T(a)+'</b>'+ic('right',17)+'</button>';
-const input=(a,k,type,value='')=>'<label class="field">'+T(a)+'<input placeholder="'+esc(T(a))+'" enterkeyhint="go" autocomplete="off" autocapitalize="none" spellcheck="false" name="'+k+'" maxlength="'+(type==='email'?254:4096)+'" type="'+type+'" value="'+esc(value)+'"></label>';
+function input(label,name,autocomplete='off'){
+  const address=name==='email',limit=address?254:name==='password'?256:8192;
+  return '<label class="field">'+T(label)+'<span class="field-control">'+ic(address?'mail':'shield',19)+
+    '<input type="'+(address?'email':'password')+'" name="'+name+'" autocomplete="'+autocomplete+
+    '" autocapitalize="none" spellcheck="false" maxlength="'+limit+'" enterkeyhint="'+(autocomplete==='username'?'next':'go')+
+    '" value="'+(address?esc(email):'')+'"></span></label>';
+}
 function page(id){
   switch(id){
     case 'A01':return '<div class="hello5">'+head('welcome','intro')+'</div>'+actions(act('login','A02','primary','go'),act('terms','P01','bare'));
-    case 'A02':return head('login','emailhint')+input('email','email','email',email)+actions(act('send','send','primary','mail'),act('passwordLogin','A07','bare'));
+    case 'A02':return head('login','emailhint')+input('email','email','email')+actions(act('send','send','primary','go'),act('passwordLogin','A07','bare'));
     case 'A07':return head('passwordLogin','passwordHint')+
-      '<label class="field">'+T('email')+'<input type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" enterkeyhint="next" value="'+esc(email)+'"></label>'+
-      '<label class="field">'+T('passwordLabel')+'<input type="password" name="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" maxlength="256" enterkeyhint="go"></label>'+
+      input('email','email','username')+input('passwordLabel','password','current-password')+
       actions(act('login','passwordSignIn','primary','go'));
-    case 'A04':return head('check','pasteLink')+panel(pair('sent',esc(email)))+input('signInLink','authLink','password')+
+    case 'A04':return head('check','pasteLink')+panel(pair('sent',esc(email)))+input('signInLink','authLink')+
       actions(act('verificationText','verified'),act('resend','resend','alt'),act('newmail','A02','bare'));
     case 'A06':return head('lang','changehelp')+['auto',...locales].map(v=>
       '<button class="item" data-go="set-'+v+'" aria-pressed="'+(lang.preference===v)+'" lang="'+(codes[v]||lang.code)+'"><b class="fill">'+
       (v==='auto'?T('auto')+' · '+names[lang.system]:names[v])+'</b>'+(v===lang.preference?ic('ok'):ic('lang'))+'</button>').join('');
     case 'H01':return head('materials5','content')+actions(act('openLearning','hostedStudy','primary','go'))+
-      '<div class="gap"></div>'+item('shortcourse','liveCatalog','book')+item('stats','liveStats','clock');
+      '<div class="study-tools">'+item('shortcourse','liveCatalog','book')+item('stats','liveStats','clock')+'</div>';
     case 'H02':{
       const reason=({future:'accessFuture',revoked:'accessRevoked',denied:'accessDenied',review:'accessReview'})[accessState]||'accessInactive';
       return head('accessTitle')+'<p class="access-hint">'+esc(T(reason))+'</p>'+actions(act('accessRetry','recheck'),act('contact','U11','alt'),act('logout','D01','bare'));
@@ -176,13 +182,17 @@ function guard(){
 function back(){
   if(busy||guard())return true;
   if(!history.length)return false;
+  const opener=current.page==='D05'?(current.courseId?'launchCourse':'hostedStudy'):
+    ['D01','D02'].includes(current.page)?current.page:null;
   current=history.pop();
   if(live.status==='error'&&((current.page==='C01'&&live.courses.length)||
      (current.page==='C09'&&live.details.has(current.courseId))))live.status='ready';
-  render();return true;
+  render();
+  if(opener)host.querySelector('[data-go="'+opener+'"]')?.focus({preventScroll:true});
+  return true;
 }
 function tokens(r){
-  if(!r?.idToken||!r.refreshToken)throw Error('AUTH');
+  if(typeof r?.idToken!=='string'||!r.idToken.trim()||typeof r.refreshToken!=='string'||!r.refreshToken.trim())throw Error('AUTH');
   token=r.idToken;refresh=r.refreshToken;renewAt=Date.now()+3000000;
 }
 async function api(action,data={},auth=true){
@@ -198,8 +208,10 @@ async function api(action,data={},auth=true){
   if(renew && action!=='close'){tokens(result.refreshed);remember()}
   return result;
 }
-function snapshot(r){
-  if(!r.profile||!Number.isFinite(r.authTime))throw Error('AUTH');
+function snapshot(r,signInMethod){
+  if(typeof r?.profile?.email!=='string'||!r.profile.email.trim()||!Number.isFinite(r.authTime)||
+      (r.windows!==undefined&&!Array.isArray(r.windows)))throw Error('AUTH');
+  if(signInMethod){tokens(r);assignedLogin=signInMethod==='password'}
   profile=r.profile;live=fresh();cacheUntil=0;
   live.shared=r.consented===true;live.consent=r.dataConsent===true;
   const now=Date.now();
@@ -223,18 +235,27 @@ function code(raw){
   let u=new URL(raw);
   for(let i=0;i<2;i++){
     if(u.origin!=='https://'+project+'.firebaseapp.com'||u.username||u.password)break;
-    if(u.pathname==='/__/auth/action'&&u.searchParams.get('mode')==='signIn'&&u.searchParams.get('oobCode'))return u.searchParams.get('oobCode');
-    if(u.pathname!=='/__/auth/links')break;
-    u=new URL(u.searchParams.get('link'));
+    const params=u.searchParams,codes=params.getAll('oobCode'),modes=params.getAll('mode');
+    if(u.pathname==='/__/auth/action'&&modes.length===1&&modes[0]==='signIn'&&
+        codes.length===1&&codes[0].trim()&&!params.has('link'))return codes[0];
+    if(i||u.pathname!=='/__/auth/links'||params.getAll('link').length!==1||codes.length||modes.length)break;
+    u=new URL(params.get('link'));
   }
   throw Error('LINK');
 }
-async function loadStudy(){
+async function loadStudy(page,extra={}){
   if(!active())return go(home(),{},true);
-  live.status='loading';render();
+  // Resolve the destination before painting. A warm directory needs only one render.
+  const next=page?{page,...extra}:current;
+  const ready=next.page==='L06'?!live.consent:
+    Date.now()<cacheUntil&&(!next.courseId||live.details.has(next.courseId));
+  if(!live.consent)live.results=null;
+  live.status=ready?'ready':'loading';
+  if(page)go(page,extra);else render();
+  if(ready)return;
   try{
     if(current.page==='L06'){
-      live.results=live.consent?(await api('results')).results:null;
+      live.results=(await api('results')).results;
     }else{
       if(Date.now()>=cacheUntil){
         const {courses}=await api('courses');
@@ -321,6 +342,7 @@ async function action(k){
   if(k==='P01'||(token&&['U11','U12','S01','D01','D02'].includes(k)))return go(k);
   if(k==='send'||k==='resend'){
     if(k==='send')email=host.querySelector('[name=email]').value.trim().toLowerCase();
+    else host.querySelector('[name=authLink]').value='';
     if(!/^\S+@\S+\.\S+$/.test(email))return message(T('badinput'));
     await api('send',{email,locale:lang.current==='zh'?'zh-CN':lang.current},false);
     return k==='resend'?message(T('check')):go('A04');
@@ -332,13 +354,15 @@ async function action(k){
     const password=field.value;
     field.value='';
     const r=await api('password',{email:address,password},false);
-    tokens(r);assignedLogin=true;return snapshot(r);
+    return snapshot(r,'password');
   }
   if(k==='verified'){
+    const field=host.querySelector('[name=authLink]'),raw=field.value.trim();
+    field.value='';
     let value;
-    try{value=code(host.querySelector('[name=authLink]').value.trim())}catch{return message(T('pasteLink'))}
+    try{value=code(raw)}catch{return message(T('pasteLink'))}
     const r=await api('verify',{email,code:value,locale:lang.current},false);
-    tokens(r);return snapshot(r);
+    return snapshot(r,'email');
   }
   if(k==='recheck')return snapshot(await api('profile'));
   if(k==='withdrawStats'||k==='allowStats'){
@@ -355,8 +379,8 @@ async function action(k){
   if(k==='accept'&&current.page==='D05')return openStudy(current.courseId,true);
   if(k==='launchCourse'&&live.details.get(current.courseId)?.lessons.length)return openStudy(current.courseId);
   if(k==='liveRetry')return loadStudy();
-  if(k==='liveCatalog'||k==='liveStats'){go(k==='liveCatalog'?'C01':'L06');return loadStudy()}
-  if(/^node-\d+$/.test(k)){go('C09',{courseId:Number(k.slice(5))});return loadStudy()}
+  if(k==='liveCatalog'||k==='liveStats')return loadStudy(k==='liveCatalog'?'C01':'L06');
+  if(/^node-\d+$/.test(k))return loadStudy('C09',{courseId:Number(k.slice(5))});
 }
 host.addEventListener('click',async e=>{
   const k=e.target.closest('[data-go]')?.dataset.go;
@@ -386,6 +410,9 @@ host.addEventListener('click',async e=>{
   }finally{busy=false;host.removeAttribute('aria-busy')}
 });
 host.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!e.isComposing&&host.querySelector('[role=dialog]')){
+    e.preventDefault();back();return;
+  }
   if(e.key!=='Enter'||e.isComposing||e.repeat||busy)return;
   if(current.page==='A07'&&['email','password'].includes(e.target.name)){
     e.preventDefault();

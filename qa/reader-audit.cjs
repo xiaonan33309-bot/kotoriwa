@@ -110,12 +110,21 @@ async function app(browser){
    await field(p,'email',address);await key('A06');await key('set-zh');
    check(await p.inputValue('[name=email]')===address,'email retained across language change');
    await key('send');await state('A04');
-   await key('resend');await assertAlert('E-resend');nextError='LIMIT';await key('resend');await assertAlert('E-limit');
+   await field(p,'authLink','discard');await key('resend');await assertAlert('E-resend');
+   check(await p.inputValue('[name=authLink]')==='','resend removes previous link');
+   nextError='LIMIT';await key('resend');await assertAlert('E-limit');
    await field(p,'authLink','invalid');await key('verified');await assertAlert('E-link');
    check(!calls.includes('verify'),'bad link stays local');
    await key('A02');await field(p,'email','change@example.invalid');await key('send');
    check((await p.innerText('.view')).includes('change@example.invalid'),'A02-06 changed address');
    const link='https://demo-kotoriwa.firebaseapp.com/__/auth/action?mode=signIn&oobCode=example';
+   const wrapper='https://demo-kotoriwa.firebaseapp.com/__/auth/links?link='+encodeURIComponent(link);
+   for(const ambiguous of [link+'&oobCode=other',link+'&mode=signIn',wrapper+'&link='+encodeURIComponent(link)]){
+     await field(p,'authLink',ambiguous);await key('verified');
+     check(await screen()==='A04'&&await p.inputValue('[name=authLink]')===''&&!calls.includes('verify'),'ambiguous link cleared locally');
+   }
+   await field(p,'authLink',wrapper);nextError='AUTH';await key('verified');
+   check(calls.at(-1)==='verify'&&await screen()==='A04'&&await p.inputValue('[name=authLink]')==='','expired wrapped link removed');
    await field(p,'authLink',link);nextError='REGISTER';await key('verified');await assertAlert('E-register');
    await key('A02');await field(p,'email',address);await key('send');
    await field(p,'authLink',link);await key('verified');await state('H02');
@@ -125,7 +134,9 @@ async function app(browser){
    await state('H01');const first=calls.length;
    await p.evaluate(()=>{for(let i=0;i<100;i++)window.kotoriwaResume()});
    check(calls.length===first,'100 wakes offline');
-   await key('hostedStudy');await state('D05','D05-home');await back();check(!calls.includes('study'),'cancel sends no ticket');
+   await key('hostedStudy');await state('D05','D05-home');await p.keyboard.press('Escape');await ready();
+   check(await screen()==='H01'&&!calls.includes('study'),'cancel sends no ticket');
+   check(await p.evaluate(()=>document.activeElement?.dataset.go==='hostedStudy'),'dialog restores focus');
    let release;defer=new Promise(r=>release=r);
    await go(p,'liveCatalog');await wait(p,'[role=status]');await picture(p,'C-loading');
    await p.evaluate(()=>window.kotoriwaBack());check(await screen()==='C01','back locked while loading');
@@ -136,6 +147,18 @@ async function app(browser){
    await back();check(await exists('node-2'),'restore parent after nested error');
    if(!await exists('node-2'))await key('liveRetry');
    await state('C09','C-return');await key('node-2');await state('C09');
+    await back();
+    const priorCalls=calls.length;
+    const warm=await p.evaluate(()=>{
+      const root=document.getElementById('app');
+      const observer=new MutationObserver(()=>{});
+      observer.observe(root,{childList:true});
+      root.querySelector('[data-go="node-2"]').click();
+      const screens=observer.takeRecords().flatMap(r=>[...r.addedNodes]).filter(n=>n.matches?.('.screen'));
+      observer.disconnect();
+      return screens.length===1&&!screens[0].querySelector('[role=status]')&&!!screens[0].querySelector('.lesson-list');
+    });
+    await ready();check(warm&&calls.length===priorCalls,'cached course renders once without loading or fetching');
    check(await p.locator('.lesson-list li').count()===8&&!await p.locator('.lesson-list a,.lesson-list button').count(),'course only no fake lesson targets');
    await p.evaluate(()=>{const v=document.querySelector('.view');v.scrollTop=v.scrollHeight});await state('C09','C-end');
    const documentCheck=await p.locator('.lesson-list li').allTextContents();check(titles.every((t,i)=>documentCheck[i]?.includes(t)),'C01-02 lesson order and titles');
