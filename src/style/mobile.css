@@ -188,16 +188,18 @@ body {
 #app .screen[data-p="U01"] .pair, #app .screen[data-p="A04"] .pair,
 #app .screen[data-p="S01"] .pair {display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
 #app :is([data-p="U01"],[data-p="A04"],[data-p="S01"]) .pair b {text-align:start;word-break:normal;overflow-wrap:anywhere}
-/* Keep the iOS sign-in form in one paint. A separate entry transform on each
-   child lets the submit button arrive before its field in a busy WKWebView. */
-#app[data-ios] :is([data-p="A01"],[data-p="A02"],[data-p="A04"],[data-p="A07"]) .view > * {
-  animation: none;
+/* Give the iOS sign-in scroller a solid backing during keyboard resizing. */
+#app[data-ios] :is([data-p="A01"],[data-p="A02"],[data-p="A04"],[data-p="A07"]) .view {
+  background: var(--paper);
 }
 #app[data-ios] :is([data-p="A01"],[data-p="A02"],[data-p="A04"],[data-p="A07"]) button {
   transition: none;
 }
 #app [data-p="A02"] .head {margin-bottom:12px}
 #app [data-p="A02"] .field {margin-top:12px}
+@media (min-height:521px) {
+  #app [data-p="A02"] .head {margin-bottom:22px}
+}
 #app .access-hint {line-height:1.55;overflow-wrap:anywhere}
 #app [role="dialog"]:has(.modal-copy) {display:flex;flex-direction:column;overflow:hidden;gap:0;padding-block:12px}
 #app .modal-copy {flex:1 1 auto;overflow-y:auto;min-height:0;overscroll-behavior:contain}

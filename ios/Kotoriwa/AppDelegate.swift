@@ -130,6 +130,8 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Self.paper
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardPresented(_:)),
+                                               name: UIResponder.keyboardDidShowNotification, object: nil)
         // Keep WebKit rendering under an opaque, touch-blocking native view.
         startupCover.backgroundColor = Self.paper
         spinner.color = Self.accent
@@ -299,10 +301,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
             deviceSession, contentWorld: .page, name: "kotoriwaSession")
         webView.navigationDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
-        // Keep a solid native backdrop behind local form tiles while the
-        // keyboard changes the viewport. The separate course viewer is unchanged.
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
+        webView.backgroundColor = Self.paper
         webView.scrollView.backgroundColor = Self.paper
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.bounces = false
@@ -353,9 +352,18 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         }
     }
 
-    // Observe only the first change away from the welcome screen. On a cold
-    // WebKit process the DOM can change without the next frame being delivered.
-    // Normal transitions never wait for the timeout or call back for a redraw.
+    // A keyboard resize can leave the focused control composited over an old
+    // tile. Finish the local transaction after UIKit has applied the new bounds.
+    @objc private func keyboardPresented(_ note: Notification) {
+        guard clientReady, visibleScene, study == nil, webView.window === view.window,
+              webView.isUserInteractionEnabled else { return }
+        view.layoutIfNeeded()
+        guard view.keyboardLayoutGuide.layoutFrame.minY < view.safeAreaLayoutGuide.layoutFrame.maxY else { return }
+        flushLocalDisplay {}
+    }
+
+    // The DOM can be ready while UIKit still shows the welcome screen. Sync
+    // just that first transition, without waiting for a WebKit animation timer.
     private func watchFirstSignIn() {
         let check = """
             const app = document.getElementById('app');
@@ -365,13 +373,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
                 const observer = new MutationObserver(() => {
                     if (current() === 'A01') return;
                     observer.disconnect();
-                    if (current() !== 'A02') { done(false); return; }
-                    const timer = setTimeout(() => done(current() === 'A02' &&
-                        document.visibilityState === 'visible'), 250);
-                    requestAnimationFrame(() => requestAnimationFrame(() => {
-                        clearTimeout(timer);
-                        done(false);
-                    }));
+                    done(current() === 'A02' && document.visibilityState === 'visible');
                 });
                 observer.observe(app, {childList:true, subtree:true, attributeFilter:['data-p']});
             });
@@ -379,7 +381,7 @@ final class LearnerController: UIViewController, WKNavigationDelegate {
         webView.callAsyncJavaScript(check, arguments: [:], in: nil, in: .defaultClient) { [weak self, weak client = webView] result in
             guard let self, let client, client === self.webView, self.clientReady,
                   self.visibleScene, self.study == nil,
-                  case .success(let stale) = result, stale as? Bool == true else { return }
+                  case .success(let changed) = result, changed as? Bool == true else { return }
             self.flushLocalDisplay {}
         }
     }

@@ -88,7 +88,7 @@ function input(label,name,autocomplete='off'){
 function page(id){
   switch(id){
     case 'A01':return '<div class="hello5">'+head('welcome','intro')+'</div>'+actions(act('login','A02','primary','go'),act('terms','P01','bare'));
-    case 'A02':return head('login','emailhint')+input('email','email','email')+actions(act('send','send','primary','go'),act('passwordLogin','A07','bare'));
+    case 'A02':return head('login','emailhint')+input('email','email')+actions(act('send','send','primary','go'),act('passwordLogin','A07','bare'));
     case 'A07':return head('passwordLogin','passwordHint')+
       input('email','email','username')+input('passwordLabel','password','current-password')+
       actions(act('login','passwordSignIn','primary','go'));

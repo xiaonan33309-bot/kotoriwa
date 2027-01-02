@@ -959,14 +959,17 @@ button:hover {
   color: var(--ink);
 }
 .field-control {
-  position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   min-width: 0;
 }
+.field-control > * {
+  grid-area: 1 / 1;
+}
 .field-control svg {
-  position: absolute;
-  left: 14px;
+  order: 1;
+  margin-left: 14px;
   color: var(--muted);
   pointer-events: none;
 }
