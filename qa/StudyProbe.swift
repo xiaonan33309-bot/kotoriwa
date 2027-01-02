@@ -8,6 +8,7 @@ private final class QAOffline: NSObject {
     static weak var client: WKWebView?
     private static var phase = 0
     private static var observed = false
+    private static var onActivation: (() -> Void)?
     private static var folder: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
     }
@@ -41,7 +42,11 @@ private final class QAOffline: NSObject {
         if Self.phase == 2 { Self.stamp("background") }
     }
     @objc private func activated(_ note: Notification) {
-        if Self.phase == 2 { Self.stamp("active") }
+        guard Self.phase == 2 else { return }
+        Self.stamp("active")
+        let resume = Self.onActivation
+        Self.onActivation = nil
+        resume?()
     }
     static func mapped(_ login: URL) -> URL {
         var local = URLComponents(url: login, resolvingAgainstBaseURL: false)!
@@ -148,7 +153,22 @@ private final class QAOffline: NSObject {
                 }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { inspect(140) }
+        func beginInspection() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { inspect(140) }
+        }
+        // Expiry can close a lesson while Settings is still in front. Keep the
+        // same 35-second UI check, starting only when a client can be inspected.
+        if num == 2 && client?.window?.windowScene?.activationState != .foregroundActive {
+            stamp("awaitingActivation")
+            onActivation = beginInspection
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
+                guard onActivation != nil else { return }
+                onActivation = nil
+                stamp("activationTimeout")
+            }
+        } else {
+            beginInspection()
+        }
     }
 }
 
